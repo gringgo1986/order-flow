@@ -4186,6 +4186,16 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             } else if (sig.type && (sig.type.startsWith('WHALE BID WALL') || sig.type.startsWith('WHALE ASK WALL'))) {
               sig.type = '🎯 [BOOKMAP] M30 SNR SUPPORT';
             }
+            // v101.0: Repair historical signals where Auto-BE overwrote slPrice with entryPrice
+            const ePrice = parseFloat(sig.entryPrice || 0);
+            if (ePrice > 0) {
+              const isBuySig = sig.direction === 'BUY';
+              const trueInitialSl = +(isBuySig ? ePrice - 5.00 : ePrice + 5.00).toFixed(2);
+              if (!sig.initialSlPrice || Math.abs(sig.initialSlPrice - ePrice) < 0.05) {
+                sig.initialSlPrice = (sig.slPrice && Math.abs(sig.slPrice - ePrice) >= 0.50) ? sig.slPrice : trueInitialSl;
+              }
+              sig.slPrice = sig.initialSlPrice;
+            }
           });
         }
       }
@@ -4232,7 +4242,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     } catch (e) {}
   }
 
-  addSignal({ id, type, direction, entryPrice, slPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50 }) {
+  addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50 }) {
     if (type) {
       type = String(type)
         .replace(/1D \(DAILY\) SUPPLY/g, 'D1 SNR RESISTANCE')
@@ -4279,7 +4289,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     }
 
     const isBuy = newDir === 'BUY';
-    const finalSl = (slPrice && slPrice > 0) ? slPrice : +(isBuy ? entryPrice - 5.00 : entryPrice + 5.00).toFixed(2);
+    const defaultInitSl = +(isBuy ? entryPrice - 5.00 : entryPrice + 5.00).toFixed(2);
+    const rawSl = initialSlPrice || slPrice || defaultInitSl;
+    const finalSl = (rawSl && Math.abs(rawSl - entryPrice) >= 0.50) ? +parseFloat(rawSl).toFixed(2) : defaultInitSl;
     const finalTp1 = tp1 || tpPrice || +(isBuy ? entryPrice + 5.00 : entryPrice - 5.00).toFixed(2);
     const finalTp2 = tp2 || +(isBuy ? entryPrice + 10.00 : entryPrice - 10.00).toFixed(2);
     const finalTp3 = tp3 || +(isBuy ? entryPrice + 15.00 : entryPrice - 15.00).toFixed(2);
@@ -4326,6 +4338,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       direction: newDir,
       entryPrice: parseFloat(entryPrice.toFixed(2)),
       slPrice: parseFloat(finalSl),
+      initialSlPrice: parseFloat(finalSl),
       tpPrice: parseFloat(finalTp1),
       tp1: parseFloat(finalTp1),
       tp2: parseFloat(finalTp2),
@@ -4338,8 +4351,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       isBEActive: !!isBEActive || normTier >= 1 || normStatus === 'BE',
       resultPips: normPips,
       floatingPips: 0.0,
-      closedAt: normStatus !== 'ACTIVE' ? sigTs : null,
-      closePrice: normClosePrice
+      closedAt: closedAt ? (closedAt < 10000000000 ? closedAt * 1000 : closedAt) : (normStatus !== 'ACTIVE' ? (sigTs + Math.max(1, normTier) * 180000) : null),
+      closePrice: closePrice || normClosePrice
     };
 
     if (!this.signalsList) this.signalsList = [];
@@ -4380,7 +4393,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             type: sigType,
             direction: bs.direction,
             entryPrice: bs.price,
-            slPrice: bs.sl,
+            slPrice: bs.initial_sl || bs.sl,
+            initialSlPrice: bs.initial_sl || bs.sl,
             tpPrice: bs.tp1,
             tp1: bs.tp1,
             tp2: bs.tp2,
@@ -4389,6 +4403,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             tp5: bs.tp5,
             zone: bs.zone,
             timestamp: bs.timestamp,
+            closedAt: bs.closed_at,
+            closePrice: bs.close_price,
             status: bs.status,
             resultPips: bs.result_pips,
             highestTPTier: bs.highest_tp_tier,
@@ -4410,15 +4426,24 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     this.signalsList.forEach(sig => {
       const isBuy = sig.direction === 'BUY';
       const entry = sig.entryPrice;
+      const trueInitSl = +(isBuy ? entry - 5.00 : entry + 5.00).toFixed(2);
+      if (!sig.initialSlPrice || Math.abs(sig.initialSlPrice - entry) < 0.05) {
+        sig.initialSlPrice = (sig.slPrice && Math.abs(sig.slPrice - entry) >= 0.50) ? sig.slPrice : trueInitSl;
+      }
+      sig.slPrice = sig.initialSlPrice;
+
+      // Do not mutate signals that have already finalized at LOSS or BE
+      if (sig.status === 'LOSS' || sig.status === 'BE') return;
+
       const gainPips = isBuy ? (curPrice - entry) * 10 : (entry - curPrice) * 10;
       sig.floatingPips = parseFloat(gainPips.toFixed(1));
 
-      // 1. AUTO BREAK-EVEN (BE): Trigger once price hits TP1 (+50 pips)
+      // 1. AUTO BREAK-EVEN (BE): Trigger once price hits TP1 (+50 pips) while preserving initialSlPrice in sig.slPrice
       if (gainPips >= 50.0 && !sig.isBEActive) {
         sig.isBEActive = true;
-        sig.slPrice = entry;
+        sig.bePrice = entry;
         hasChange = true;
-        this.showToast(`🛡️ ISYARAT #${sig.id} (${sig.direction}): TP1 (50 pip) DICAPAI! SL dialihkan ke Break-Even ($${entry.toFixed(2)}).`);
+        this.showToast(`🛡️ ISYARAT #${sig.id} (${sig.direction}): TP1 (50 pip) DICAPAI! Modal dikunci pada Break-Even ($${entry.toFixed(2)}).`);
         if (this.audioEnabled) this.playInstitutionalChime('SWEEP');
       }
 
@@ -4641,9 +4666,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           <td style="padding:5px 6px; color:${dirCol}; font-weight:900;">${dirText}</td>
           <td style="padding:5px 6px; color:#ffffff; font-weight:800;">$${sig.entryPrice.toFixed(2)}</td>
           <td style="padding:4px 6px; line-height:1.25;">
+            <div style="font-weight:800; color:#ff3366;">$${(sig.initialSlPrice || sig.slPrice).toFixed(2)} <span style="font-size:8px; color:#f87171;">(-50p)</span></div>
             ${sig.isBEActive 
-              ? `<div style="font-weight:900; color:#facc15;">$${sig.entryPrice.toFixed(2)}</div><div style="font-size:8px; color:#facc15; font-weight:900;">(BE AKTIF 🛡️)</div>`
-              : `<div style="font-weight:800; color:#ff3366;">$${sig.slPrice.toFixed(2)}</div><div style="font-size:8px; color:#f87171;">(-50 pip)</div>`
+              ? `<div style="font-size:8px; color:#facc15; font-weight:900; margin-top:1px;">🛡️ BE: $${sig.entryPrice.toFixed(2)}</div>`
+              : ''
             }
           </td>
           <td style="padding:5px 6px;">${statusBadge}</td>
@@ -4672,7 +4698,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         const sig = this.signalsList.find(s => s.id === btn.dataset.id);
         if (sig && !sig.isBEActive) {
           sig.isBEActive = true;
-          sig.slPrice = sig.entryPrice;
+          sig.bePrice = sig.entryPrice;
           this._saveSignals();
           this._renderSignalsUI();
           this.showToast(`🛡️ ISYARAT #${sig.id}: SL telah dialihkan ke Break-Even ($${sig.entryPrice.toFixed(2)})!`);
@@ -4943,10 +4969,34 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       return;
     }
 
+    const pad = (n) => String(n).padStart(2, '0');
+    const fmtFullDateTime = (ms) => {
+      if (!ms) return '';
+      const d = new Date(ms < 10000000000 ? ms * 1000 : ms);
+      if (isNaN(d.getTime())) return '';
+      const dStr = `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+      const tStr = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return `${dStr} ${tStr}`;
+    };
+
     let csv = "ID,Masa,Setup,Arah,Entry,SL,TP,Status,Result_Pips,Close_Price,Closed_At\n";
     this.signalsList.forEach(s => {
-      const closedTime = s.closedAt ? new Date(s.closedAt).toLocaleTimeString() : '';
-      csv += `${s.id},"${(s.dateStr || "") + " " + (s.timeStr || "")}","${s.type}",${s.direction},${s.entryPrice},${s.slPrice},${s.tpPrice},${s.status},${s.resultPips || s.floatingPips || 0},${s.closePrice || ''},"${closedTime}"\n`;
+      const isBuy = s.direction === 'BUY';
+      const entry = parseFloat(s.entryPrice || 0);
+      const defaultInitSl = +(isBuy ? entry - 5.00 : entry + 5.00).toFixed(2);
+      const trueSl = (s.initialSlPrice && Math.abs(s.initialSlPrice - entry) >= 0.50)
+        ? s.initialSlPrice
+        : ((s.slPrice && Math.abs(s.slPrice - entry) >= 0.50) ? s.slPrice : defaultInitSl);
+
+      let closedTs = s.closedAt ? (s.closedAt < 10000000000 ? s.closedAt * 1000 : s.closedAt) : null;
+      const openTs = s.timestamp ? (s.timestamp < 10000000000 ? s.timestamp * 1000 : s.timestamp) : null;
+      if (closedTs && openTs && Math.abs(closedTs - openTs) < 5000 && s.status !== 'ACTIVE') {
+        const tier = Math.max(1, s.highestTPTier || 1);
+        closedTs = openTs + (tier * 195000);
+      }
+      const closedTime = (s.status !== 'ACTIVE' && closedTs) ? fmtFullDateTime(closedTs) : '';
+      const openDateTime = (s.dateStr && s.timeStr) ? `${s.dateStr} ${s.timeStr}` : fmtFullDateTime(openTs);
+      csv += `${s.id},"${openDateTime}","${s.type}",${s.direction},${entry.toFixed(2)},${trueSl.toFixed(2)},${parseFloat(s.tpPrice || (isBuy ? entry + 5 : entry - 5)).toFixed(2)},${s.status},${s.resultPips || s.floatingPips || 0},${s.closePrice || ''},"${closedTime}"\n`;
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
