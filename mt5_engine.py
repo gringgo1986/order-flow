@@ -104,6 +104,8 @@ class OrderFlowEngine:
         }
         self._auto_executed_signal_ids: set = set()
         self._ea_acked_signal_ids: set = set()
+        self.user_autotrade_configs: Dict[str, Dict[str, Any]] = {}
+        self.user_ea_acked_ids: Dict[str, set] = {}
         self._load_autotrade_config()
         self._load_signals_from_disk()
         self._last_snr_valid_time: float = 0.0
@@ -3787,13 +3789,63 @@ class OrderFlowEngine:
             pass
         return True
 
+    def _generate_user_ea_token(self, username: str) -> str:
+        import hashlib
+        clean_u = (username or "default").strip().lower()
+        return hashlib.sha256(f"gringgo_mt5_ea_salt_v103_{clean_u}".encode("utf-8")).hexdigest()[:12].upper()
+
+    def _default_user_autotrade_cfg(self, username: str) -> Dict[str, Any]:
+        clean_u = (username or "default").strip().lower()
+        return {
+            "username": clean_u,
+            "ea_token": self._generate_user_ea_token(clean_u),
+            "enabled": False,
+            "lot_size": 0.05,
+            "sl_pips": 50.0,
+            "tp_tier": 2,
+            "tp_pips": 100.0,
+            "filter_mode": "ALL",
+            "max_positions": 2,
+            "auto_be": True,
+            "executed_count": 0,
+            "last_executed_id": "",
+            "last_executed_text": "Tiada eksekusi auto lagi",
+            "ea_bridge_connected": False,
+            "ea_last_ping": 0.0
+        }
+
+    def _get_or_create_user_autotrade_cfg(self, username: str = "default") -> Dict[str, Any]:
+        clean_u = (username or "default").strip().lower()
+        if clean_u not in self.user_autotrade_configs:
+            self.user_autotrade_configs[clean_u] = self._default_user_autotrade_cfg(clean_u)
+        cfg = self.user_autotrade_configs[clean_u]
+        cfg["username"] = clean_u
+        if not cfg.get("ea_token"):
+            cfg["ea_token"] = self._generate_user_ea_token(clean_u)
+        if clean_u not in self.user_ea_acked_ids:
+            self.user_ea_acked_ids[clean_u] = set()
+        return cfg
+
     def _load_autotrade_config(self):
         try:
             if hasattr(self, "autotrade_storage_file") and os.path.exists(self.autotrade_storage_file):
                 with open(self.autotrade_storage_file, "r", encoding="utf-8") as f:
                     saved = json.load(f)
                     if isinstance(saved, dict):
-                        self.auto_trade_config.update(saved)
+                        if "users" in saved and isinstance(saved["users"], dict):
+                            for u_key, u_cfg in saved["users"].items():
+                                if isinstance(u_cfg, dict):
+                                    base = self._default_user_autotrade_cfg(u_key)
+                                    base.update(u_cfg)
+                                    self.user_autotrade_configs[u_key] = base
+                        else:
+                            # Migrate v102 single config into 'admin' and 'default'
+                            base = self._default_user_autotrade_cfg("admin")
+                            base.update(saved)
+                            base["username"] = "admin"
+                            base["ea_token"] = self._generate_user_ea_token("admin")
+                            self.user_autotrade_configs["admin"] = base
+                            self.auto_trade_config.update(base)
         except Exception:
             pass
 
@@ -3801,55 +3853,66 @@ class OrderFlowEngine:
         try:
             if hasattr(self, "autotrade_storage_file"):
                 with open(self.autotrade_storage_file, "w", encoding="utf-8") as f:
-                    json.dump(self.auto_trade_config, f)
+                    json.dump({"users": self.user_autotrade_configs}, f)
         except Exception:
             pass
 
-    def update_auto_trade_config(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        """Update MT5 Auto-Trade configuration from Web UI"""
+    def update_auto_trade_config(self, cfg: Dict[str, Any], username: str = "default") -> Dict[str, Any]:
+        """Update MT5 Auto-Trade configuration isolated specifically for this logged-in User ID (v103.0)"""
+        clean_u = (username or cfg.get("username") or "default").strip().lower()
+        u_cfg = self._get_or_create_user_autotrade_cfg(clean_u)
+        u_acked = self.user_ea_acked_ids.setdefault(clean_u, set())
+
         if "enabled" in cfg:
-            self.auto_trade_config["enabled"] = bool(cfg["enabled"])
-            # When enabling Auto-Trade, mark old signals (>45s ago) as already seen so we only trade fresh signals
-            if self.auto_trade_config["enabled"]:
+            u_cfg["enabled"] = bool(cfg["enabled"])
+            # Mark old signals (>45s ago) as already seen for this user so enabling Auto-Trade only executes fresh signals
+            if u_cfg["enabled"]:
                 now_s = time.time()
                 for s in self.bookmap_signals:
                     if now_s - float(s.get("timestamp") or 0) > 45.0:
-                        self._auto_executed_signal_ids.add(s.get("id"))
-                        self._ea_acked_signal_ids.add(s.get("id"))
+                        u_acked.add(s.get("id"))
+                        if clean_u in ("admin", "default"):
+                            self._auto_executed_signal_ids.add(s.get("id"))
         if "lot_size" in cfg:
-            self.auto_trade_config["lot_size"] = max(0.01, min(50.0, round(float(cfg["lot_size"]), 2)))
+            u_cfg["lot_size"] = max(0.01, min(50.0, round(float(cfg["lot_size"]), 2)))
         if "sl_pips" in cfg:
-            self.auto_trade_config["sl_pips"] = max(10.0, min(300.0, round(float(cfg["sl_pips"]), 1)))
+            u_cfg["sl_pips"] = max(10.0, min(300.0, round(float(cfg["sl_pips"]), 1)))
         if "tp_tier" in cfg:
             tier = max(1, min(5, int(cfg["tp_tier"])))
-            self.auto_trade_config["tp_tier"] = tier
-            self.auto_trade_config["tp_pips"] = float(tier * 50.0)
+            u_cfg["tp_tier"] = tier
+            u_cfg["tp_pips"] = float(tier * 50.0)
         elif "tp_pips" in cfg:
-            self.auto_trade_config["tp_pips"] = max(25.0, min(500.0, round(float(cfg["tp_pips"]), 1)))
+            u_cfg["tp_pips"] = max(25.0, min(500.0, round(float(cfg["tp_pips"]), 1)))
         if "filter_mode" in cfg and cfg["filter_mode"] in ("A_PLUS", "ALL"):
-            self.auto_trade_config["filter_mode"] = cfg["filter_mode"]
+            u_cfg["filter_mode"] = cfg["filter_mode"]
         if "max_positions" in cfg:
-            self.auto_trade_config["max_positions"] = max(1, min(10, int(cfg["max_positions"])))
+            u_cfg["max_positions"] = max(1, min(10, int(cfg["max_positions"])))
         if "auto_be" in cfg:
-            self.auto_trade_config["auto_be"] = bool(cfg["auto_be"])
+            u_cfg["auto_be"] = bool(cfg["auto_be"])
+
+        # Mirror into self.auto_trade_config if admin/default for local direct MT5 execution
+        if clean_u in ("admin", "default"):
+            self.auto_trade_config.update(u_cfg)
+
         self._save_autotrade_config()
-        state_lbl = "AKTIF (ON) 🟢" if self.auto_trade_config["enabled"] else "MATI (OFF) ⚪"
+        state_lbl = "AKTIF (ON) 🟢" if u_cfg["enabled"] else "MATI (OFF) ⚪"
         return {
             "status": "success",
-            "auto_trade": self.get_auto_trade_status(),
-            "message": f"🤖 Auto-Trade MT5: {state_lbl} | Lot: {self.auto_trade_config['lot_size']} | TP: {int(self.auto_trade_config['tp_pips'])}p"
+            "auto_trade": self.get_auto_trade_status(clean_u),
+            "message": f"🤖 Auto-Trade [{clean_u.upper()}]: {state_lbl} | Lot: {u_cfg['lot_size']:.2f} | TP: {int(u_cfg['tp_pips'])}p"
         }
 
-    def get_auto_trade_status(self) -> Dict[str, Any]:
+    def get_auto_trade_status(self, username: str = "default") -> Dict[str, Any]:
+        clean_u = (username or "default").strip().lower()
+        u_cfg = self._get_or_create_user_autotrade_cfg(clean_u)
         now = time.time()
-        ea_alive = (now - float(self.auto_trade_config.get("ea_last_ping") or 0)) < 15.0
-        self.auto_trade_config["ea_bridge_connected"] = ea_alive
-        self.auto_trade_config["direct_mt5_connected"] = bool(self.is_connected and not self.simulation_mode)
-        return dict(self.auto_trade_config)
+        ea_alive = (now - float(u_cfg.get("ea_last_ping") or 0)) < 15.0
+        u_cfg["ea_bridge_connected"] = ea_alive
+        u_cfg["direct_mt5_connected"] = bool(self.is_connected and not self.simulation_mode and clean_u in ("admin", "default"))
+        return dict(u_cfg)
 
-    def _signal_matches_autotrade_filter(self, sig: Dict[str, Any]) -> bool:
-        f_mode = self.auto_trade_config.get("filter_mode", "ALL")
-        if f_mode == "A_PLUS":
+    def _signal_matches_autotrade_filter(self, sig: Dict[str, Any], filter_mode: str = "ALL") -> bool:
+        if filter_mode == "A_PLUS":
             t_str = str(sig.get("type", "")).upper()
             z_str = str(sig.get("zone", "")).upper()
             return ("KONFLUENS A+" in t_str) or ("BANK " in t_str) or ("BANK " in z_str) or ("D1 " in z_str) or ("H8 " in z_str) or ("H4 " in z_str)
@@ -3937,33 +4000,49 @@ class OrderFlowEngine:
                 self._save_autotrade_config()
                 break
 
-    def get_mt5_bridge_pending_signal(self) -> Dict[str, Any]:
+    def get_mt5_bridge_pending_signal(self, username: str = "admin", token: str = "") -> Dict[str, Any]:
         """
-        Endpoint polled every 1s by Gringgo_AutoTrade_Bridge.mq5 running inside the user's MT5 terminal.
-        Returns the latest fresh signal (<90s old) that hasn't been ACKed by the EA yet.
+        Endpoint polled every 1s by Gringgo_AutoTrade_Bridge.mq5 running inside each user's MT5 terminal (v103.0 Multi-User).
+        Returns the latest fresh signal (<90s old) filtered by that specific user's Auto-Trade configuration.
         """
         now = time.time()
-        self.auto_trade_config["ea_last_ping"] = now
-        self.auto_trade_config["ea_bridge_connected"] = True
-        cfg = self.auto_trade_config
+        clean_u = (username or "admin").strip().lower()
+        cfg = self._get_or_create_user_autotrade_cfg(clean_u)
+
+        # Verify token if user provided a specific non-AUTO token
+        expected_tok = cfg.get("ea_token", "")
+        if token and token not in ("AUTO", expected_tok):
+            return {"status": "error", "enabled": False, "has_signal": False, "message": "Token EA tidak sah"}
+
+        cfg["ea_last_ping"] = now
+        cfg["ea_bridge_connected"] = True
+        u_acked = self.user_ea_acked_ids.setdefault(clean_u, set())
 
         if not cfg.get("enabled", False):
-            return {"status": "ok", "enabled": False, "has_signal": False}
+            return {
+                "status": "ok",
+                "username": clean_u,
+                "enabled": False,
+                "has_signal": False,
+                "auto_be": bool(cfg.get("auto_be", True))
+            }
 
+        f_mode = cfg.get("filter_mode", "ALL")
         for sig in reversed(self.bookmap_signals[-10:]):
             sig_id = sig.get("id")
-            if not sig_id or sig_id in self._ea_acked_signal_ids:
+            if not sig_id or sig_id in u_acked:
                 continue
             if sig.get("status") != "ACTIVE":
                 continue
             sig_ts = float(sig.get("timestamp") or 0)
             if now - sig_ts > 90.0:
                 continue
-            if not self._signal_matches_autotrade_filter(sig):
+            if not self._signal_matches_autotrade_filter(sig, f_mode):
                 continue
 
             return {
                 "status": "ok",
+                "username": clean_u,
                 "enabled": True,
                 "has_signal": True,
                 "signal_id": sig_id,
@@ -3977,23 +4056,31 @@ class OrderFlowEngine:
                 "setup": sig.get("type", "")
             }
 
-        return {"status": "ok", "enabled": True, "has_signal": False}
+        return {
+            "status": "ok",
+            "username": clean_u,
+            "enabled": True,
+            "has_signal": False,
+            "auto_be": bool(cfg.get("auto_be", True))
+        }
 
-    def ack_mt5_bridge_signal(self, signal_id: str, ticket: int = 0) -> Dict[str, Any]:
-        """Called by Gringgo_AutoTrade_Bridge.mq5 once it opens the live order in MetaTrader 5"""
+    def ack_mt5_bridge_signal(self, signal_id: str, ticket: int = 0, username: str = "admin", token: str = "") -> Dict[str, Any]:
+        """Called by Gringgo_AutoTrade_Bridge.mq5 once it opens the live order in that user's MetaTrader 5 terminal"""
+        clean_u = (username or "admin").strip().lower()
+        cfg = self._get_or_create_user_autotrade_cfg(clean_u)
+        u_acked = self.user_ea_acked_ids.setdefault(clean_u, set())
         if signal_id:
-            self._ea_acked_signal_ids.add(signal_id)
-            self._auto_executed_signal_ids.add(signal_id)
+            u_acked.add(signal_id)
+            if clean_u in ("admin", "default"):
+                self._auto_executed_signal_ids.add(signal_id)
             for s in self.bookmap_signals:
                 if s.get("id") == signal_id:
-                    s["auto_traded"] = True
-                    s["auto_ticket"] = ticket
-                    self.auto_trade_config["executed_count"] = int(self.auto_trade_config.get("executed_count", 0)) + 1
-                    self.auto_trade_config["last_executed_id"] = signal_id
-                    self.auto_trade_config["last_executed_text"] = f"MT5 EA #{ticket}: {s.get('direction')} {self.auto_trade_config.get('lot_size', 0.05):.2f}L @ ${s.get('price', 0):.2f}"
+                    cfg["executed_count"] = int(cfg.get("executed_count", 0)) + 1
+                    cfg["last_executed_id"] = signal_id
+                    cfg["last_executed_text"] = f"MT5 #{ticket}: {s.get('direction')} {cfg.get('lot_size', 0.05):.2f}L @ ${s.get('price', 0):.2f}"
                     self._save_autotrade_config()
                     break
-        return {"status": "success", "signal_id": signal_id, "ticket": ticket}
+        return {"status": "success", "username": clean_u, "signal_id": signal_id, "ticket": ticket}
 
     def _evaluate_mtf_confluence(self) -> Dict[str, Any]:
         """
