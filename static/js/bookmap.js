@@ -1560,8 +1560,8 @@ class BookmapRenderer {
         }
       }
 
-      // 3. Spoofing Pulling & Stacking Detection Badges on Heatmap (Max 1 Active to Prevent Clutter)
-      if (spoofEvents && spoofEvents.length > 0) {
+      // 3. Spoofing & Sweep left-edge badges disabled in v105.0 so Left SNR Boxes & Right BANK SELL/BUY Boxes remain 100% clean and uncollided
+      if (false && spoofEvents && spoofEvents.length > 0) {
         const freshSpoofs = spoofEvents.filter(sp => now - sp.timestamp <= 12000).slice(-1);
         for (const sp of freshSpoofs) {
           const sy = this.priceToY(sp.price);
@@ -1601,8 +1601,8 @@ class BookmapRenderer {
         }
       }
 
-      // 4. World-Class Liquidity Sweeps & Voids Visualizer (Max 1 Most Significant Sweep Active)
-      if (this.bmShowSweeps !== false && this._bmSweepEvents && this._bmSweepEvents.length > 0) {
+      // 4. World-Class Liquidity Sweeps & Voids Visualizer (Handled cleanly in Top Header Sweep Pill)
+      if (false && this.bmShowSweeps !== false && this._bmSweepEvents && this._bmSweepEvents.length > 0) {
         const activeSweeps = this._bmSweepEvents.filter(sw => now - sw.time <= 35000).slice(-1);
         for (const sw of activeSweeps) {
           const wy = this.priceToY(sw.price);
@@ -2637,7 +2637,8 @@ class BookmapRenderer {
       tagY = Math.max(this.CHART_TOP + 14, Math.min(this.CHART_BOTTOM - 14, tagY));
       drawnLabelYs.push(tagY);
 
-      const text = lv.fullText;
+      const isCompactSplit = (this.width && this.width < 750);
+      const text = isCompactSplit ? `${lv.tf} ${lv.side} $${lv.price.toFixed(2)}` : lv.fullText;
       ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
       const tw = Math.ceil(ctx.measureText(text).width) + 12;
       const bx = this.CHART_LEFT + 6;
@@ -3572,6 +3573,9 @@ class BookmapRenderer {
     const persistedBuys  = this._persistedBankSvpSignals.filter(s => !s.isSell).sort(sortByPriority).slice(0, 2);
 
     this._persistedBankSvpSignals = [...persistedSells, ...persistedBuys];
+    if (typeof window !== 'undefined') {
+      window._activeBookmapBankSvpSignals = this._persistedBankSvpSignals;
+    }
     try {
       sessionStorage.setItem('gringgo_persisted_bank_svp_v104', JSON.stringify(this._persistedBankSvpSignals));
     } catch (e) {}
@@ -3597,13 +3601,14 @@ class BookmapRenderer {
         : 'rgba(15, 23, 38, 0.92)';
 
       const dirWord = isSell ? 'BANK SELL' : 'BANK BUY';
+      const pTag = `@ $${sig.p.toFixed(2)}`;
       let badgeTxt;
       if (isConfirmed) {
         const prefix = isAPlus ? '⭐ A+' : '⚡';
-        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L [SAH]`;
+        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L ${pTag} [SAH]`;
       } else {
         const prefix = isAPlus ? '⏳ ZON A+' : '⏳ ZON';
-        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L`;
+        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L ${pTag}`;
       }
 
       // A. Unified Outer Frame locking LOT BANK Box + SVP(LOT) Box together on the right panel
