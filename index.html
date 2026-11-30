@@ -441,10 +441,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v102.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v103.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v102.0">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v103.0">
                 <span>🤖 AUTO-TRADE MT5:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -543,9 +543,10 @@
             </div>
           </div>
 
-          <!-- v102.0: Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v103.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
               <button class="tool-btn" id="btnToggleAutoTrade" style="background:rgba(148,163,184,0.15); border:1px solid #64748b; color:#f8fafc; font-weight:900; font-size:10.5px; padding:4px 10px; border-radius:4px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">
                 <span>🤖 AUTO-TRADE MT5:</span>
                 <span id="txtAutoTradeStatusBadge" style="color:#94a3b8;">MATI (OFF) ⚪</span>
@@ -554,7 +555,7 @@
               <div style="display:flex; align-items:center; gap:4px; font-size:9.5px;">
                 <span style="color:#94a3b8; font-weight:700;">Mod Signal:</span>
                 <select id="selAutoTradeFilter" style="background:#0f172a; color:#38bdf8; border:1px solid #334155; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.5px; font-weight:800; cursor:pointer;">
-                  <option value="ALL">🎯 Semua Signal Sah v102.0 (A+ / Cluster / FP / 1M1)</option>
+                  <option value="ALL">🎯 Semua Signal Sah v103.0 (A+ / Cluster / FP / 1M1)</option>
                   <option value="A_PLUS">⭐ Hanya KONFLUENS A+ & BANK + SVP (Paling Ketat)</option>
                 </select>
               </div>
