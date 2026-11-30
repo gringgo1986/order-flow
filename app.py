@@ -668,38 +668,78 @@ class AutoTradeConfigRequest(BaseModel):
     max_positions: Optional[int] = None
     auto_be: Optional[bool] = None
 
+def _resolve_request_username(request: Request, fallback_user: str = "") -> str:
+    u = get_current_user(request)
+    if u and u.get("username"):
+        return str(u["username"]).strip().lower()
+    if fallback_user:
+        return str(fallback_user).strip().lower()
+    return "admin"
+
 @app.get("/api/autotrade/status")
-def get_autotrade_status_endpoint():
-    return {"status": "success", "auto_trade": engine.get_auto_trade_status()}
+def get_autotrade_status_endpoint(request: Request, username: str = ""):
+    uname = _resolve_request_username(request, username)
+    return {"status": "success", "username": uname, "auto_trade": engine.get_auto_trade_status(uname)}
 
 @app.post("/api/autotrade/config")
-def update_autotrade_config_endpoint(req: AutoTradeConfigRequest):
+def update_autotrade_config_endpoint(req: AutoTradeConfigRequest, request: Request, username: str = ""):
+    uname = _resolve_request_username(request, username)
     payload = {k: v for k, v in req.dict().items() if v is not None}
-    return engine.update_auto_trade_config(payload)
+    return engine.update_auto_trade_config(payload, username=uname)
 
 @app.get("/api/mt5_bridge/pending")
-def mt5_bridge_pending_endpoint():
-    """Polled by Gringgo_AutoTrade_Bridge.mq5 inside user's MetaTrader 5 terminal"""
-    return engine.get_mt5_bridge_pending_signal()
+def mt5_bridge_pending_endpoint(username: str = "admin", token: str = ""):
+    """Polled by Gringgo_AutoTrade_Bridge.mq5 inside each user's MetaTrader 5 terminal"""
+    return engine.get_mt5_bridge_pending_signal(username=username, token=token)
 
 @app.get("/api/mt5_bridge/ack")
-def mt5_bridge_ack_endpoint(signal_id: str = "", ticket: int = 0):
-    """ACK callback from Gringgo_AutoTrade_Bridge.mq5 after opening order in MT5"""
-    return engine.ack_mt5_bridge_signal(signal_id, ticket)
+def mt5_bridge_ack_endpoint(signal_id: str = "", ticket: int = 0, username: str = "admin", token: str = ""):
+    """ACK callback from Gringgo_AutoTrade_Bridge.mq5 after opening order in user's MT5"""
+    return engine.ack_mt5_bridge_signal(signal_id=signal_id, ticket=ticket, username=username, token=token)
 
 @app.get("/api/mt5_bridge/download_ea")
-def download_mt5_ea_endpoint():
-    ea_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Gringgo_AutoTrade_Bridge.mq5")
-    return FileResponse(
-        ea_file,
+def download_mt5_ea_endpoint(request: Request, username: str = ""):
+    """Generates and downloads a personalized Gringgo_AutoTrade_<username>.mq5 pre-filled with this user's ID, Token, Lot, and TP settings"""
+    from fastapi.responses import Response
+    uname = _resolve_request_username(request, username)
+    u_cfg = engine.get_auto_trade_status(uname)
+    ea_token = u_cfg.get("ea_token", "AUTO")
+    lot_val = f"{float(u_cfg.get('lot_size', 0.05)):.2f}"
+    max_pos = str(int(u_cfg.get("max_positions", 2)))
+    tp_pips = str(int(u_cfg.get("tp_pips", 100)))
+
+    # Detect server origin URL automatically from request headers
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "gringgo-orderflow.enzonic.dev"
+    server_url = f"{proto}://{host}".rstrip("/")
+
+    ea_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Gringgo_AutoTrade_Bridge.mq5")
+    with open(ea_path, "r", encoding="utf-8") as f:
+        ea_src = f.read()
+
+    # Inject user's exact credentials and current web settings into the downloaded .mq5 file
+    ea_src = (
+        ea_src
+        .replace('InpServerUrl      = "https://gringgo-orderflow.enzonic.dev";', f'InpServerUrl      = "{server_url}";')
+        .replace('InpUsername       = "admin";', f'InpUsername       = "{uname}";')
+        .replace('InpAccountToken   = "AUTO";', f'InpAccountToken   = "{ea_token}";')
+        .replace('InpDefaultLot     = 0.05;', f'InpDefaultLot     = {lot_val};')
+        .replace('InpMaxPositions   = 2;', f'InpMaxPositions   = {max_pos};')
+        .replace('InpTpPips         = 100;', f'InpTpPips         = {tp_pips};')
+    )
+    safe_uname = "".join(ch for ch in uname if ch.isalnum() or ch in ("_", "-")) or "user"
+    dl_name = f"Gringgo_AutoTrade_{safe_uname}.mq5"
+    return Response(
+        content=ea_src,
         media_type="text/plain; charset=utf-8",
-        filename="Gringgo_AutoTrade_Bridge.mq5"
+        headers={"Content-Disposition": f'attachment; filename="{dl_name}"'}
     )
 
 @app.get("/api/signals")
-def get_all_signals_endpoint():
-    """Returns all 24/7 autonomous signals recorded by the server engine"""
-    return {"status": "success", "signals": engine.bookmap_signals, "auto_trade": engine.get_auto_trade_status()}
+def get_all_signals_endpoint(request: Request):
+    """Returns all 24/7 autonomous signals recorded by the server engine + logged-in user's Auto-Trade config"""
+    uname = _resolve_request_username(request)
+    return {"status": "success", "username": uname, "signals": engine.bookmap_signals, "auto_trade": engine.get_auto_trade_status(uname)}
 
 @app.post("/api/reset_signals")
 def reset_signals_endpoint():
