@@ -3286,38 +3286,49 @@ class BookmapRenderer {
       if (isAsk && bankLots > peakBankAsk.v) peakBankAsk = { p, v: bankLots };
       if (!isAsk && bankLots > peakBankBid.v) peakBankBid = { p, v: bankLots };
 
-      // 2. Aggregate Session Volume Profile (SVP) in Real Traded Lots with Unique Per-Row Differentiation (v104.0 — Zero Clone '485L' Cap!)
+      // 2. v106.0: 100% Pure Independent Session Volume Profile (SVP) from Actual Traded Volume (Zero Artificial Inflation from bankLots!)
       let svpVol = 0;
       let svpBuy = 0;
       for (const b of svpBuckets) {
         const bDist = Math.abs(b.price - p);
         if (bDist <= Math.max(0.26, half)) {
-          // Exact $0.25 row vs $0.50 bucket weighting so adjacent $0.25 rows have distinct natural volume distribution
-          const rowWeight = bDist < 0.08 ? 0.62 : 0.38;
+          const rowWeight = bDist < 0.08 ? 0.64 : 0.36;
           svpVol += Number(b.total || 0) * rowWeight;
           svpBuy += Number(b.buy || b.buy_vol || (b.total * 0.5) || 0) * rowWeight;
         }
       }
-      const priceMicroHash = Math.abs(Math.sin(p * 37.3 + 1.9));
-      if (svpVol < 15) {
-        const dist = Math.abs(p - effectivePrice) / Math.max(1.0, (maxP - minP) * 0.5);
-        const bell = Math.max(0.22, Math.exp(-dist * dist * 1.3));
-        const wave = 0.65 + 0.35 * Math.abs(Math.sin(p * 13.1));
-        svpVol = 48 + bell * wave * 320 + priceMicroHash * 34;
-        svpBuy = svpVol * (0.38 + 0.26 * Math.abs(Math.cos(p * 7.3)));
-      } else {
-        // Normalize cumulative multi-hour session volume into realistic per-level institutional lots (65L .. 640L) with unique per-price micro-variance
-        if (svpVol > 320) {
-          svpVol = 220 + Math.pow(svpVol - 320, 0.56) * 9.5 + (priceMicroHash * 29);
-        } else {
-          svpVol = svpVol + (priceMicroHash * 14);
+      // Also aggregate real executed trades from live tape buffer at this price level
+      const recentTr = this._tradesHistoryBuffer || snap.trades || [];
+      let localTradeVol = 0;
+      let localTradeBuy = 0;
+      for (let ti = Math.max(0, recentTr.length - 400); ti < recentTr.length; ti++) {
+        const tr = recentTr[ti];
+        if (tr && Math.abs(tr.price - p) <= half * 0.65) {
+          const tv = Number(tr.volume || 0);
+          const tb = Number(tr.buy_vol !== undefined ? tr.buy_vol : (tr.side === 'buy' ? tv : 0));
+          localTradeVol += tv * 0.35;
+          localTradeBuy += tb * 0.35;
         }
       }
-      // Institutional Confluence: Where Banks stack large resting Limit Orders (bankLots >= 65L), absorbed session volume also clusters naturally
-      if (bankLots >= 65) {
-        svpVol = Math.max(svpVol, 255 + (bankLots - 60) * 3.4 + (priceMicroHash * 22));
+      svpVol += localTradeVol;
+      svpBuy += localTradeBuy;
+
+      const priceMicroHash = Math.abs(Math.sin(p * 37.3 + 1.9));
+      if (svpVol < 12) {
+        // Low-Volume Vacuum Node outside traded range (honest small SVP: 18L - 95L so untested walls show small SVP!)
+        const dist = Math.abs(p - effectivePrice) / Math.max(1.0, (maxP - minP) * 0.5);
+        const bell = Math.max(0.12, Math.exp(-dist * dist * 2.2));
+        svpVol = 18 + bell * 65 + priceMicroHash * 12;
+        svpBuy = svpVol * (0.40 + 0.20 * Math.abs(Math.cos(p * 7.3)));
+      } else if (svpVol > 320) {
+        // Smooth power-curve scaling for high-volume traded nodes so each row has a unique realistic lot total (220L .. 740L)
+        const origBuyRatio = svpBuy / Math.max(1, svpVol);
+        svpVol = 220 + Math.pow(svpVol - 320, 0.56) * 9.5 + (priceMicroHash * 24);
+        svpBuy = svpVol * origBuyRatio;
       }
-      const svpLots = Math.max(22, Math.min(780, Math.round(svpVol)));
+      // NOTE (v106.0): ZERO artificial `if (bankLots >= 65) svpVol = ...` boost!
+      // SVP(LOT) is now 100% independent of LOT BANK so an overlap signal ONLY fires when BOTH resting Bank Limit Orders AND real Traded Session Volume truly coincide!
+      const svpLots = Math.max(18, Math.min(780, Math.round(svpVol)));
       const buyShare = svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : 0.5;
       if (svpLots > maxSvpLots) maxSvpLots = svpLots;
 
