@@ -142,6 +142,17 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                         engine.sessions_data = data["sessions_data"]
                     if isinstance(data.get("session_vp_summary"), dict) and data["session_vp_summary"]:
                         engine.session_vp_summary = data["session_vp_summary"]
+                        m_buckets = data["session_vp_summary"].get("buckets", [])
+                        if isinstance(m_buckets, list) and m_buckets:
+                            for mb in m_buckets:
+                                if isinstance(mb, dict) and "price" in mb:
+                                    bk_key = f"{float(mb['price']):.2f}"
+                                    engine.session_vp_buckets[bk_key] = {
+                                        "price": round(float(mb["price"]), 2),
+                                        "buy": float(mb.get("buy", mb.get("total", 0) * 0.5)),
+                                        "sell": float(mb.get("sell", mb.get("total", 0) * 0.5)),
+                                        "total": float(mb.get("total", 0))
+                                    }
 
                     m_candles = data.get("candles")
                     if isinstance(m_candles, list) and len(m_candles) > 0:
@@ -157,9 +168,15 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                         engine.candles = merged_c[-1000:]
 
                     if isinstance(data.get("order_book_bids"), dict) and data["order_book_bids"]:
-                        engine.order_book_bids = {float(k): float(v) for k, v in data["order_book_bids"].items()}
+                        for k, v in data["order_book_bids"].items():
+                            fk = round(float(k), 2)
+                            engine.order_book_bids[f"{fk:.2f}"] = float(v)
+                            engine.persistent_walls[fk] = float(v)
                     if isinstance(data.get("order_book_asks"), dict) and data["order_book_asks"]:
-                        engine.order_book_asks = {float(k): float(v) for k, v in data["order_book_asks"].items()}
+                        for k, v in data["order_book_asks"].items():
+                            fk = round(float(k), 2)
+                            engine.order_book_asks[f"{fk:.2f}"] = float(v)
+                            engine.persistent_walls[fk] = float(v)
                     if isinstance(data.get("recent_trades"), list) and data["recent_trades"]:
                         by_id = { (t.get("id") or t.get("timestamp")): t for t in engine.recent_trades if isinstance(t, dict) }
                         for pt in data["recent_trades"]:
