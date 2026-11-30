@@ -253,7 +253,7 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                                 parts = member.filename.split("/")[1:]
                                 if not parts or not parts[0]:
                                     continue
-                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "app.py"]:
+                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "autotrade_config.json"]:
                                     continue
                                 tpath = bdir.joinpath(*parts)
                                 if member.is_dir():
@@ -263,6 +263,21 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                                     with open(tpath, "wb") as df:
                                         df.write(z.open(member).read())
                         print(f"[Hot-Reload] Berjaya menyelaraskan fail terkini dari GitHub ({latest_sha[:7]})!")
+                        # Live-patch newly added methods from mt5_engine.py into running engine instance without dropping state!
+                        try:
+                            import importlib
+                            import mt5_engine as _mt5_mod
+                            importlib.reload(_mt5_mod)
+                            for _attr_name in dir(_mt5_mod.MT5OrderFlowEngine):
+                                if not _attr_name.startswith("__"):
+                                    setattr(engine.__class__, _attr_name, getattr(_mt5_mod.MT5OrderFlowEngine, _attr_name))
+                            if not hasattr(engine, "user_autotrade_configs"):
+                                engine.user_autotrade_configs = {}
+                            if not hasattr(engine, "user_ea_acked_ids"):
+                                engine.user_ea_acked_ids = {}
+                            print("[Hot-Reload] Enjin MT5OrderFlowEngine dalam RAM berjaya dikemas kini secara langsung!")
+                        except Exception as _re_err:
+                            print(f"[Hot-Reload Engine Patch] {_re_err}")
                     _last_github_commit_sha = latest_sha
             except Exception:
                 pass
