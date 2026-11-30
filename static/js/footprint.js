@@ -1599,15 +1599,23 @@ class FootprintRenderer {
     const isPosProfit = pnlVal >= 0;
     const pnlFormatted = `${pnlVal < 0 ? '-' : ''}$${Math.abs(pnlVal).toFixed(2).replace('.', ',')}`;
 
-    // Snap the 4 ATAS Signal Tags to distinct visible levels around curBucket (matching reference image layout 100%)
-    const buyStpBucket  = curBucket + 6 * step; // Top Pink BUY STP (Stop Loss / Breakout above price)
-    const sellLmtBucket = curBucket + 3 * step; // Upper Sky-Blue SELL LMT (at Ask DOM Wall)
-    const buyLmtBucket  = curBucket - 8 * step; // Lower Sky-Blue BUY LMT (at Support / Take Profit below Bid DOM)
+    // v105.0: Snap SELL LMT & BUY LMT tags to real Bookmap BANK SELL / BANK BUY levels when within visible Footprint range!
+    const bmSigs = (typeof window !== 'undefined' && Array.isArray(window._activeBookmapBankSvpSignals)) ? window._activeBookmapBankSvpSignals : [];
+    const bmSell = bmSigs.find(s => s.isSell && s.p > curP && Math.abs(s.p - curP) <= 10 * step);
+    const bmBuy  = bmSigs.find(s => !s.isSell && s.p < curP && Math.abs(s.p - curP) <= 10 * step);
 
-    drawAtasOrderTag(buyStpBucket,  10, 'BUY STP',  '#f29b9b', '#1e293b');
-    drawAtasOrderTag(sellLmtBucket, 5,  'SELL LMT', '#67c6eb', '#0f172a');
+    const buyStpBucket  = curBucket + 6 * step;
+    const sellLmtBucket = bmSell ? +(Math.round(bmSell.p / step) * step).toFixed(2) : (curBucket + 3 * step);
+    const buyLmtBucket  = bmBuy  ? +(Math.round(bmBuy.p / step) * step).toFixed(2)  : (curBucket - 8 * step);
+    const sellQty       = bmSell ? bmSell.bankLots : 5;
+    const buyQty        = bmBuy  ? bmBuy.bankLots  : 10;
+    const sellLbl       = bmSell ? (bmSell.wasTriggered ? 'BANK SELL [SAH]' : 'BANK SELL') : 'SELL LMT';
+    const buyLbl        = bmBuy  ? (bmBuy.wasTriggered  ? 'BANK BUY [SAH]'  : 'BANK BUY')  : 'BUY LMT';
+
+    drawAtasOrderTag(buyStpBucket,  10,      'BUY STP', '#f29b9b', '#1e293b');
+    drawAtasOrderTag(sellLmtBucket, sellQty, sellLbl,   '#67c6eb', '#0f172a');
     drawAtasActiveEntryTag(curP, signedPosQty, pnlFormatted, isPosProfit);
-    drawAtasOrderTag(buyLmtBucket,  10, 'BUY LMT',  '#67c6eb', '#0f172a');
+    drawAtasOrderTag(buyLmtBucket,  buyQty,  buyLbl,    '#67c6eb', '#0f172a');
 
     ctx.restore();
   }
@@ -4523,6 +4531,62 @@ class FootprintRenderer {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(text, bx + 7, by + 7.5);
+        ctx.restore();
+      }
+
+      // v105.0: Render Synchronized Bookmap BANK SELL / BANK BUY Overlap Signals directly on Lilin [4]!
+      const bmBankSigs = (typeof window !== 'undefined' && Array.isArray(window._activeBookmapBankSvpSignals))
+        ? window._activeBookmapBankSvpSignals
+        : [];
+      const drawnLilinBankYs = [];
+      for (const bsig of bmBankSigs) {
+        if (!bsig || !bsig.p) continue;
+        const sy = Math.round(pToY(bsig.p)) + 0.5;
+        if (sy < mainChartTop + 26 || sy > mainChartBottom - 16) continue;
+
+        const isSell = bsig.isSell;
+        const isConfirmed = Boolean(bsig.wasTriggered);
+        const isAPlus = Boolean(bsig.isAPlus);
+        const mainCol = isConfirmed ? (isSell ? '#ff2a55' : '#00e676') : (isSell ? '#fb923c' : '#38bdf8');
+        const bgCol = isConfirmed ? (isSell ? 'rgba(56, 6, 20, 0.95)' : 'rgba(4, 44, 24, 0.95)') : 'rgba(15, 23, 38, 0.92)';
+        const dirWord = isSell ? 'BANK SELL' : 'BANK BUY';
+        const prefix = isConfirmed ? (isAPlus ? '⭐ A+' : '⚡') : (isAPlus ? '⏳ ZON A+' : '⏳ ZON');
+        const sahSuffix = isConfirmed ? ' [SAH]' : '';
+        const bTxt = `${prefix} ${dirWord} ${bsig.bankLots}L + ${bsig.svpLots}L @ $${bsig.p.toFixed(2)}${sahSuffix}`;
+
+        ctx.save();
+        ctx.setLineDash(isConfirmed ? [6, 2] : [3, 4]);
+        ctx.strokeStyle = mainCol;
+        ctx.lineWidth = isConfirmed ? 1.5 : 1.1;
+        ctx.beginPath();
+        ctx.moveTo(Math.max(180, chartW - 280), sy);
+        ctx.lineTo(chartW, sy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        let badgeY = sy;
+        while (drawnLilinBankYs.some(dy => Math.abs(dy - badgeY) < 19)) {
+          badgeY += (isSell ? -19 : 19);
+        }
+        drawnLilinBankYs.push(badgeY);
+
+        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(bTxt).width) + 14;
+        const bh = 16;
+        const bx = Math.max(10, chartW - tw - 8);
+        const by = Math.round(badgeY - bh / 2);
+
+        ctx.fillStyle = bgCol;
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.strokeStyle = isAPlus ? '#facc15' : mainCol;
+        ctx.lineWidth = isConfirmed ? 1.3 : 1.0;
+        ctx.strokeRect(bx, by, tw, bh);
+        ctx.fillStyle = isAPlus ? '#facc15' : mainCol;
+        ctx.fillRect(bx, by, 3.5, bh);
+        ctx.fillStyle = isConfirmed ? '#ffffff' : (isAPlus ? '#fef08a' : '#cbd5e1');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(bTxt, bx + 8, by + bh / 2 + 0.5);
         ctx.restore();
       }
     }
