@@ -778,7 +778,7 @@ class DOMManager {
 
               <div class="dom-bar-traded ask-side" style="width:${tradedW}%;"></div>
 
-              <span class="dom-wall-tag" title="${isShark ? 'Large Passive Activity (≥78L Limit Aktif | Keyakinan Tinggi)' : (isWall ? 'Dinding Limit Pasif Institusi (≥50 Lots)' : '')}" style="${isShark ? 'color:#ff2a55; font-weight:900;' : ''}">${vol >= 95 ? '📊EXTREME' : (isShark ? '📊LARGE' : (isWall ? '🧱WALL' : (tradedVol > 0 ? tradedVol.toFixed(0) + 'v' : '')))}</span>
+              <span class="dom-wall-tag" title="${isShark ? 'Dinding Bank Pusat / Extreme (≥75L Limit Aktif)' : (isWall ? 'Dinding Bank Utama / Institusi (≥50L)' : 'Volum Sesi (Lots)')}" style="${isShark ? 'color:#ff2a55; font-weight:900;' : (isWall ? 'color:#fca5a5; font-weight:800;' : 'color:#64748b;')}">${vol >= 75 ? '👑BANK ' + vol.toFixed(0) + 'L' : (isWall ? '🏦WALL ' + vol.toFixed(0) + 'L' : (tradedVol > 0 ? Math.min(480, Math.round(tradedVol > 300 ? 180 + Math.sqrt(tradedVol) * 3 : tradedVol)) + 'L' : ''))}</span>
 
             </div>
 
@@ -818,7 +818,7 @@ class DOMManager {
 
               <div class="dom-bar-traded bid-side" style="width:${tradedW}%;"></div>
 
-              <span class="dom-wall-tag" title="${isShark ? 'Large Passive Activity (≥78L Limit Aktif | Keyakinan Tinggi)' : (isWall ? 'Dinding Limit Pasif Institusi (≥50 Lots)' : '')}" style="${isShark ? 'color:#00f59b; font-weight:900;' : ''}">${vol >= 95 ? '📊EXTREME' : (isShark ? '📊LARGE' : (isWall ? '🧱WALL' : (tradedVol > 0 ? tradedVol.toFixed(0) + 'v' : '')))}</span>
+              <span class="dom-wall-tag" title="${isShark ? 'Dinding Bank Pusat / Extreme (≥75L Limit Aktif)' : (isWall ? 'Dinding Bank Utama / Institusi (≥50L)' : 'Volum Sesi (Lots)')}" style="${isShark ? 'color:#00f59b; font-weight:900;' : (isWall ? 'color:#86efac; font-weight:800;' : 'color:#64748b;')}">${vol >= 75 ? '👑BANK ' + vol.toFixed(0) + 'L' : (isWall ? '🏦WALL ' + vol.toFixed(0) + 'L' : (tradedVol > 0 ? Math.min(480, Math.round(tradedVol > 300 ? 180 + Math.sqrt(tradedVol) * 3 : tradedVol)) + 'L' : ''))}</span>
 
             </div>
 
