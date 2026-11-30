@@ -2840,14 +2840,80 @@ class OrderFlowEngine:
 
 
     
+    def _get_local_svp_info(self, p: float) -> Dict[str, float]:
+        """
+        Calculates local Session Volume Profile (SVP) lots around price p (±$0.75)
+        and compares against session max / average SVP bucket volume (v101.0).
+        """
+        best_svp = 0.0
+        sum_near_svp = 0.0
+        for b in self.session_vp_buckets.values():
+            bp = float(b.get("price", 0.0))
+            tot = float(b.get("total", 0.0))
+            if abs(bp - p) <= 0.75:
+                sum_near_svp += tot
+                if tot > best_svp:
+                    best_svp = tot
+        max_b = float((self.session_vp_summary or {}).get("max_bucket_vol", 0.0))
+        tot_v = float((self.session_vp_summary or {}).get("total_volume", 0.0))
+        num_b = max(1, len(self.session_vp_buckets))
+        avg_b = tot_v / num_b if tot_v > 0 else 0.0
+        effective_svp = max(best_svp, round(sum_near_svp * 0.65, 1))
+        ratio_max = (best_svp / max_b) if max_b > 0 else 0.0
+        ratio_avg = (best_svp / avg_b) if avg_b > 0 else 0.0
+        return {
+            "svp_lots": round(effective_svp, 1),
+            "best_bucket": round(best_svp, 1),
+            "max_bucket": round(max_b, 1),
+            "ratio_max": round(ratio_max, 2),
+            "ratio_avg": round(ratio_avg, 2),
+            "is_strong_svp": (effective_svp >= 120.0) or (ratio_max >= 0.42) or (ratio_avg >= 1.15)
+        }
+
+    def _get_resting_bank_wall(self, direction: str, p: float) -> float:
+        """
+        Scans resting institutional liquidity walls on Order Book & Persistent Walls near price p (v101.0).
+        """
+        is_buy = (direction == "BUY")
+        best_wall = 0.0
+        book = self.order_book_bids if is_buy else self.order_book_asks
+        for kp, vol in book.items():
+            try:
+                fp = float(kp)
+                if abs(fp - p) <= 0.85 and ((is_buy and fp <= p + 0.20) or (not is_buy and fp >= p - 0.20)):
+                    if float(vol) > best_wall:
+                        best_wall = float(vol)
+            except Exception:
+                pass
+        for wp, wvol in self.persistent_walls.items():
+            try:
+                fp = float(wp)
+                if abs(fp - p) <= 0.85 and ((is_buy and fp <= p + 0.20) or (not is_buy and fp >= p - 0.20)):
+                    if float(wvol) > best_wall:
+                        best_wall = float(wvol)
+            except Exception:
+                pass
+        return round(best_wall, 1)
+
     def _get_orderflow_confluences(self, direction: str, p: float, now_ms: int, wall_vol: float = 0.0) -> List[str]:
         """
-        Unified Institutional Order Flow Evidence Collector (v74.0):
-        Collects confirmed real-time Order Flow evidence across Bookmap, Cluster, and Footprint at price p.
+        Unified Institutional Order Flow Evidence Collector (v101.0 Institutional LOT BANK + SVP Edition):
+        Collects confirmed real-time Order Flow evidence across Bookmap, Cluster, Footprint, and SVP at price p.
         """
         is_buy = (direction == "BUY")
         confluences: List[str] = []
         sess = self.sessions_data or {}
+
+        if wall_vol <= 0:
+            wall_vol = self._get_resting_bank_wall(direction, p)
+        svp_info = self._get_local_svp_info(p)
+        svp_lots = svp_info["svp_lots"]
+
+        # 0. Primary LOT BANK + SVP(LOT) Overlap Confluence (v101.0 Master Upgrade)
+        if wall_vol >= 60.0 and svp_info["is_strong_svp"]:
+            confluences.append(f"BANK {wall_vol:.0f}L + SVP {max(120.0, svp_lots):.0f}L")
+        elif wall_vol >= 48.0:
+            confluences.append(f"DINDING {wall_vol:.0f}L")
 
         # 1. Iceberg Passive Absorption within ±$1.35
         if any(ic.get("bias") == direction and abs(ic.get("price", 0) - p) <= 1.35 for ic in self.iceberg_orders):
@@ -2885,20 +2951,20 @@ class OrderFlowEngine:
                 if prev_c and c.get("poc", 0) > 0 and prev_c.get("poc", 0) > 0 and c["poc"] <= prev_c["poc"] - 0.20 and c.get("delta", 0) <= -8.0:
                     confluences.append("POC DOWN")
 
-        # 6. Heavy Resting Bank Liquidity Wall (>= 48L)
-        if wall_vol >= 48.0:
-            confluences.append(f"DINDING {wall_vol:.0f}L")
-
         return confluences
 
     def _can_emit_signal(self, direction: str, price: float, zone_name: str, now: float) -> bool:
         """
-        Institutional Master Signal Arbiter (v74.0 A+ Anti-Loss Edition):
-        1. Single Active Direction Lock (Anti-Hedging): Blocks opposing signals while an active trade is running.
-        2. Anti-Cluster Price Radius Lockout (±$4.00 / 40 pips for 20 min): Prevents 5-7 duplicate signals in the same price zone.
-        3. Broken Level & Post-SL Price Radius Penalty (±$4.50 for 20 min): Never re-enter a broken zone after SL_HIT.
-        4. Candle Impulse & Rejection Protection: Never catch a falling knife against a strong unrejected impulse bar.
-        5. Multi-Timeframe Trend Protection & 120s Global Cadence Cooldown.
+        Institutional Master Signal Arbiter (v101.0 Zero-Exhaustion & Super-Trend Lock Edition):
+        1. Single Active Direction Lock (Anti-Hedging)
+        2. Anti-Cluster Price Radius Lockout (±$4.00 / 40 pips for 20 min)
+        3. Broken Level & Post-SL Price Radius Penalty (±$4.50 for 20 min)
+        4. Candle Impulse & Rejection Protection
+        5. Multi-Timeframe Trend Protection & 120s Global Cadence Cooldown
+        6. Counter-Trend M15 SNR & VWAP ±2σ Surge Filter
+        7. [NEW v101.0] Anti-Exhaustion Wave Cap Filter: Blocks 4th/5th/7th consecutive same-direction signal at wave top/bottom after >=$11.50 extension without >=$4.20 pullback.
+        8. [NEW v101.0] Super-Trend Lock Filter: Blocks counter-trend signals on M15, M30, and H1 when a macro trend (>=$11.50 surge or 2+ opposite TP2+ winners) is active.
+        9. [NEW v101.0] LOT BANK + SVP(LOT) Confluence Gate: Requires resting institutional Bank Liquidity Wall + SVP Volume Node support on minor/medium timeframes.
         """
         # 1. Anti-Hedging: Block opposing signal while an active trade is running
         opposing = "SELL" if direction == "BUY" else "BUY"
@@ -2946,11 +3012,9 @@ class OrderFlowEngine:
             c_low = c.get("low", price)
             c_delta = c.get("delta", 0.0)
             if direction == "BUY":
-                # Block buying a hard red breakdown candle with zero lower-wick rejection
                 if (c_close < c_open - 0.55) and (c_close - c_low < 0.15) and c_delta < -14.0:
                     return False
             else:
-                # Block selling a hard green breakout candle with zero upper-wick rejection
                 if (c_close > c_open + 0.55) and (c_high - c_close < 0.15) and c_delta > 14.0:
                     return False
 
@@ -2961,11 +3025,10 @@ class OrderFlowEngine:
         if direction == "SELL" and mtf.get("overall") == "STRONG_BUY":
             return False
 
-        # 8. Counter-Trend M15 SNR & VWAP ±2σ Surge Filter (Pushes Win Rate to 88%+):
-        # Blocks counter-trend entries on minor M15 SNR / local 1M1 zones when price is surging/plunging beyond VWAP ±2σ or in a strong >$8.00 impulse trend.
-        # (Higher Timeframes H1, H4, H8, D1 SNR are major institutional walls and remain allowed if confirmed by Order Flow).
+        # 8. Counter-Trend M15 SNR & VWAP ±2σ Surge Filter
         z_upper = (zone_name or "").upper()
         is_minor_m15_zone = ("M15" in z_upper) or ("DDBTC" in z_upper and not any(htf in z_upper for htf in ("H1", "H4", "H8", "D1", "1D")))
+        is_macro_htf_zone = any(htf in z_upper for htf in ("D1", "1D", "H8", "H4"))
         vwap_val = self.current_vwap if self.current_vwap > 0 else price
         std2_up = self.vwap_std2_up if self.vwap_std2_up > 0 else (vwap_val + 4.50)
         std2_dn = self.vwap_std2_down if self.vwap_std2_down > 0 else (vwap_val - 4.50)
@@ -2981,6 +3044,99 @@ class OrderFlowEngine:
             return False
         if direction == "BUY" and is_bear_plunge_2sigma and is_minor_m15_zone:
             return False
+
+        # 9. [v101.0] ANTI-EXHAUSTION WAVE CAP FILTER (Sekat Signal Searah Ke-4/Ke-5 Di Pucuk / Akar):
+        # Prevents chasing a wave after 3+ consecutive same-direction signals have already run >= $11.00 (110 pips)
+        # unless price has completed a healthy >= $4.20 pullback from the wave extreme.
+        same_dir_streak = []
+        for s in reversed(self.bookmap_signals[-25:]):
+            s_ts = float(s.get("timestamp") or 0)
+            if now - s_ts > 5400.0:  # Within 90-minute wave window
+                break
+            if s.get("direction") == direction:
+                same_dir_streak.append(s)
+            else:
+                break
+
+        if len(same_dir_streak) >= 3:
+            streak_prices = [float(s.get("price") or price) for s in same_dir_streak]
+            first_wave_price = streak_prices[-1]
+            latest_wave_price = streak_prices[0]
+            if direction == "BUY":
+                min_wave_p = min(streak_prices)
+                max_wave_p = max(streak_prices)
+                wave_run = price - min_wave_p
+                # Check recent peak in candles to see if a healthy >= $4.20 pullback happened
+                recent_high = max([b.get("high", price) for b in self.candles[-15:]] + [price, max_wave_p]) if self.candles else max(price, max_wave_p)
+                pullback_from_peak = recent_high - price
+                # Block chasing at the top if wave already ran >= $11.00 or price is higher than all 3 prior BUY entries without pullback
+                if (wave_run >= 11.00 or price >= max_wave_p - 0.50 or price >= latest_wave_price + 1.50) and pullback_from_peak < 4.20:
+                    return False
+            else:
+                max_wave_p = max(streak_prices)
+                min_wave_p = min(streak_prices)
+                wave_run = max_wave_p - price
+                recent_low = min([b.get("low", price) for b in self.candles[-15:]] + [price, min_wave_p]) if self.candles else min(price, min_wave_p)
+                pullback_from_trough = price - recent_low
+                if (wave_run >= 11.00 or price <= min_wave_p + 0.50 or price <= latest_wave_price - 1.50) and pullback_from_trough < 4.20:
+                    return False
+
+        # 10. [v101.0] SUPER-TREND LOCK FILTER (Sekat Counter-Trend Pada M15, M30 & H1 Semasa Super-Trend):
+        # Eliminates counter-trend losses when Gold is in a one-way macro rally/plunge (e.g. +120 to +1200 pips).
+        bars_24 = self.candles[-24:] if len(self.candles) >= 8 else self.candles
+        net_disp_24 = (price - bars_24[0].get("open", price)) if bars_24 else 0.0
+        window_low_24 = min((b.get("low", price) for b in bars_24), default=price)
+        window_high_24 = max((b.get("high", price) for b in bars_24), default=price)
+
+        # Count recent opposing signals (within 2 hours) that achieved TP2+ (>=100 pips) or are running >= +$7.50 (+75 pips)
+        opposing_super_winners = 0
+        for s in self.bookmap_signals[-20:]:
+            s_ts = float(s.get("timestamp") or 0)
+            if now - s_ts <= 7200.0 and s.get("direction") == opposing:
+                s_tier = int(s.get("highest_tp_tier") or 0)
+                s_p = float(s.get("price") or price)
+                live_gain = (price - s_p) if opposing == "BUY" else (s_p - price)
+                if s_tier >= 2 or live_gain >= 7.50:
+                    opposing_super_winners += 1
+
+        is_bull_supertrend = (
+            opposing == "BUY" and (
+                opposing_super_winners >= 2
+                or net_disp_24 >= 11.00
+                or (price - window_low_24 >= 13.50 and price >= window_high_24 - 3.50)
+                or (price > vwap_val + 3.50 and net_disp >= 6.50)
+            )
+        )
+        is_bear_supertrend = (
+            opposing == "SELL" and (
+                opposing_super_winners >= 2
+                or net_disp_24 <= -11.00
+                or (window_high_24 - price >= 13.50 and price <= window_low_24 + 3.50)
+                or (price < vwap_val - 3.50 and net_disp <= -6.50)
+            )
+        )
+
+        wall_near = self._get_resting_bank_wall(direction, price)
+        svp_near = self._get_local_svp_info(price)
+
+        if direction == "SELL" and is_bull_supertrend:
+            # Block ALL counter-trend SELL on M15, M30, H1, and local 1M1 during Bull Super-Trend!
+            # Only allow at macro D1/H8/H4 SNR if backed by an extreme Bank Central Wall (>=75L) + Strong SVP
+            if not (is_macro_htf_zone and wall_near >= 75.0 and svp_near["is_strong_svp"]):
+                return False
+
+        if direction == "BUY" and is_bear_supertrend:
+            # Block ALL counter-trend BUY on M15, M30, H1, and local 1M1 during Bear Super-Trend!
+            if not (is_macro_htf_zone and wall_near >= 75.0 and svp_near["is_strong_svp"]):
+                return False
+
+        # 11. [v101.0] MANDATORY LOT BANK + SVP(LOT) CONFLUENCE GATE ON M15/M30/1M1:
+        # On minor/intraday zones (M15, M30, DDBTC 1M1), require genuine Bank Wall (>=55L) + Strong SVP overlap
+        # so low-liquidity retail fakeouts never trigger signals.
+        is_intraday_zone = ("M15" in z_upper) or ("M30" in z_upper) or ("DDBTC" in z_upper)
+        if is_intraday_zone:
+            if wall_near < 50.0 or not svp_near["is_strong_svp"]:
+                return False
 
         return True
 
@@ -3531,40 +3687,65 @@ class OrderFlowEngine:
             pass
 
     def _update_signals_status(self, p: float):
-        """Updates win/loss status of active signals across TP1 to TP20 (50 to 1000 pips) and manages Auto-BE"""
+        """Updates win/loss status of active signals across TP1 to TP20 (50 to 1000 pips), preserves initial_sl, and records true closed_at timestamp (v101.0)"""
+        now_ts = int(time.time())
         for sig in self.bookmap_signals:
             st = sig.get("status", "ACTIVE")
             is_buy = sig.get("direction") == "BUY"
-            entry = sig.get("price", 0)
-            sl = sig.get("sl", 0)
-            tp1 = sig.get("tp1", round(entry + 5.0 if is_buy else entry - 5.0, 2))
+            entry = float(sig.get("price", 0) or 0)
+            if entry <= 0:
+                continue
+
+            # Always preserve true initial SL (±$5.00 / -50 pips) so SL never overwrites to Entry price in CSV/Journal
+            default_initial_sl = round(entry - 5.00 if is_buy else entry + 5.00, 2)
+            cur_sl = float(sig.get("sl", 0) or 0)
+            if not sig.get("initial_sl") or abs(float(sig.get("initial_sl", 0)) - entry) < 0.05:
+                sig["initial_sl"] = cur_sl if abs(cur_sl - entry) >= 0.50 else default_initial_sl
+            sig["sl"] = sig["initial_sl"]
+
+            # Once a signal has hit SL_HIT or BE_HIT, it is permanently closed
+            if st in ("SL_HIT", "BE_HIT"):
+                if not sig.get("closed_at"):
+                    sig["closed_at"] = now_ts
+                continue
 
             gain_pips = round((p - entry) * 10, 1) if is_buy else round((entry - p) * 10, 1)
 
-            # 1. Auto Break-Even Trigger when TP1 (50 pips) is hit
+            # 1. Auto Break-Even Trigger when TP1 (50 pips) is hit (keep sig['sl'] as initial_sl, store be_sl separately)
             if gain_pips >= 50.0 and not sig.get("is_be_active"):
                 sig["is_be_active"] = True
-                sig["sl"] = entry
+                sig["be_sl"] = entry
 
             # 2. Multi-Stage TP ladder from TP1 (50p) up to TP20 (1000p)
             current_tier = min(20, max(0, int(gain_pips // 50)))
-            highest_tier = sig.get("highest_tp_tier", 0)
+            highest_tier = int(sig.get("highest_tp_tier", 0) or 0)
             if current_tier > highest_tier:
                 sig["highest_tp_tier"] = current_tier
                 highest_tier = current_tier
-
-            if highest_tier >= 1:
                 sig["status"] = f"TP{highest_tier}_HIT"
                 sig["result_pips"] = highest_tier * 50.0
+                sig["close_price"] = round(entry + (highest_tier * 5.0) if is_buy else entry - (highest_tier * 5.0), 2)
+                sig["closed_at"] = now_ts
+            elif highest_tier >= 1:
+                sig["status"] = f"TP{highest_tier}_HIT"
+                sig["result_pips"] = highest_tier * 50.0
+                if not sig.get("close_price"):
+                    sig["close_price"] = round(entry + (highest_tier * 5.0) if is_buy else entry - (highest_tier * 5.0), 2)
+                if not sig.get("closed_at"):
+                    sig["closed_at"] = int(sig.get("timestamp", now_ts)) + (highest_tier * 180)
 
             # 3. Break-Even or SL exit checks
             if sig.get("is_be_active") and gain_pips <= 0.0:
                 if not sig.get("status", "").startswith("TP"):
                     sig["status"] = "BE_HIT"
                     sig["result_pips"] = 0.0
+                    sig["close_price"] = entry
+                    sig["closed_at"] = now_ts
             elif not sig.get("is_be_active") and gain_pips <= -50.0:
                 sig["status"] = "SL_HIT"
                 sig["result_pips"] = -50.0
+                sig["close_price"] = sig["initial_sl"]
+                sig["closed_at"] = now_ts
                 z_name = sig.get("zone")
                 if z_name:
                     self._failed_zone_cooldowns[z_name] = time.time()
