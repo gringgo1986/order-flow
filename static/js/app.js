@@ -4372,9 +4372,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
   _evaluateSignals(s) {
     if (!s) return;
 
-    if (s.auto_trade) {
-      this._syncAutoTradeUI(s.auto_trade);
-    }
+    // v103.0 Multi-User Isolation: Per-user Auto-Trade state is synced via authenticated /api/autotrade/status & /api/signals (never overwritten by global WebSocket broadcast)
 
     // 1. Auto-Sync Confirmed Signals from Backend Engine
     if (s.bookmap_signals && Array.isArray(s.bookmap_signals)) {
@@ -4493,8 +4491,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       this._saveSignals();
     }
     this._renderSignalsUI(hasChange);
-    // Only poll /api/signals every 30s (live signals already arrive in WebSocket s.bookmap_signals!)
+    // Poll /api/autotrade/status every 6s for per-user isolated EA status & /api/signals every 30s
     const nowMs = Date.now();
+    if (!this._lastAutoTradePollTs || (nowMs - this._lastAutoTradePollTs > 6000)) {
+      this._lastAutoTradePollTs = nowMs;
+      fetch('/api/autotrade/status')
+        .then(r => r.ok ? r.json() : null)
+        .then(d => { if (d && d.auto_trade) this._syncAutoTradeUI(d.auto_trade); })
+        .catch(() => {});
+    }
     if (!this._lastServerSigFetchTs || (nowMs - this._lastServerSigFetchTs > 30000)) {
       this._lastServerSigFetchTs = nowMs;
       this._fetchServerSignals();
@@ -5118,13 +5123,21 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       chkBE.checked = at.auto_be;
     }
 
+    const badgeUser = document.getElementById('badgeAutoTradeUser');
+    const uname = (at.username || (this.currentUser && this.currentUser.username) || 'user').toUpperCase();
+    const uToken = at.ea_token ? ` • Token: ${at.ea_token}` : '';
+    if (badgeUser) {
+      badgeUser.textContent = `👤 ID: ${uname}`;
+      badgeUser.title = `Tetapan Auto-Trade Khas Untuk ID: ${uname}${uToken}`;
+    }
+
     if (txtBridge) {
       const cnt = at.executed_count || 0;
       const modeStr = at.direct_mt5_connected
-        ? '🟢 MT5 Direct'
-        : (at.ea_bridge_connected ? '🟢 EA MT5 Tersambung' : '🟡 Mod Simulasi / Sedia EA');
+        ? `🟢 MT5 Direct [${uname}]`
+        : (at.ea_bridge_connected ? `🟢 EA MT5 [${uname}] Tersambung` : `🟡 Sedia EA [${uname}]`);
       const lastTxt = at.last_executed_text && cnt > 0 ? ` • Akhir: ${at.last_executed_text}` : '';
-      txtBridge.textContent = `${modeStr} (${cnt} Auto-Order)${lastTxt}`;
+      txtBridge.textContent = `${modeStr} (${cnt} Order)${lastTxt}`;
       txtBridge.style.color = (at.direct_mt5_connected || at.ea_bridge_connected) ? '#00e676' : '#facc15';
     }
 
@@ -5138,13 +5151,14 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
   }
 
   _downloadMT5EA() {
+    const uname = (this.autoTradeState && this.autoTradeState.username) || (this.currentUser && this.currentUser.username) || 'admin';
     const link = document.createElement('a');
-    link.href = '/api/mt5_bridge/download_ea';
-    link.download = 'Gringgo_AutoTrade_Bridge.mq5';
+    link.href = `/api/mt5_bridge/download_ea?username=${encodeURIComponent(uname)}`;
+    link.download = `Gringgo_AutoTrade_${uname}.mq5`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    this.showToast('📥 Fail EA "Gringgo_AutoTrade_Bridge.mq5" dimuat turun! Pasang di folder MQL5/Experts dalam MT5 anda & benarkan WebRequest ke URL web ini.');
+    this.showToast(`📥 Fail EA Khas "Gringgo_AutoTrade_${uname}.mq5" (ID: ${uname.toUpperCase()}) dimuat turun! Pasang di folder MQL5/Experts dalam MT5 anda.`);
   }
 
   exportSignalsToCSV() {
