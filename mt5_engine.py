@@ -86,6 +86,25 @@ class OrderFlowEngine:
         self.snr_valid_zones: List[Dict[str, Any]] = []
         self.snr_valid_signals: List[Dict[str, Any]] = []
         self.signals_storage_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signals_history.json")
+        self.autotrade_storage_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autotrade_config.json")
+        self.auto_trade_config: Dict[str, Any] = {
+            "enabled": False,
+            "lot_size": 0.05,
+            "sl_pips": 50.0,
+            "tp_tier": 2,          # 1=50p ($5), 2=100p ($10), 3=150p ($15), 4=200p ($20)
+            "tp_pips": 100.0,
+            "filter_mode": "ALL",  # "A_PLUS" (Hanya A+ / BANK+SVP) or "ALL" (Semua Signal v101.0)
+            "max_positions": 2,
+            "auto_be": True,
+            "executed_count": 0,
+            "last_executed_id": "",
+            "last_executed_text": "Tiada eksekusi auto lagi",
+            "ea_bridge_connected": False,
+            "ea_last_ping": 0.0
+        }
+        self._auto_executed_signal_ids: set = set()
+        self._ea_acked_signal_ids: set = set()
+        self._load_autotrade_config()
         self._load_signals_from_disk()
         self._last_snr_valid_time: float = 0.0
         self._last_bm_signal_time = 0.0
@@ -3665,6 +3684,10 @@ class OrderFlowEngine:
             self.bookmap_signals = deduped[-500:]
 
         self._update_signals_status(p)
+        try:
+            self._process_auto_trade_signals(p, now)
+        except Exception:
+            pass
         self._save_signals_to_disk()
         return self.bookmap_signals
 
@@ -3763,6 +3786,214 @@ class OrderFlowEngine:
         except Exception:
             pass
         return True
+
+    def _load_autotrade_config(self):
+        try:
+            if hasattr(self, "autotrade_storage_file") and os.path.exists(self.autotrade_storage_file):
+                with open(self.autotrade_storage_file, "r", encoding="utf-8") as f:
+                    saved = json.load(f)
+                    if isinstance(saved, dict):
+                        self.auto_trade_config.update(saved)
+        except Exception:
+            pass
+
+    def _save_autotrade_config(self):
+        try:
+            if hasattr(self, "autotrade_storage_file"):
+                with open(self.autotrade_storage_file, "w", encoding="utf-8") as f:
+                    json.dump(self.auto_trade_config, f)
+        except Exception:
+            pass
+
+    def update_auto_trade_config(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Update MT5 Auto-Trade configuration from Web UI"""
+        if "enabled" in cfg:
+            self.auto_trade_config["enabled"] = bool(cfg["enabled"])
+            # When enabling Auto-Trade, mark old signals (>45s ago) as already seen so we only trade fresh signals
+            if self.auto_trade_config["enabled"]:
+                now_s = time.time()
+                for s in self.bookmap_signals:
+                    if now_s - float(s.get("timestamp") or 0) > 45.0:
+                        self._auto_executed_signal_ids.add(s.get("id"))
+                        self._ea_acked_signal_ids.add(s.get("id"))
+        if "lot_size" in cfg:
+            self.auto_trade_config["lot_size"] = max(0.01, min(50.0, round(float(cfg["lot_size"]), 2)))
+        if "sl_pips" in cfg:
+            self.auto_trade_config["sl_pips"] = max(10.0, min(300.0, round(float(cfg["sl_pips"]), 1)))
+        if "tp_tier" in cfg:
+            tier = max(1, min(5, int(cfg["tp_tier"])))
+            self.auto_trade_config["tp_tier"] = tier
+            self.auto_trade_config["tp_pips"] = float(tier * 50.0)
+        elif "tp_pips" in cfg:
+            self.auto_trade_config["tp_pips"] = max(25.0, min(500.0, round(float(cfg["tp_pips"]), 1)))
+        if "filter_mode" in cfg and cfg["filter_mode"] in ("A_PLUS", "ALL"):
+            self.auto_trade_config["filter_mode"] = cfg["filter_mode"]
+        if "max_positions" in cfg:
+            self.auto_trade_config["max_positions"] = max(1, min(10, int(cfg["max_positions"])))
+        if "auto_be" in cfg:
+            self.auto_trade_config["auto_be"] = bool(cfg["auto_be"])
+        self._save_autotrade_config()
+        state_lbl = "AKTIF (ON) 🟢" if self.auto_trade_config["enabled"] else "MATI (OFF) ⚪"
+        return {
+            "status": "success",
+            "auto_trade": self.get_auto_trade_status(),
+            "message": f"🤖 Auto-Trade MT5: {state_lbl} | Lot: {self.auto_trade_config['lot_size']} | TP: {int(self.auto_trade_config['tp_pips'])}p"
+        }
+
+    def get_auto_trade_status(self) -> Dict[str, Any]:
+        now = time.time()
+        ea_alive = (now - float(self.auto_trade_config.get("ea_last_ping") or 0)) < 15.0
+        self.auto_trade_config["ea_bridge_connected"] = ea_alive
+        self.auto_trade_config["direct_mt5_connected"] = bool(self.is_connected and not self.simulation_mode)
+        return dict(self.auto_trade_config)
+
+    def _signal_matches_autotrade_filter(self, sig: Dict[str, Any]) -> bool:
+        f_mode = self.auto_trade_config.get("filter_mode", "ALL")
+        if f_mode == "A_PLUS":
+            t_str = str(sig.get("type", "")).upper()
+            z_str = str(sig.get("zone", "")).upper()
+            return ("KONFLUENS A+" in t_str) or ("BANK " in t_str) or ("BANK " in z_str) or ("D1 " in z_str) or ("H8 " in z_str) or ("H4 " in z_str)
+        return True
+
+    def _process_auto_trade_signals(self, p: float, now: float):
+        """
+        Autonomous MT5 Execution & Auto-BreakEven Manager (v102.0):
+        1. Automatically manages Auto-BE (+50 pips -> move SL to Entry ± $0.10) for open positions.
+        2. Automatically closes simulated positions when they hit SL or TP.
+        3. Automatically executes fresh v101.0 signals into MT5 (or Simulation) when Auto-Trade is ON.
+        """
+        cfg = self.auto_trade_config
+        # 1. Manage open positions (Auto-BE at +50 pips + Simulated TP/SL closure & live PnL update)
+        if self.positions:
+            remaining_positions = []
+            for pos in list(self.positions):
+                is_buy = (pos.get("type") == "BUY")
+                open_p = float(pos.get("open_price") or p)
+                vol = float(pos.get("volume") or 0.01)
+                cur_sl = float(pos.get("sl") or 0.0)
+                cur_tp = float(pos.get("tp") or 0.0)
+                pos["current_price"] = round(p, 2)
+                gain_dollars = (p - open_p) if is_buy else (open_p - p)
+                pos["profit"] = round(gain_dollars * vol * 100.0, 2)
+
+                # Auto-BE Trigger at +$5.00 (+50 pips)
+                if cfg.get("auto_be", True) and gain_dollars >= 5.00 and not pos.get("be_locked"):
+                    be_price = round(open_p + (0.10 if is_buy else -0.10), 2)
+                    if (is_buy and (cur_sl < open_p or cur_sl == 0)) or (not is_buy and (cur_sl > open_p or cur_sl == 0)):
+                        self.move_to_breakeven(pos["ticket"])
+                        pos["sl"] = be_price
+                        pos["be_locked"] = True
+
+                # In simulation mode, auto-close positions that hit SL or TP
+                if self.simulation_mode or not self.is_connected:
+                    hit_tp = (cur_tp > 0) and ((is_buy and p >= cur_tp) or (not is_buy and p <= cur_tp))
+                    hit_sl = (cur_sl > 0) and ((is_buy and p <= cur_sl) or (not is_buy and p >= cur_sl))
+                    if hit_tp or hit_sl:
+                        continue
+                remaining_positions.append(pos)
+            if self.simulation_mode or not self.is_connected:
+                self.positions = remaining_positions
+
+        if not cfg.get("enabled", False):
+            return
+
+        # Respect Prop-Firm Drawdown Shield
+        pf = self._evaluate_prop_firm_shield()
+        if pf.get("is_locked", False):
+            return
+
+        max_pos = int(cfg.get("max_positions", 2))
+        if len(self.positions) >= max_pos:
+            return
+
+        # Check newest signals emitted within the last 45 seconds
+        for sig in reversed(self.bookmap_signals[-8:]):
+            sig_id = sig.get("id")
+            if not sig_id or sig_id in self._auto_executed_signal_ids:
+                continue
+            if sig.get("status") != "ACTIVE":
+                continue
+            sig_ts = float(sig.get("timestamp") or 0)
+            if now - sig_ts > 45.0:
+                self._auto_executed_signal_ids.add(sig_id)
+                continue
+            if not self._signal_matches_autotrade_filter(sig):
+                continue
+
+            direction = sig.get("direction", "BUY")
+            lot_size = float(cfg.get("lot_size", 0.05))
+            sl_pips = float(cfg.get("sl_pips", 50.0))
+            tp_pips = float(cfg.get("tp_pips", 100.0))
+
+            self._auto_executed_signal_ids.add(sig_id)
+            res = self.execute_order(action=direction, volume=lot_size, sl_pips=sl_pips, tp_pips=tp_pips)
+            if res.get("status") == "success":
+                ticket = res.get("ticket", 0)
+                sig["auto_traded"] = True
+                sig["auto_ticket"] = ticket
+                cfg["executed_count"] = int(cfg.get("executed_count", 0)) + 1
+                cfg["last_executed_id"] = sig_id
+                cfg["last_executed_text"] = f"{direction} {lot_size:.2f}L @ ${sig.get('price', p):.2f} (#{ticket})"
+                self._save_autotrade_config()
+                break
+
+    def get_mt5_bridge_pending_signal(self) -> Dict[str, Any]:
+        """
+        Endpoint polled every 1s by Gringgo_AutoTrade_Bridge.mq5 running inside the user's MT5 terminal.
+        Returns the latest fresh signal (<90s old) that hasn't been ACKed by the EA yet.
+        """
+        now = time.time()
+        self.auto_trade_config["ea_last_ping"] = now
+        self.auto_trade_config["ea_bridge_connected"] = True
+        cfg = self.auto_trade_config
+
+        if not cfg.get("enabled", False):
+            return {"status": "ok", "enabled": False, "has_signal": False}
+
+        for sig in reversed(self.bookmap_signals[-10:]):
+            sig_id = sig.get("id")
+            if not sig_id or sig_id in self._ea_acked_signal_ids:
+                continue
+            if sig.get("status") != "ACTIVE":
+                continue
+            sig_ts = float(sig.get("timestamp") or 0)
+            if now - sig_ts > 90.0:
+                continue
+            if not self._signal_matches_autotrade_filter(sig):
+                continue
+
+            return {
+                "status": "ok",
+                "enabled": True,
+                "has_signal": True,
+                "signal_id": sig_id,
+                "direction": sig.get("direction", "BUY"),
+                "entry_price": sig.get("price", self.last_price),
+                "lot_size": cfg.get("lot_size", 0.05),
+                "sl_pips": int(cfg.get("sl_pips", 50)),
+                "tp_pips": int(cfg.get("tp_pips", 100)),
+                "max_positions": int(cfg.get("max_positions", 2)),
+                "auto_be": bool(cfg.get("auto_be", True)),
+                "setup": sig.get("type", "")
+            }
+
+        return {"status": "ok", "enabled": True, "has_signal": False}
+
+    def ack_mt5_bridge_signal(self, signal_id: str, ticket: int = 0) -> Dict[str, Any]:
+        """Called by Gringgo_AutoTrade_Bridge.mq5 once it opens the live order in MetaTrader 5"""
+        if signal_id:
+            self._ea_acked_signal_ids.add(signal_id)
+            self._auto_executed_signal_ids.add(signal_id)
+            for s in self.bookmap_signals:
+                if s.get("id") == signal_id:
+                    s["auto_traded"] = True
+                    s["auto_ticket"] = ticket
+                    self.auto_trade_config["executed_count"] = int(self.auto_trade_config.get("executed_count", 0)) + 1
+                    self.auto_trade_config["last_executed_id"] = signal_id
+                    self.auto_trade_config["last_executed_text"] = f"MT5 EA #{ticket}: {s.get('direction')} {self.auto_trade_config.get('lot_size', 0.05):.2f}L @ ${s.get('price', 0):.2f}"
+                    self._save_autotrade_config()
+                    break
+        return {"status": "success", "signal_id": signal_id, "ticket": ticket}
 
     def _evaluate_mtf_confluence(self) -> Dict[str, Any]:
         """
@@ -4191,6 +4422,7 @@ class OrderFlowEngine:
             "spoof_events": self.spoof_events[-4:],
             "mtf_confluence": self._evaluate_mtf_confluence(),
             "prop_firm_shield": self._evaluate_prop_firm_shield(),
+            "auto_trade": self.get_auto_trade_status(),
             "bookmap_signals": self._evaluate_bookmap_signals() if initial else self._evaluate_bookmap_signals()[-20:],
             "snr_valid_zones": self.snr_valid_zones[-6:],
             "snr_valid_signals": self.snr_valid_signals[-500:] if initial else self.snr_valid_signals[-15:],
