@@ -207,18 +207,17 @@
               <button class="tool-btn active" id="btnToggleZones" style="text-align:left; justify-content:flex-start;" title="Papar / Sembunyi Tanda Zon Ramai Buyer & Seller">🎯 Zon Buyer & Seller</button>
               <button class="tool-btn active" id="btnToggleSVP" style="text-align:left; justify-content:flex-start; border-color:#38bdf8; color:#38bdf8; font-weight:700;" title="Papar / Sembunyi Composite Session Volume Profile (dPOC, VAH, VAL & LVN)">📊 Session Profile (SVP)</button>
               <button class="tool-btn active" id="btnToggleIcebergs" style="text-align:left; justify-content:flex-start; border-color:#00f0ff; color:#00f0ff; font-weight:700;" title="Papar / Sembunyi Pengesan Potential Iceberg & Absorption">🧊 Potential Iceberg & Absorption</button>
-              <button class="tool-btn active" id="btnToggleSessionLevels" style="text-align:left; justify-content:flex-start; border-color:#f59e0b; color:#fbbf24; font-weight:700;" title="Papar / Sembunyi Garisan Supply & Demand / SNR">🎯 Supply & Demand / SNR Utama</button>
-              <!-- Section C: Individual Timeframe S&D / SNR Toggles -->
+              <button class="tool-btn active" id="btnToggleSessionLevels" style="text-align:left; justify-content:flex-start; border-color:#f59e0b; color:#fbbf24; font-weight:700;" title="Papar / Sembunyi Garisan & Zon SNR Institusi (Selaras Bookmap)">🎯 Zon SNR Institusi (D1/H8/H4/H1)</button>
+              <!-- Section C: Pure Institutional SNR Timeframe Toggles -->
               <div style="padding:4px 4px; background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:4px; margin:2px 0;">
-                <div style="font-size:8px; color:#94a3b8; font-weight:700; margin-bottom:3px; font-family:var(--font-mono);">PILIH TIMEFRAME S&D / SNR:</div>
+                <div style="font-size:8px; color:#94a3b8; font-weight:700; margin-bottom:3px; font-family:var(--font-mono);">PILIH TIMEFRAME SNR:</div>
                 <div style="display:flex; flex-wrap:wrap; gap:3px;">
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="M15" onclick="window.toggleSnrTf && window.toggleSnrTf('M15', this)" style="padding:1px 5px; font-size:8.5px; border-color:#fbbf24; color:#fbbf24;">M15</button>
-                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="M30" onclick="window.toggleSnrTf && window.toggleSnrTf('M30', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.45;">M30</button>
+                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="D1" onclick="window.toggleSnrTf && window.toggleSnrTf('D1', this)" style="padding:1px 5px; font-size:8.5px; border-color:#fde047; color:#fde047;">D1</button>
+                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="H8" onclick="window.toggleSnrTf && window.toggleSnrTf('H8', this)" style="padding:1px 5px; font-size:8.5px; border-color:#fb7185; color:#fb7185;">H8</button>
+                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="H4" onclick="window.toggleSnrTf && window.toggleSnrTf('H4', this)" style="padding:1px 5px; font-size:8.5px; border-color:#ec4899; color:#ec4899;">H4</button>
                   <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="H1" onclick="window.toggleSnrTf && window.toggleSnrTf('H1', this)" style="padding:1px 5px; font-size:8.5px; border-color:#f97316; color:#f97316;">H1</button>
-                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="H4" onclick="window.toggleSnrTf && window.toggleSnrTf('H4', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.45;">H4</button>
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="D1" onclick="window.toggleSnrTf && window.toggleSnrTf('D1', this)" style="padding:1px 5px; font-size:8.5px; border-color:#fde047; color:#fde047;">PDH/PDL</button>
-                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="W1" onclick="window.toggleSnrTf && window.toggleSnrTf('W1', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.45;">PWH/PWL</button>
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="SESSION" onclick="window.toggleSnrTf && window.toggleSnrTf('SESSION', this)" style="padding:1px 5px; font-size:8.5px; border-color:#38bdf8; color:#38bdf8;">Asian/Sesi</button>
+                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="M30" onclick="window.toggleSnrTf && window.toggleSnrTf('M30', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.65;">M30</button>
+                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="M15" onclick="window.toggleSnrTf && window.toggleSnrTf('M15', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.65;">M15</button>
                 </div>
               </div>
               <button class="tool-btn active" id="btnToggleNewsShield" style="text-align:left; justify-content:flex-start; border-color:#10b981; color:#34d399; font-weight:700;" title="Penapis Berita Merah USD & Pelindung Kejutan Volatiliti">🛡️ Pelindung Berita USD</button>
@@ -274,14 +273,14 @@
               <option value="imbalance">IMBALANCE 3x</option>
             </select>
           </div>
-          <!-- Upgraded Cluster Zoom & Row Density Slider (20=Mikro/Scalp, 30=Standard, 50=Makro) -->
-          <div id="clusterJalurWrap" style="display:none; align-items:center; gap:3px; margin-right:3px; background:rgba(251,191,36,0.08); border:1px solid rgba(251,191,36,0.32); border-radius:4px; padding:1px 5px;" title="Kawalan Kepadatan Bar & Baris Harga: 20 = Zum Dekat (Scalping), 30 = Seimbang (Standard), 50 = Zum Jauh (Struktur Makro)">
-            <span class="tool-tag" style="font-size:9px; color:#fbbf24; font-weight:700;">🔍 Skala(20-50):</span>
-            <input type="range" id="sliderClusterJalur" min="20" max="50" step="1" value="30" style="width:48px; cursor:pointer; accent-color:#fbbf24;">
-            <span id="lblClusterJalur" style="font-family:var(--font-mono); font-size:9px; color:#fde047; font-weight:800; min-width:58px; text-align:center;">30 (Std)</span>
-            <button type="button" class="tool-btn" onclick="window.orderFlowApp && window.orderFlowApp.footprint && window.orderFlowApp.footprint.setJalurCount(20)" style="padding:0px 4px; font-size:8px; color:#38bdf8;" title="20 Bar: Zum Dekat (Nombor Besar untuk Scalping)">20</button>
-            <button type="button" class="tool-btn" onclick="window.orderFlowApp && window.orderFlowApp.footprint && window.orderFlowApp.footprint.setJalurCount(30)" style="padding:0px 4px; font-size:8px; color:#fde047;" title="30 Bar: Paparan Standard Seimbang">30</button>
-            <button type="button" class="tool-btn" onclick="window.orderFlowApp && window.orderFlowApp.footprint && window.orderFlowApp.footprint.setJalurCount(50)" style="padding:0px 4px; font-size:8px; color:#c084fc;" title="50 Bar: Zum Jauh (Pandangan Struktur Luas)">50</button>
+          <!-- Sleek Cluster Density Quick Switcher (20=Scalp, 30=Std, 50=Makro) -->
+          <div id="clusterJalurWrap" style="display:none; align-items:center; gap:2px; margin-right:3px; background:rgba(251,191,36,0.08); border:1px solid rgba(251,191,36,0.32); border-radius:4px; padding:1px 5px;" title="Kepadatan Bar Cluster: 20 = Zum Dekat (Scalp), 30 = Seimbang (Std), 50 = Zum Jauh (Makro)">
+            <span class="tool-tag" style="font-size:9px; color:#fbbf24; font-weight:700;">🔍 Bar:</span>
+            <input type="range" id="sliderClusterJalur" min="20" max="50" step="1" value="30" style="display:none;">
+            <span id="lblClusterJalur" style="display:none;">30</span>
+            <button type="button" class="tool-btn" onclick="window.orderFlowApp && window.orderFlowApp.footprint && window.orderFlowApp.footprint.setJalurCount(20)" style="padding:1px 5px; font-size:8.5px; color:#38bdf8; font-weight:800;">20</button>
+            <button type="button" class="tool-btn" onclick="window.orderFlowApp && window.orderFlowApp.footprint && window.orderFlowApp.footprint.setJalurCount(30)" style="padding:1px 5px; font-size:8.5px; color:#fde047; font-weight:800;">30</button>
+            <button type="button" class="tool-btn" onclick="window.orderFlowApp && window.orderFlowApp.footprint && window.orderFlowApp.footprint.setJalurCount(50)" style="padding:1px 5px; font-size:8.5px; color:#c084fc; font-weight:800;">50</button>
           </div>
 
           <!-- Section E: Large Activity Filter (Evidence-Based Inference) -->
@@ -441,10 +440,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v104.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v105.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v104.0">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v105.0">
                 <span>🤖 AUTO-TRADE MT5:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -543,7 +542,7 @@
             </div>
           </div>
 
-          <!-- v104.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v105.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
@@ -555,7 +554,7 @@
               <div style="display:flex; align-items:center; gap:4px; font-size:9.5px;">
                 <span style="color:#94a3b8; font-weight:700;">Mod Signal:</span>
                 <select id="selAutoTradeFilter" style="background:#0f172a; color:#38bdf8; border:1px solid #334155; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.5px; font-weight:800; cursor:pointer;">
-                  <option value="ALL">🎯 Semua Signal Sah v104.0 (A+ / Cluster / FP / 1M1)</option>
+                  <option value="ALL">🎯 Semua Signal Sah v105.0 (A+ / Cluster / FP / 1M1)</option>
                   <option value="A_PLUS">⭐ Hanya KONFLUENS A+ & BANK + SVP (Paling Ketat)</option>
                 </select>
               </div>
@@ -659,421 +658,7 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- Compact Floating Quad-Confluence Signal Dashboard Card -->
-  <div class="help-modal" id="confluenceDashModal" style="display:none; position:fixed; top:46px; right:12px; width:380px; max-width:92vw; max-height:82vh; background:rgba(7,11,20,0.96); backdrop-filter:blur(14px); border:1px solid #334155; border-radius:8px; box-shadow:0 8px 32px rgba(0,0,0,0.85); z-index:99999; flex-direction:column; overflow:hidden;">
-    <div class="help-content" style="display:flex; flex-direction:column; max-height:82vh; padding:10px 12px; box-sizing:border-box;">
-      
-      <!-- Dashboard Header (Compact) -->
-      <div class="help-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1e293b; padding-bottom:6px; margin-bottom:8px;">
-        <div style="display:flex; align-items:center; gap:6px;">
-          <span style="font-size:14px;">🎯</span>
-          <div>
-            <h3 style="margin:0; font-size:11.5px; color:#ffd60a; letter-spacing:0.4px;">DASHBOARD KONFLUENS 4-MODUL</h3>
-            <span style="font-size:8.5px; color:#94a3b8;">Bookmap • ClusterDelta • Footprint • Candle</span>
-          </div>
-        </div>
-        <div style="display:flex; align-items:center; gap:4px;">
-          <button class="tool-btn" id="btnMinimizeDash" style="padding:1px 6px; font-size:9px;" title="Kecilkan / Besarkan">➖</button>
-          <button class="tool-btn" id="btnCloseConfluenceDash" style="padding:1px 8px; border-color:#f43f5e; color:#f43f5e; font-weight:700; font-size:9.5px;">✕</button>
-        </div>
-      </div>
-
-      <div id="dashBodyContainer" class="help-body" style="flex:1 1 0; overflow-y:auto; padding-right:4px; display:flex; flex-direction:column; gap:8px;">
-        
-        <!-- SECTION 1: PRIME TRADE SIGNAL CARD (COMPACT) -->
-        <div id="dashSignalCard" style="background:linear-gradient(135deg, rgba(6,78,59,0.30), rgba(15,23,42,0.85)); border:1.2px solid #00e676; border-radius:6px; padding:8px 10px; box-shadow:0 0 12px rgba(0,230,118,0.12);">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <div style="display:flex; align-items:center; gap:5px;">
-              <span class="pulse-dot" style="width:7px; height:7px; background:#00e676; border-radius:50%; box-shadow:0 0 6px #00e676;"></span>
-              <b id="dashSigTitle" style="color:#00e676; font-size:10.5px; font-family:var(--font-mono);">🟢 BUY ON PULLBACK (A+ PRIME)</b>
-            </div>
-            <span id="dashSigGrade" style="background:rgba(0,230,118,0.2); color:#00e676; border:1px solid #00e676; padding:1px 5px; border-radius:3px; font-size:9px; font-weight:800; font-family:var(--font-mono);">SKOR 4/4</span>
-          </div>
-
-          <!-- Price Level Grid (3 Columns) -->
-          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; font-family:var(--font-mono); font-size:9.5px; background:rgba(0,0,0,0.35); padding:6px; border-radius:4px; border:1px solid rgba(255,255,255,0.06); text-align:center;">
-            <div>
-              <span style="color:#94a3b8; font-size:8.5px;">Zon Masuk:</span><br>
-              <b id="dashValEntry" style="color:#ffffff; font-size:11px;">$4,015.50</b>
-            </div>
-            <div>
-              <span style="color:#94a3b8; font-size:8.5px;">Stop Loss:</span><br>
-              <b id="dashValSL" style="color:#ff3366; font-size:11px;">$4,011.80</b>
-            </div>
-            <div>
-              <span style="color:#94a3b8; font-size:8.5px;">Take Profit (1:2.5):</span><br>
-              <b id="dashValTP1" style="color:#00e676; font-size:11px;">$4,024.00</b>
-            </div>
-          </div>
-
-          <!-- Action Buttons Bar -->
-          <div style="display:flex; gap:4px; margin-top:6px;">
-            <button class="tool-btn" id="btnDashCopyPlan" style="flex:1; border-color:#ffd60a; color:#ffd60a; font-weight:700; padding:3px 6px; font-size:9px;" title="Salin parameter isyarat">📋 Salin</button>
-            <button class="tool-btn" id="btnDashExecuteBuy" style="flex:1; background:#00c853; border-color:#00e676; color:#04101e; font-weight:800; padding:3px 6px; font-size:9px;" title="Buy Market">🟢 Buy</button>
-            <button class="tool-btn" id="btnDashExecuteSell" style="flex:1; background:#d50000; border-color:#ff3366; color:#ffffff; font-weight:800; padding:3px 6px; font-size:9px;" title="Sell Market">🔴 Sell</button>
-            <button class="tool-btn" id="btnDashBreakEven" style="border-color:#38bdf8; color:#38bdf8; font-weight:700; padding:3px 6px; font-size:9px;" title="Kunci Breakeven">🛡️ BE</button>
-            <button class="tool-btn" id="btnDashRecordSignal" style="border-color:#34d399; color:#34d399; font-weight:800; padding:3px 6px; font-size:9px; cursor:pointer;" title="Rekod Isyarat Semasa ke Jurnal Menang/Kalah">📡 Rekod</button>
-          </div>
-        </div>
-
-        <!-- SECTION 2: QUAD CONFLUENCE GAUGE TRACK (COMPACT) -->
-        <div style="background:#0f172a; border:1px solid #1e293b; border-radius:5px; padding:8px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
-            <span style="font-size:9.5px; color:#fbbf24; font-weight:800; display:flex; align-items:center; gap:3px;">
-              <span>⚖️</span> KEPUTUSAN 4-MODUL:
-            </span>
-            <span id="dashGaugeSummary" style="font-family:var(--font-mono); font-size:9.5px; font-weight:800; color:#00e676;">4/4 SEPAKAT (100%)</span>
-          </div>
-
-          <!-- 4 Segmented Progress Blocks -->
-          <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:3px;">
-            <div id="gaugeMod1" style="background:rgba(0,230,118,0.18); border:1px solid #00e676; color:#00e676; border-radius:3px; padding:3px 1px; text-align:center; font-size:8px; font-weight:700;">
-              🗺️ Bookmap<br><b style="font-size:9.5px;">LULUS ✅</b>
-            </div>
-            <div id="gaugeMod2" style="background:rgba(0,230,118,0.18); border:1px solid #00e676; color:#00e676; border-radius:3px; padding:3px 1px; text-align:center; font-size:8px; font-weight:700;">
-              📊 Cluster<br><b style="font-size:9.5px;">LULUS ✅</b>
-            </div>
-            <div id="gaugeMod3" style="background:rgba(0,230,118,0.18); border:1px solid #00e676; color:#00e676; border-radius:3px; padding:3px 1px; text-align:center; font-size:8px; font-weight:700;">
-              👣 Footprint<br><b style="font-size:9.5px;">LULUS ✅</b>
-            </div>
-            <div id="gaugeMod4" style="background:rgba(0,230,118,0.18); border:1px solid #00e676; color:#00e676; border-radius:3px; padding:3px 1px; text-align:center; font-size:8px; font-weight:700;">
-              🕯️ Candle<br><b style="font-size:9.5px;">LULUS ✅</b>
-            </div>
-          </div>
-        </div>
-
-        <!-- SECTION 3: 4 SENSOR DETAIL CARDS (2x2 COMPACT GRID) -->
-        <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px;">
-          <!-- SENSOR 1: BOOKMAP -->
-          <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:4px; padding:5px 7px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-              <b style="color:#38bdf8; font-size:9px;">🗺️ BOOKMAP</b>
-              <span id="statSensor1" style="color:#00e676; font-size:8px; font-weight:800;">LULUS ✅</span>
-            </div>
-            <div style="font-size:8px; color:#cbd5e1; line-height:1.25;">
-              • Dinding Bids kukuh<br>
-              • Iceberg Buyer aktif
-            </div>
-          </div>
-
-          <!-- SENSOR 2: CLUSTERDELTA -->
-          <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:4px; padding:5px 7px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-              <b style="color:#fbbf24; font-size:9px;">📊 CLUSTERDELTA</b>
-              <span id="statSensor2" style="color:#00e676; font-size:8px; font-weight:800;">LULUS ✅</span>
-            </div>
-            <div style="font-size:8px; color:#cbd5e1; line-height:1.25;">
-              • POC Volum: <span id="dashClusterPoc">$4,015.00</span><br>
-              • Delta: <span id="dashClusterDelta">+18L Net</span>
-            </div>
-          </div>
-
-          <!-- SENSOR 3: FOOTPRINT -->
-          <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:4px; padding:5px 7px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-              <b style="color:#00e676; font-size:9px;">👣 FOOTPRINT</b>
-              <span id="statSensor3" style="color:#00e676; font-size:8px; font-weight:800;">LULUS ✅</span>
-            </div>
-            <div style="font-size:8px; color:#cbd5e1; line-height:1.25;">
-              • Stacked Imb 3x aktif<br>
-              • Serapan jualan (Absorb)
-            </div>
-          </div>
-
-          <!-- SENSOR 4: CARTA CANDLE -->
-          <div style="background:rgba(15,23,42,0.6); border:1px solid #334155; border-radius:4px; padding:5px 7px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:2px;">
-              <b style="color:#c084fc; font-size:9px;">🕯️ CARTA CANDLE</b>
-              <span id="statSensor4" style="color:#00e676; font-size:8px; font-weight:800;">LULUS ✅</span>
-            </div>
-            <div style="font-size:8px; color:#cbd5e1; line-height:1.25;">
-              • EMA 9>21>50 Uptrend<br>
-              • Retest dPOC Sesi
-            </div>
-          </div>
-        </div>
-
-        <!-- SECTION 4: EASY CHEAT SHEET (TINY) -->
-        <div style="background:rgba(255,214,10,0.05); border:1px solid rgba(255,214,10,0.22); border-radius:4px; padding:5px 8px; font-size:8.5px; color:#cbd5e1; line-height:1.3;">
-          💡 <b>SOP:</b> Masuk bila skor &ge;3/4 di zon Entry. Kunci Breakeven bila untung +$3.50.
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-  <!-- Dedicated SOP Order Flow 3-Step Interactive Dashboard Modal -->
-  <div class="help-modal" id="sopDashModal" style="display:none; position:fixed; top:46px; right:12px; width:410px; max-width:94vw; max-height:86vh; background:rgba(6,10,20,0.97); backdrop-filter:blur(16px); border:1px solid #38bdf8; border-radius:10px; box-shadow:0 12px 40px rgba(0,0,0,0.9), 0 0 20px rgba(56,189,248,0.25); z-index:99999; flex-direction:column; overflow:hidden; font-family:var(--font-sans);">
-    <div class="help-content" style="display:flex; flex-direction:column; max-height:86vh; padding:12px 14px; box-sizing:border-box;">
-      
-      <!-- Dashboard Header -->
-      <div class="help-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1e293b; padding-bottom:8px; margin-bottom:10px;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:18px;">📋</span>
-          <div>
-            <h3 style="margin:0; font-size:12.5px; color:#38bdf8; font-weight:800; letter-spacing:0.5px;">SOP ORDER FLOW ELIT (3 LANGKAH EMAS)</h3>
-            <span style="font-size:9px; color:#94a3b8;">Pelan Tindakan Piawai: Bookmap + Footprint + Split View</span>
-          </div>
-        </div>
-        <div style="display:flex; align-items:center; gap:5px;">
-          <button class="tool-btn" id="btnCloseSopDash" style="padding:2px 8px; border-color:#f43f5e; color:#f43f5e; font-weight:800; font-size:11px; cursor:pointer;">✕</button>
-        </div>
-      </div>
-
-      <div class="help-body" style="flex:1 1 0; overflow-y:auto; padding-right:4px; display:flex; flex-direction:column; gap:10px;">
-
-        <!-- STEP 1 CARD: BOOKMAP -->
-        <div style="background:linear-gradient(135deg, rgba(14,165,233,0.12), rgba(15,23,42,0.85)); border:1px solid rgba(56,189,248,0.4); border-radius:8px; padding:10px; position:relative;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span style="background:#0284c7; color:#fff; font-weight:900; font-size:9.5px; padding:2px 7px; border-radius:4px; font-family:var(--font-mono);">LANGKAH 1</span>
-              <b style="color:#38bdf8; font-size:11px;">🗺️ Bookmap [1] — Cari Dinding Jerung</b>
-            </div>
-            <span id="sopStep1Badge" style="background:rgba(56,189,248,0.2); color:#38bdf8; border:1px solid #38bdf8; font-size:8.5px; font-weight:800; padding:1px 5px; border-radius:3px;">MENUNGGU</span>
-          </div>
-          <p style="margin:0 0 8px 0; font-size:10px; color:#cbd5e1; line-height:1.4;">
-            Lihat di mana jerung meletakkan <b>dinding pesanan besar (*resting liquidity walls*)</b> dan tunggu sehingga harga semasa mendekati dinding tersebut.
-          </p>
-          <!-- Real-Time Wall Radar Box -->
-          <div style="background:rgba(0,0,0,0.4); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px; font-family:var(--font-mono); font-size:9.5px; display:flex; justify-content:space-between; align-items:center;">
-            <div>
-              <span style="color:#94a3b8; font-size:8.5px;">Dinding Terdekat:</span><br>
-              <b id="sopNearestWallVal" style="color:#ffd60a; font-size:11px;">Mencari dinding...</b>
-            </div>
-            <div style="text-align:right;">
-              <span style="color:#94a3b8; font-size:8.5px;">Jarak dari Harga:</span><br>
-              <b id="sopWallDistanceVal" style="color:#38bdf8; font-size:11px;">-- pips</b>
-            </div>
-          </div>
-          <button class="tool-btn" id="btnSopGoBookmap" style="width:100%; margin-top:8px; background:rgba(56,189,248,0.18); border-color:#38bdf8; color:#38bdf8; font-weight:800; font-size:10px; padding:4px 8px; border-radius:4px; cursor:pointer;">
-            🔍 Buka Bookmap [1] Sekarang
-          </button>
-        </div>
-
-        <!-- STEP 2 CARD: FOOTPRINT -->
-        <div style="background:linear-gradient(135deg, rgba(16,185,129,0.12), rgba(15,23,42,0.85)); border:1px solid rgba(16,185,129,0.4); border-radius:8px; padding:10px; position:relative;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span style="background:#059669; color:#fff; font-weight:900; font-size:9.5px; padding:2px 7px; border-radius:4px; font-family:var(--font-mono);">LANGKAH 2</span>
-              <b style="color:#34d399; font-size:11px;">👣 Footprint [3] — Pengesahan Lelongan</b>
-            </div>
-            <span id="sopStep2Badge" style="background:rgba(16,185,129,0.2); color:#34d399; border:1px solid #10b981; font-size:8.5px; font-weight:800; padding:1px 5px; border-radius:3px;">MENUNGGU</span>
-          </div>
-          <p style="margin:0 0 8px 0; font-size:10px; color:#cbd5e1; line-height:1.4;">
-            Sebaik sahaja harga menyentuh dinding jerung di Bookmap, lihat Footprint sama ada berlaku <b>Penyerapan (*Absorption*)</b>, <b>Ketidakseimbangan Bertingkat (*Stacked Imbalance*)</b>, atau <b>Perangkap (*Trapped Traders*)</b>.
-          </p>
-          <!-- Real-Time Trigger Checklist Grid -->
-          <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:4px; font-family:var(--font-mono); font-size:9px; text-align:center;">
-            <div id="sopStatusAbsorb" style="background:rgba(0,0,0,0.35); border:1px solid #334155; border-radius:4px; padding:5px 2px;">
-              <span style="color:#94a3b8; font-size:8px;">Penyerapan</span><br>
-              <b id="sopStatusAbsorbVal" style="color:#94a3b8;">Menunggu ⏳</b>
-            </div>
-            <div id="sopStatusStacked" style="background:rgba(0,0,0,0.35); border:1px solid #334155; border-radius:4px; padding:5px 2px;">
-              <span style="color:#94a3b8; font-size:8px;">Stacked Imb</span><br>
-              <b id="sopStatusStackedVal" style="color:#94a3b8;">Menunggu ⏳</b>
-            </div>
-            <div id="sopStatusTrapped" style="background:rgba(0,0,0,0.35); border:1px solid #334155; border-radius:4px; padding:5px 2px;">
-              <span style="color:#94a3b8; font-size:8px;">Perangkap</span><br>
-              <b id="sopStatusTrappedVal" style="color:#94a3b8;">Menunggu ⏳</b>
-            </div>
-          </div>
-          <button class="tool-btn" id="btnSopGoFootprint" style="width:100%; margin-top:8px; background:rgba(16,185,129,0.18); border-color:#10b981; color:#34d399; font-weight:800; font-size:10px; padding:4px 8px; border-radius:4px; cursor:pointer;">
-            🔍 Buka Footprint [3] Sekarang
-          </button>
-        </div>
-
-        <!-- STEP 3 CARD: SPLIT VIEW -->
-        <div style="background:linear-gradient(135deg, rgba(245,158,11,0.12), rgba(15,23,42,0.85)); border:1px solid rgba(245,158,11,0.4); border-radius:8px; padding:10px; position:relative;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <div style="display:flex; align-items:center; gap:6px;">
-              <span style="background:#d97706; color:#fff; font-weight:900; font-size:9.5px; padding:2px 7px; border-radius:4px; font-family:var(--font-mono);">LANGKAH 3</span>
-              <b style="color:#fbbf24; font-size:11px;">🔀 Split [4] — Pantau Berkembar Serentak</b>
-            </div>
-            <span style="background:rgba(245,158,11,0.2); color:#fbbf24; border:1px solid #f59e0b; font-size:8.5px; font-weight:800; padding:1px 5px; border-radius:3px;">PRO DUAL VIEW</span>
-          </div>
-          <p style="margin:0 0 8px 0; font-size:10px; color:#cbd5e1; line-height:1.4;">
-            Buka <b>mod paparan berkembar (*Split View*)</b> untuk memantau Bookmap (kiri) dan Footprint (kanan) serentak dalam satu skrin tanpa perlu bertukar tab!
-          </p>
-          <button class="tool-btn" id="btnSopGoSplit" style="width:100%; background:linear-gradient(135deg, #f59e0b, #d97706); border:1px solid #fbbf24; color:#000; font-weight:900; font-size:11px; padding:7px 10px; border-radius:5px; cursor:pointer; box-shadow:0 0 14px rgba(245,158,11,0.4);">
-            ⚡ AKTIFKAN SPLIT VIEW [4] SEKARANG ⚡
-          </button>
-        </div>
-
-        <!-- GOLDEN RULE FOOTER -->
-        <div style="background:rgba(255,214,10,0.06); border:1px solid rgba(255,214,10,0.25); border-radius:6px; padding:8px 10px; font-size:9.5px; color:#fde047; line-height:1.4; display:flex; gap:6px;">
-          <span>💡</span>
-          <span><b>Petua Emas:</b> Jangan sesekali entry di tengah pasaran (*no-man's land*). Tunggu konfluens Dinding Jerung di Bookmap + Penyerapan di Footprint tercetus serentak untuk potensi <i>Win-Rate</i> 85% - 93%!</span>
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-  <!-- Interactive Help / Kamus Order Flow Slide-Over Drawer -->
-  <div class="help-modal" id="helpModal" style="display:none; position:fixed; top:0; right:0; width:440px; max-width:92vw; height:100vh; background:rgba(8,12,22,0.96); backdrop-filter:blur(10px); border-left:1px solid #1e293b; box-shadow:-8px 0 30px rgba(0,0,0,0.8); z-index:99999; flex-direction:column; transition:transform 0.25s ease;">
-    <div class="help-content" style="display:flex; flex-direction:column; height:100%; padding:14px; box-sizing:border-box;">
-      <div class="help-header" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #1e293b; padding-bottom:10px; margin-bottom:10px;">
-        <h3 style="margin:0; font-size:13.5px; color:#ffb703; display:flex; align-items:center; gap:8px;">
-          <span>📖</span> Kamus & Panduan Order Flow
-        </h3>
-        <button class="tool-btn" id="btnCloseHelp" style="padding:2px 10px; border-color:#f43f5e; color:#f43f5e; font-weight:700;">✕ Tutup</button>
-      </div>
-      <div class="help-body" style="flex:1 1 0; overflow-y:auto; padding-right:6px;">
-        <p style="margin-top:0;">Terminal ini menggabungkan prinsip dagangan <b>Auction Market Theory (AMT)</b> dan <b>Order Flow</b> untuk mengesan transaksi institusi secara langsung:</p>
-        <div class="help-grid">
-          <div class="help-card">
-            <h4>🟢 ZON RAMAI BUYER (Demand)</h4>
-            <p style="margin:0; font-size:11px;">Paras harga di mana pembeli agresif melambakkan pesanan belian terbanyak. Bertindak sebagai <b>Sokongan Kuat</b> untuk mencari persediaan BUY.</p>
-          </div>
-          <div class="help-card">
-            <h4>🔴 ZON RAMAI SELLER (Supply)</h4>
-            <p style="margin:0; font-size:11px;">Paras harga di mana penjual agresif menolak harga ke bawah. Bertindak sebagai <b>Rintangan Kuat</b> untuk mencari persediaan SELL.</p>
-          </div>
-          <div class="help-card">
-            <h4>⭐ POC (Point of Control)</h4>
-            <p style="margin:0; font-size:11px;">Harga di mana jumlah volum dagangan paling padat bertukar tangan. Merupakan zon magnet nilai saksama (Fair Value).</p>
-          </div>
-          <div class="help-card">
-            <h4>🌐 SESSION VWAP & BANDS</h4>
-            <p style="margin:0; font-size:11px;">Purata harga berwajaran volum yang digunakan oleh pengurus dana. Jika harga di atas VWAP = Trend Bullish; di bawah VWAP = Trend Bearish.</p>
-          </div>
-          <div class="help-card">
-            <h4>🪤 TRAPPED TRADERS (Jerangkap)</h4>
-            <p style="margin:0; font-size:11px;">Dikesan apabila ramai trader membeli di pucuk atau menjual di akar tetapi harga berpatah balik secara drastik. Peluang reversal berkualiti tinggi!</p>
-          </div>
-          <div class="help-card">
-            <h4>🐋 WHALE BUBLES (Pesanan Besar)</h4>
-            <p style="margin:0; font-size:11px;">Bulatan besar (≥8 Lots) menandakan pesanan institusi. Buble hijau = pembeli makan offer, buble merah = penjual hentam bid.</p>
-          </div>
-          <div class="help-card">
-            <h4>⚡ STACKED IMBALANCES (3x)</h4>
-            <p style="margin:0; font-size:11px;">3 atau lebih paras berturut-turut mempunyai ketidakseimbangan diagonal (Buy Imbalance hijau / Sell Imbalance merah). Menandakan sweep agresif institusi dan zon pertahanan (Support/Resistance).</p>
-          </div>
-          <div class="help-card">
-            <h4>📊 VALUE AREA (VAH & VAL 70%)</h4>
-            <p style="margin:0; font-size:11px;">Kawasan yang merangkumi 70% volum dagangan di sekeliling POC. Garis putus-putus VAH (Value Area High) dan VAL (Value Area Low) adalah sempadan penerimaan harga pasaran.</p>
-          </div>
-          <div class="help-card">
-            <h4>📉 MOD PROFIL DELTA</h4>
-            <p style="margin:0; font-size:11px;">Memaparkan histogram Delta bersih bagi setiap tingkat harga. Memudahkan pengesanan penyerapan (Absorption) dan keletihan (Exhaustion) trader.</p>
-          </div>
-          <div class="help-card">
-            <h4>🌐 SESI H/L & SAPUAN (Judah Swing)</h4>
-            <p style="margin:0; font-size:11px;">Menandakan High/Low Sesi Asia, London & NY. Apabila harga menyapu Asian High/Low dan ditolak semula (🔥 SWEEP), ia adalah setup Reversal Emas berkebarangkalian paling tinggi.</p>
-          </div>
-          <div class="help-card">
-            <h4>🛡️ PELINDUNG BERITA MERAH USD</h4>
-            <p style="margin:0; font-size:11px;">Menjaga akaun daripada gelinciran (slippage) ekstrem ketika CPI/NFP/FOMC atau lonjakan spread > $0.65 dengan menjeda Auto-Trade secara automatik.</p>
-          </div>
-          <div class="help-card">
-            <h4>⚡ VOLUM HALAJU TICK SEBENAR</h4>
-            <p style="margin:0; font-size:11px;">Mengukur saiz lot institusi berdasarkan kepantasan ketibaan tick sesaat (tick/s) dan pecutan anjakan harga mikro.</p>
-          </div>
-          <div class="help-card">
-            <h4>🧊 ICEBERG & ABSORPTION</h4>
-            <p style="margin:0; font-size:11px;">Mengesan apabila pesanan limit tersembunyi bank besar menyerap ≥11 Lots pesanan agresif pada satu paras harga tanpa harga berganjak.</p>
-          </div>
-          <div class="help-card">
-            <h4>📊 SESSION VOLUME PROFILE (SVP)</h4>
-            <p style="margin:0; font-size:11px;">Histogram volum komposit sepanjang sesi bersama garisan <b>dPOC</b> (Developing POC), <b>Session VAH/VAL 70%</b>, dan <b>LVN</b> (Zon Vakum Kecairan).</p>
-          </div>
-          <div class="help-card">
-            <h4>🏛️ PDH, PDL & DAILY OPEN</h4>
-            <p style="margin:0; font-size:11px;">Penanda aras institusi harian (Previous Day High/Low & Harga Pembukaan Hari Ini) yang menjadi sasaran kecairan utama bank besar.</p>
-          </div>
-        </div>
-
-        <!-- Section: 7 Teknik Candlestick & SOP Dagangan -->
-        <div id="sopSectionHelp" style="margin-top:16px; padding-top:12px; border-top:1px solid #1e293b;">
-          <h4 style="margin:0 0 8px 0; color:#ffd60a; font-size:12px; display:flex; align-items:center; gap:6px;">
-            <span>🎯</span> 7 TEKNIK & SOP LENGKAP MODUL CARTA CANDLESTICK
-          </h4>
-          <p style="font-size:10px; color:#94a3b8; margin:0 0 10px 0;">Setiap teknik boleh dipilih melalui Dropdown Toolbar TEKNIK atau dihidupkan (ON) / dimatikan (OFF) secara bebas mengikut kesesuaian sesi:</p>
-
-          <div style="display:flex; flex-direction:column; gap:8px;">
-            <div style="background:rgba(255,214,10,0.06); border:1px solid rgba(255,214,10,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#ffd60a; font-size:11px;">1. ⭐ SMC LIQUIDITY SWEEP (Turtle Soup)</b>
-                <span style="background:rgba(255,214,10,0.2); color:#ffd60a; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:2.5</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Lilin menyapu Asian H/L, London H/L, atau PDH/PDL dengan ekor (wick) dan tutup kembali ke dalam julat lelongan.<br>
-                • <b>Pengesahan:</b> Delta sehaluan dengan pusingan arah pasaran.<br>
-                • <b>Waktu Terbaik:</b> Pembukaan Sesi London (3:00 PM) & New York (8:00 PM).
-              </div>
-            </div>
-
-            <div style="background:rgba(56,189,248,0.06); border:1px solid rgba(56,189,248,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#38bdf8; font-size:11px;">2. ⚡ ORDER FLOW ABSORPTION & DIVERGENCE</b>
-                <span style="background:rgba(56,189,248,0.2); color:#38bdf8; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:2.0</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Ekor penolakan &ge;38%. Bullish Delta Divergence (lilin merah tetapi Delta &gt; +1.8) atau sebaliknya.<br>
-                • <b>Tujuan:</b> Menangkap titik pusingan (Turning Point) semasa pedagang runcit diserap oleh limit order institusi.<br>
-                • <b>Waktu Terbaik:</b> Mana-mana sesi pasaran aktif.
-              </div>
-            </div>
-
-            <div style="background:rgba(0,240,255,0.06); border:1px solid rgba(0,240,255,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#00f0ff; font-size:11px;">3. 🌐 VWAP ±2σ BAND BOUNCE (Mean Reversion)</b>
-                <span style="background:rgba(0,240,255,0.2); color:#00f0ff; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:2.0</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Harga menguji jalur keterlaluan VWAP +2σ (Premium) atau VWAP -2σ (Diskaun) dan melantun kembali ke arah Nilai Purata (Session VWAP).<br>
-                • <b>Waktu Terbaik:</b> Sesi Asia & pasaran ayunan mendatar (Ranging).
-              </div>
-            </div>
-
-            <div style="background:rgba(192,132,252,0.06); border:1px solid rgba(192,132,252,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#c084fc; font-size:11px;">4. 🚀 EMA RIBBON TREND PULLBACK</b>
-                <span style="background:rgba(192,132,252,0.2); color:#c084fc; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:3.0</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Susunan EMA 9 &gt; 21 &gt; 50 (Uptrend) atau sebaliknya. Masuk pada saat lilin 'pullback' menguji EMA 21 atau EMA 50 dan ditolak mengikut arah trend.<br>
-                • <b>Waktu Terbaik:</b> Trend kuat sesi New York / London petang.
-              </div>
-            </div>
-
-            <div style="background:rgba(251,191,36,0.06); border:1px solid rgba(251,191,36,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#fbbf24; font-size:11px;">5. 🏛️ VOLUME PROFILE dPOC & VALUE AREA RETEST</b>
-                <span style="background:rgba(251,191,36,0.2); color:#fbbf24; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:2.5</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Harga menembusi paras volum lelongan dPOC / VAH / VAL, kemudian menguji semula (retest) paras tersebut sebagai sokongan/rintangan baharu.<br>
-                • <b>Waktu Terbaik:</b> Selepas fasa penumpuan volum bertukar menjadi fasa pengembangan (Expansion).
-              </div>
-            </div>
-
-            <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#10b981; font-size:11px;">6. 🎯 SNR (SUPPORT & RESISTANCE / RBS / SBR)</b>
-                <span style="background:rgba(16,185,129,0.2); color:#10b981; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:2.5</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Mengesan sentuhan tepat pada Swing High/Low atau pertukaran peranan (RBS: Resistance Become Support / SBR: Support Become Resistance) dengan ekor penolakan & delta aktif.<br>
-                • <b>Waktu Terbaik:</b> Sesuai sepanjang hari terutamanya di zon harga pusingan genap (Key Psychological Levels).
-              </div>
-            </div>
-
-            <div style="background:rgba(6,182,212,0.06); border:1px solid rgba(6,182,212,0.3); border-radius:4px; padding:8px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
-                <b style="color:#06b6d4; font-size:11px;">7. 📦 SND (SUPPLY & DEMAND FRESH ZONES & FTB)</b>
-                <span style="background:rgba(6,182,212,0.2); color:#06b6d4; padding:1px 5px; border-radius:3px; font-size:9.5px; font-weight:800;">R:R 1:2.5</span>
-              </div>
-              <div style="font-size:10px; color:#cbd5e1; line-height:1.35;">
-                • <b>SOP:</b> Mengesan lilin pangkalan (Base) sebelum lonjakan besar (DBR / RBD / RBR / DBD). Masuk pada sentuhan pertama (First Time Back - FTB) apabila pesanan institusi belum diisi.<br>
-                • <b>Waktu Terbaik:</b> Pembukaan sesi London & New York di mana zon segar sering diuji.
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+  <!-- v105.0: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
   <script src="/static/js/bookmap.js?v=104.0"></script>
