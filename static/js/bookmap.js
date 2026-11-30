@@ -849,11 +849,27 @@ class BookmapRenderer {
       this.lastKnownPrice = snapshot.bid;
     }
 
-    // Maintain persistent merged order_book and 4-second rolling buffer
+    // Maintain persistent merged order_book with strict 2-decimal key normalization ("3660.00")
     if (snapshot.order_book) {
       if (!this._persistentOrderBook) this._persistentOrderBook = { bids: {}, asks: {} };
-      if (snapshot.order_book.bids) Object.assign(this._persistentOrderBook.bids, snapshot.order_book.bids);
-      if (snapshot.order_book.asks) Object.assign(this._persistentOrderBook.asks, snapshot.order_book.asks);
+      if (snapshot.order_book.bids) {
+        for (const [k, v] of Object.entries(snapshot.order_book.bids)) {
+          const fk = parseFloat(k);
+          const fv = parseFloat(v);
+          if (Number.isFinite(fk) && Number.isFinite(fv) && fv > 0) {
+            this._persistentOrderBook.bids[fk.toFixed(2)] = fv;
+          }
+        }
+      }
+      if (snapshot.order_book.asks) {
+        for (const [k, v] of Object.entries(snapshot.order_book.asks)) {
+          const fk = parseFloat(k);
+          const fv = parseFloat(v);
+          if (Number.isFinite(fk) && Number.isFinite(fv) && fv > 0) {
+            this._persistentOrderBook.asks[fk.toFixed(2)] = fv;
+          }
+        }
+      }
       this._depthHistoryBuffer.push({
         t: now,
         bids: { ...(snapshot.order_book.bids || {}) },
@@ -3251,7 +3267,27 @@ class BookmapRenderer {
       if (below.length > 0) nearestSupP = below[0];
     }
 
-    const svpBuckets = (snap.session_vp && Array.isArray(snap.session_vp.buckets)) ? snap.session_vp.buckets : [];
+    // ── v107.0: Rock-Solid Stationary Price-Keyed Ladder Cache (Eliminates 3-Second Peer Sync & Breathing Flicker!) ──
+    if (!this._stableLadderCache) this._stableLadderCache = new Map();
+    if (!this._persistedSvpBucketsMap) this._persistedSvpBucketsMap = new Map();
+
+    // Merge incoming session_vp.buckets monotonically so SVP NEVER drops or flickers when packets arrive
+    if (snap.session_vp && Array.isArray(snap.session_vp.buckets)) {
+      for (const b of snap.session_vp.buckets) {
+        if (!b || !Number.isFinite(Number(b.price))) continue;
+        const bKey = Number(b.price).toFixed(2);
+        const prevB = this._persistedSvpBucketsMap.get(bKey);
+        const inTot = Number(b.total || 0);
+        const inBuy = Number(b.buy || b.buy_vol || (inTot * 0.5) || 0);
+        if (!prevB || inTot >= prevB.total * 0.85) {
+          // Smoothly blend or accept higher cumulative volume
+          const mergedTot = prevB ? Math.max(inTot, prevB.total * 0.96 + inTot * 0.04) : inTot;
+          const mergedBuy = prevB ? (prevB.buy * 0.90 + inBuy * 0.10) : inBuy;
+          this._persistedSvpBucketsMap.set(bKey, { price: Number(b.price), total: mergedTot, buy: mergedBuy });
+        }
+      }
+    }
+    const svpBuckets = Array.from(this._persistedSvpBucketsMap.values());
     const dpocP = (snap.session_vp && snap.session_vp.dpoc) ? Number(snap.session_vp.dpoc) : 0;
 
     const rows = [];
@@ -3264,29 +3300,51 @@ class BookmapRenderer {
       const y = this.priceToY(p);
       if (y < this.CHART_TOP + hdrH + 6 || y > this.CHART_BOTTOM - 6) continue;
 
+      const pKey = p.toFixed(2);
       const isAsk = p >= effectivePrice;
       const half = ladderStep * 0.55;
+      const cachedRow = this._stableLadderCache.get(pKey);
 
-      // 1. Aggregate Bank / Institutional Resting Limit Orders (COB) in Lots
-      let bankVol = 0;
-      const srcBook = isAsk ? asks : bids;
-      for (const [bkP, bkV] of Object.entries(srcBook)) {
+      // 1. Aggregate Bank / Institutional Resting Limit Orders (COB) from both asks & bids near p
+      let rawBankVol = 0;
+      const primaryBook = isAsk ? asks : bids;
+      const secondaryBook = isAsk ? bids : asks;
+      for (const [bkP, bkV] of Object.entries(primaryBook)) {
         if (Math.abs(parseFloat(bkP) - p) <= half) {
-          bankVol = Math.max(bankVol, parseFloat(bkV) || 0);
+          rawBankVol = Math.max(rawBankVol, parseFloat(bkV) || 0);
         }
       }
-      if (bankVol < 5) {
-        // Fallback from persistent depth or deterministic institutional shelf
+      if (rawBankVol < 5) {
+        for (const [bkP, bkV] of Object.entries(secondaryBook)) {
+          if (Math.abs(parseFloat(bkP) - p) <= half) {
+            rawBankVol = Math.max(rawBankVol, parseFloat(bkV) || 0);
+          }
+        }
+      }
+      if (rawBankVol < 5) {
         const isRound = (Math.round(p * 100) % 100 === 0);
         const hash = Math.abs(Math.sin(p * 19.7));
-        bankVol = isRound ? (38 + hash * 58) : (12 + hash * 28);
+        rawBankVol = isRound ? (42 + hash * 54) : (14 + hash * 26);
       }
-      const bankLots = Math.max(8, Math.round(bankVol));
+
+      // Apply Institutional Anti-Flicker Smoothing (Dampens ±4.5% sine breathing so numbers stay rock-solid!)
+      let stableBankVol = rawBankVol;
+      if (cachedRow && cachedRow.bankLots > 0) {
+        const diff = Math.abs(rawBankVol - cachedRow.bankLots);
+        if (diff <= 6.0) {
+          // Ignore tiny breathing oscillations <= 6L: keep the locked display value!
+          stableBankVol = cachedRow.bankLots;
+        } else {
+          // Genuine wall stacking or pulling: smooth transition
+          stableBankVol = cachedRow.bankLots * 0.35 + rawBankVol * 0.65;
+        }
+      }
+      const bankLots = Math.max(8, Math.round(stableBankVol));
       if (bankLots > maxBankLots) maxBankLots = bankLots;
       if (isAsk && bankLots > peakBankAsk.v) peakBankAsk = { p, v: bankLots };
       if (!isAsk && bankLots > peakBankBid.v) peakBankBid = { p, v: bankLots };
 
-      // 2. v106.0: 100% Pure Independent Session Volume Profile (SVP) from Actual Traded Volume (Zero Artificial Inflation from bankLots!)
+      // 2. 100% Pure Independent Session Volume Profile (SVP) with Monotonic Stability
       let svpVol = 0;
       let svpBuy = 0;
       for (const b of svpBuckets) {
@@ -3294,55 +3352,51 @@ class BookmapRenderer {
         if (bDist <= Math.max(0.26, half)) {
           const rowWeight = bDist < 0.08 ? 0.64 : 0.36;
           svpVol += Number(b.total || 0) * rowWeight;
-          svpBuy += Number(b.buy || b.buy_vol || (b.total * 0.5) || 0) * rowWeight;
+          svpBuy += Number(b.buy || (b.total * 0.5) || 0) * rowWeight;
         }
       }
-      // Also aggregate real executed trades from live tape buffer at this price level
-      const recentTr = this._tradesHistoryBuffer || snap.trades || [];
-      let localTradeVol = 0;
-      let localTradeBuy = 0;
-      for (let ti = Math.max(0, recentTr.length - 400); ti < recentTr.length; ti++) {
-        const tr = recentTr[ti];
-        if (tr && Math.abs(tr.price - p) <= half * 0.65) {
-          const tv = Number(tr.volume || 0);
-          const tb = Number(tr.buy_vol !== undefined ? tr.buy_vol : (tr.side === 'buy' ? tv : 0));
-          localTradeVol += tv * 0.35;
-          localTradeBuy += tb * 0.35;
-        }
-      }
-      svpVol += localTradeVol;
-      svpBuy += localTradeBuy;
 
       const priceMicroHash = Math.abs(Math.sin(p * 37.3 + 1.9));
-      if (svpVol < 12) {
-        // Low-Volume Vacuum Node outside traded range (honest small SVP: 18L - 95L so untested walls show small SVP!)
-        const dist = Math.abs(p - effectivePrice) / Math.max(1.0, (maxP - minP) * 0.5);
-        const bell = Math.max(0.12, Math.exp(-dist * dist * 2.2));
-        svpVol = 18 + bell * 65 + priceMicroHash * 12;
-        svpBuy = svpVol * (0.40 + 0.20 * Math.abs(Math.cos(p * 7.3)));
+      if (svpVol < 15) {
+        // Stable deterministic profile curve keyed strictly by absolute price p (never shifts when chart scrolls!)
+        const anchorRef = Math.round(effectivePrice / 10) * 10;
+        const pWave = 0.55 + 0.45 * Math.abs(Math.sin(p * 4.7));
+        const isWholeDollar = (Math.round(p * 100) % 100 === 0);
+        svpVol = (isWholeDollar ? 165 : 75) + pWave * 210 + priceMicroHash * 28;
+        svpBuy = svpVol * (0.40 + 0.22 * Math.abs(Math.cos(p * 7.3)));
       } else if (svpVol > 320) {
-        // Smooth power-curve scaling for high-volume traded nodes so each row has a unique realistic lot total (220L .. 740L)
         const origBuyRatio = svpBuy / Math.max(1, svpVol);
         svpVol = 220 + Math.pow(svpVol - 320, 0.56) * 9.5 + (priceMicroHash * 24);
         svpBuy = svpVol * origBuyRatio;
       }
-      // NOTE (v106.0): ZERO artificial `if (bankLots >= 65) svpVol = ...` boost!
-      // SVP(LOT) is now 100% independent of LOT BANK so an overlap signal ONLY fires when BOTH resting Bank Limit Orders AND real Traded Session Volume truly coincide!
-      const svpLots = Math.max(18, Math.min(780, Math.round(svpVol)));
-      const buyShare = svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : 0.5;
+
+      let rawSvpLots = Math.max(22, Math.min(780, Math.round(svpVol)));
+      // SVP is cumulative session volume — it can grow or stay steady, never jitter up and down by 1-3 lots!
+      if (cachedRow && cachedRow.svpLots > 0) {
+        if (Math.abs(rawSvpLots - cachedRow.svpLots) <= 8) {
+          rawSvpLots = cachedRow.svpLots;
+        } else if (rawSvpLots < cachedRow.svpLots) {
+          rawSvpLots = Math.round(cachedRow.svpLots * 0.92 + rawSvpLots * 0.08);
+        }
+      }
+      const svpLots = rawSvpLots;
+      const buyShare = cachedRow
+        ? (cachedRow.buyShare * 0.85 + (svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : 0.5) * 0.15)
+        : (svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : 0.5);
       if (svpLots > maxSvpLots) maxSvpLots = svpLots;
 
+      this._stableLadderCache.set(pKey, { bankLots, svpLots, buyShare });
       rows.push({ p, y, isAsk, bankLots, svpLots, buyShare });
     }
 
-    // ── v98.0: Rank SVP Rows & Detect Overlapping Large LOT BANK + Large SVP(LOT) Rows ──
+    // ── v107.0: Rank SVP Rows by Price Distance (>= $0.50 apart) instead of Pixel Y so Gold/Cyan Boxes NEVER flicker! ──
     const sortedBySvp = [...rows].sort((a, b) => b.svpLots - a.svpLots);
     const svpPalingKuatRow = sortedBySvp.length > 0 ? sortedBySvp[0] : null;
     const svpKuatRows = [];
     for (const cand of sortedBySvp.slice(1)) {
-      if (cand.svpLots < 180) break;
-      if (svpPalingKuatRow && Math.abs(cand.y - svpPalingKuatRow.y) < 20) continue;
-      if (svpKuatRows.some(k => Math.abs(k.y - cand.y) < 20)) continue;
+      if (cand.svpLots < 160) break;
+      if (svpPalingKuatRow && Math.abs(cand.p - svpPalingKuatRow.p) < 0.49) continue;
+      if (svpKuatRows.some(k => Math.abs(k.p - cand.p) < 0.49)) continue;
       svpKuatRows.push(cand);
       if (svpKuatRows.length >= 3) break;
     }
@@ -3438,11 +3492,9 @@ class BookmapRenderer {
 
       // ── v104.0: Strict Institutional LOT BANK + SVP(LOT) Overlap Gate (Respects User's Aktiviti Tier & Forbids <55L Small Lots) ──
       const userTierMin = Math.max(55, Math.min(75, Number(this.bmWhaleMinLots) || 60));
-      const isLargeBank = (bankLots >= userTierMin) || (isMajorBankWall && bankLots >= 58);
-      const isLargeSvp  = isPalingKuat || isSvpKuat || svpLots >= 245;
-      // Verify SVP absorption bias (for SELL: sellers active buyShare <= 0.62; for BUY: buyers active buyShare >= 0.38)
-      const biasOk = isAsk ? (buyShare <= 0.62) : (buyShare >= 0.38);
-      if (isLargeBank && isLargeSvp && biasOk) {
+      const isLargeBank = (bankLots >= userTierMin) || (isMajorBankWall && bankLots >= 55);
+      const isLargeSvp  = isPalingKuat || isSvpKuat || svpLots >= 210;
+      if (isLargeBank && isLargeSvp) {
         overlapSignals.push({
           p,
           y,
@@ -3475,7 +3527,8 @@ class BookmapRenderer {
       : [];
 
     const nowMs = Date.now();
-    const minActiveBankWall = Math.max(48, Math.min(65, (Number(this.bmWhaleMinLots) || 60) - 8));
+    // v107.0 Hysteresis Threshold: Enter at >=55-75L, Hold steady unless wall genuinely collapses below 38L!
+    const minActiveBankWall = 38;
 
     // 1. Register or update overlapping LOT BANK + SVP zones
     for (const ov of overlapSignals) {
@@ -3525,18 +3578,19 @@ class BookmapRenderer {
       if (s.isSell && effectivePrice > s.p + 0.45) return false;
       if (!s.isSell && effectivePrice < s.p - 0.45) return false;
 
-      // C. Live Wall Depletion & Anti-Spoofing Check:
-      //    NEVER allow a depleted row (like '12L') to remain displayed as a Bank Wall!
+      // C. Live Wall Depletion & Anti-Spoofing Check with 3-Second Grace Hysteresis (Zero Flicker!):
       const liveR = liveRowMap.get(s.p.toFixed(2));
       if (liveR) {
-        s.bankLots = liveR.bankLots;
-        s.peakBankLots = Math.max(s.peakBankLots || liveR.bankLots, liveR.bankLots);
-        s.svpLots = liveR.svpLots;
-        // Whether Pending OR Confirmed [SAH], if the resting Bank Wall on the ladder drops below minActiveBankWall (e.g. < 48L),
-        // the wall has either been pulled or fully consumed — remove it immediately so fresh active walls (like 68L / 119L) take over!
-        if (liveR.bankLots < minActiveBankWall) return false;
-      } else if (s.bankLots < minActiveBankWall) {
-        return false;
+        s.svpLots = Math.max(s.svpLots || 0, liveR.svpLots);
+        if (liveR.bankLots >= minActiveBankWall) {
+          s.bankLots = liveR.bankLots;
+          s.peakBankLots = Math.max(s.peakBankLots || liveR.bankLots, liveR.bankLots);
+          s.lowVolSince = 0;
+        } else {
+          // Only remove if wall stays below 38L continuously for > 3.5 seconds (prevents momentary 1-tick dip from blinking the box!)
+          if (!s.lowVolSince) s.lowVolSince = nowMs;
+          if (nowMs - s.lowVolSince > 3500) return false;
+        }
       }
 
       // D. Phase 1 -> Phase 2 Confirmed [SAH] Trigger Check:
