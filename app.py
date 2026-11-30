@@ -658,10 +658,48 @@ def reset_candles():
     engine._seed_initial_data()
     return {"status": "success", "message": "Candles reset to fresh high-definition state"}
 
+class AutoTradeConfigRequest(BaseModel):
+    enabled: Optional[bool] = None
+    lot_size: Optional[float] = None
+    sl_pips: Optional[float] = None
+    tp_tier: Optional[int] = None
+    tp_pips: Optional[float] = None
+    filter_mode: Optional[str] = None
+    max_positions: Optional[int] = None
+    auto_be: Optional[bool] = None
+
+@app.get("/api/autotrade/status")
+def get_autotrade_status_endpoint():
+    return {"status": "success", "auto_trade": engine.get_auto_trade_status()}
+
+@app.post("/api/autotrade/config")
+def update_autotrade_config_endpoint(req: AutoTradeConfigRequest):
+    payload = {k: v for k, v in req.dict().items() if v is not None}
+    return engine.update_auto_trade_config(payload)
+
+@app.get("/api/mt5_bridge/pending")
+def mt5_bridge_pending_endpoint():
+    """Polled by Gringgo_AutoTrade_Bridge.mq5 inside user's MetaTrader 5 terminal"""
+    return engine.get_mt5_bridge_pending_signal()
+
+@app.get("/api/mt5_bridge/ack")
+def mt5_bridge_ack_endpoint(signal_id: str = "", ticket: int = 0):
+    """ACK callback from Gringgo_AutoTrade_Bridge.mq5 after opening order in MT5"""
+    return engine.ack_mt5_bridge_signal(signal_id, ticket)
+
+@app.get("/api/mt5_bridge/download_ea")
+def download_mt5_ea_endpoint():
+    ea_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Gringgo_AutoTrade_Bridge.mq5")
+    return FileResponse(
+        ea_file,
+        media_type="text/plain; charset=utf-8",
+        filename="Gringgo_AutoTrade_Bridge.mq5"
+    )
+
 @app.get("/api/signals")
 def get_all_signals_endpoint():
     """Returns all 24/7 autonomous signals recorded by the server engine"""
-    return {"status": "success", "signals": engine.bookmap_signals}
+    return {"status": "success", "signals": engine.bookmap_signals, "auto_trade": engine.get_auto_trade_status()}
 
 @app.post("/api/reset_signals")
 def reset_signals_endpoint():
