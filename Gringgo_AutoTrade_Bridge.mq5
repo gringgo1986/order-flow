@@ -1,32 +1,33 @@
 //+------------------------------------------------------------------+
 //|                                   Gringgo_AutoTrade_Bridge.mq5   |
-//|        GRINGGO ORDERFLOW v102.0 - Institutional MT5 Auto-Trader  |
-//|        Auto-Executes Master Engine Signals + Auto-BreakEven (BE) |
+//|        GRINGGO ORDERFLOW v103.0 - Multi-User MT5 Auto-Trader     |
+//|        Dedicated Per-User Account Settings & Auto-BreakEven (BE) |
 //+------------------------------------------------------------------+
-#property copyright "Gringgo OrderFlow Institutional v102.0"
+#property copyright "Gringgo OrderFlow Institutional v103.0"
 #property link      "https://gringgo-orderflow.enzonic.dev"
-#property version   "1.02"
+#property version   "1.03"
 #property strict
 
 #include <Trade\Trade.mqh>
 
-//--- Input Parameters
+//--- Input Parameters (Dikaitkan Terus Dengan ID Login Aplikasi Anda)
 input string   InpServerUrl      = "https://gringgo-orderflow.enzonic.dev"; // URL Pelayan Gringgo OrderFlow
-input string   InpSymbol         = "";       // Simbol MT5 (Kosongkan = Guna Simbol Carta Ini)
-input double   InpDefaultLot     = 0.05;     // Saiz Lot Default (Jika Ikut Tetapan Web = True, guna lot web)
-input bool     InpUseWebSettings = true;     // Ikut Tetapan Lot/TP/Filter Dari Panel Web
-input int      InpMaxPositions   = 2;        // Had Maksimum Posisi Serentak
-input int      InpSlPips         = 50;       // Stop Loss (50 Pip = $5.00 pada XAUUSD)
-input int      InpTpPips         = 100;      // Take Profit (100 Pip = $10.00 / TP2)
-input bool     InpAutoBE         = true;     // Aktifkan Auto Break-Even (BE) Pada +50 Pip (TP1)
-input int      InpBeTriggerPips  = 50;       // Pips Untuk Aktifkan Auto-BE (50 Pip = $5.00)
-input int      InpBeLockPips     = 2;        // Kunci Profit Tambahan Semasa BE (+2 Pip = $0.20)
-input int      InpMagicNumber    = 777999;   // Magic Number Gringgo OrderFlow
-input int      InpSlippagePoints = 35;       // Max Slippage (Points)
+input string   InpUsername       = "admin";    // ID Login Aplikasi Anda (Wajib Sama Dengan ID Login Web)
+input string   InpAccountToken   = "AUTO"; // Token Keselamatan Akaun Anda (Auto-Generated)
+input string   InpSymbol         = "";               // Simbol MT5 (Kosongkan = Guna Simbol Carta Ini)
+input double   InpDefaultLot     = 0.05;  // Saiz Lot Default Akaun Anda
+input bool     InpUseWebSettings = true;             // Ikut Tetapan Lot/TP/Filter Akaun Anda Dari Panel Web
+input int      InpMaxPositions   = 2;      // Had Maksimum Posisi Serentak
+input int      InpSlPips         = 50;               // Stop Loss (50 Pip = $5.00 pada XAUUSD)
+input int      InpTpPips         = 100;      // Take Profit (Pip)
+input bool     InpAutoBE         = true;             // Aktifkan Auto Break-Even (BE) Pada +50 Pip (TP1)
+input int      InpBeTriggerPips  = 50;               // Pips Untuk Aktifkan Auto-BE (50 Pip = $5.00)
+input int      InpBeLockPips     = 2;                // Kunci Profit Tambahan Semasa BE (+2 Pip = $0.20)
+input int      InpMagicNumber    = 777999;           // Magic Number Gringgo OrderFlow
+input int      InpSlippagePoints = 35;               // Max Slippage (Points)
 
 CTrade         ExtTrade;
 string         ExtLastExecutedSigId = "";
-datetime       ExtLastPollTime      = 0;
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                   |
@@ -36,7 +37,7 @@ int OnInit()
    ExtTrade.SetExpertMagicNumber(InpMagicNumber);
    ExtTrade.SetDeviationInPoints(InpSlippagePoints);
    EventSetTimer(1); // Poll signal baharu & urus Auto-BE setiap 1 saat
-   Print("🤖 [GRINGGO AUTO-TRADE v102.0] EA Jambatan MT5 Aktif! Pastikan URL dibenarkan di Tools -> Options -> Expert Advisors -> Allow WebRequest: ", InpServerUrl);
+   Print("🤖 [GRINGGO AUTO-TRADE v103.0] EA Jambatan MT5 Aktif untuk ID Pengguna: [", InpUsername, "]! Pastikan URL dibenarkan di Tools -> Options -> Expert Advisors -> Allow WebRequest: ", InpServerUrl);
    return(INIT_SUCCEEDED);
 }
 
@@ -128,7 +129,7 @@ void ManageAutoBreakEven(const string &sym, bool autoBeActive)
             if(curSL < openP || curSL == 0.0)
             {
                if(ExtTrade.PositionModify(ticket, newSL, curTP))
-                  Print("🛡️ [GRINGGO AUTO-BE] BUY #", ticket, " mencapai +", InpBeTriggerPips, " pip! SL dikunci ke BE @ $", DoubleToString(newSL, digits));
+                  Print("🛡️ [GRINGGO AUTO-BE • ", InpUsername, "] BUY #", ticket, " mencapai +", InpBeTriggerPips, " pip! SL dikunci ke BE @ $", DoubleToString(newSL, digits));
             }
          }
       }
@@ -140,7 +141,7 @@ void ManageAutoBreakEven(const string &sym, bool autoBeActive)
             if(curSL > openP || curSL == 0.0)
             {
                if(ExtTrade.PositionModify(ticket, newSL, curTP))
-                  Print("🛡️ [GRINGGO AUTO-BE] SELL #", ticket, " mencapai +", InpBeTriggerPips, " pip! SL dikunci ke BE @ $", DoubleToString(newSL, digits));
+                  Print("🛡️ [GRINGGO AUTO-BE • ", InpUsername, "] SELL #", ticket, " mencapai +", InpBeTriggerPips, " pip! SL dikunci ke BE @ $", DoubleToString(newSL, digits));
             }
          }
       }
@@ -148,14 +149,12 @@ void ManageAutoBreakEven(const string &sym, bool autoBeActive)
 }
 
 //+------------------------------------------------------------------+
-//| Timer Event: Poll Latest Signal & Manage Auto-BE                 |
+//| Timer Event: Poll User-Specific Signal & Manage Auto-BE          |
 //+------------------------------------------------------------------+
 void OnTimer()
 {
    string sym = (InpSymbol == "" ? _Symbol : InpSymbol);
-   ManageAutoBreakEven(sym, InpAutoBE);
-
-   string url = InpServerUrl + "/api/mt5_bridge/pending";
+   string url = InpServerUrl + "/api/mt5_bridge/pending?username=" + InpUsername + "&token=" + InpAccountToken;
    char   post[], result[];
    string headers = "Accept: application/json\r\n";
    string resHeaders;
@@ -164,10 +163,15 @@ void OnTimer()
    int res = WebRequest("GET", url, headers, 1500, post, result, resHeaders);
    if(res != 200)
    {
+      ManageAutoBreakEven(sym, InpAutoBE);
       return;
    }
 
    string json = CharArrayToString(result, 0, WHOLE_ARRAY, CP_UTF8);
+   string webBeStr = GetJsonString(json, "auto_be");
+   bool useAutoBE = (InpUseWebSettings && webBeStr != "") ? (webBeStr == "true") : InpAutoBE;
+   ManageAutoBreakEven(sym, useAutoBE);
+
    string enabledStr = GetJsonString(json, "enabled");
    if(enabledStr != "true") return;
 
@@ -209,23 +213,23 @@ void OnTimer()
    {
       double sl = NormalizeDouble(ask - (slP * 0.10), digits);
       double tp = NormalizeDouble(ask + (tpP * 0.10), digits);
-      ok = ExtTrade.Buy(lot, sym, ask, sl, tp, "GRINGGO_AUTO_" + sigId);
+      ok = ExtTrade.Buy(lot, sym, ask, sl, tp, "GRINGGO_" + InpUsername + "_" + sigId);
    }
    else if(dir == "SELL")
    {
       double sl = NormalizeDouble(bid + (slP * 0.10), digits);
       double tp = NormalizeDouble(bid - (tpP * 0.10), digits);
-      ok = ExtTrade.Sell(lot, sym, bid, sl, tp, "GRINGGO_AUTO_" + sigId);
+      ok = ExtTrade.Sell(lot, sym, bid, sl, tp, "GRINGGO_" + InpUsername + "_" + sigId);
    }
 
    if(ok)
    {
       ExtLastExecutedSigId = sigId;
       ulong ticket = ExtTrade.ResultOrder();
-      Print("🚀 [GRINGGO AUTO-TRADE] Berjaya buka posisi ", dir, " ", DoubleToString(lot, 2), " Lot (#", ticket, ") untuk Signal ", sigId);
+      Print("🚀 [GRINGGO AUTO-TRADE • ", InpUsername, "] Berjaya buka posisi ", dir, " ", DoubleToString(lot, 2), " Lot (#", ticket, ") untuk Signal ", sigId);
 
-      // Hantar pengesahan (ACK) ke pelayan web
-      string ackUrl = InpServerUrl + "/api/mt5_bridge/ack?signal_id=" + sigId + "&ticket=" + IntegerToString(ticket);
+      // Hantar pengesahan (ACK) khusus untuk ID Pengguna ini ke pelayan web
+      string ackUrl = InpServerUrl + "/api/mt5_bridge/ack?username=" + InpUsername + "&token=" + InpAccountToken + "&signal_id=" + sigId + "&ticket=" + IntegerToString(ticket);
       char ackPost[], ackRes[];
       string ackHdr;
       WebRequest("GET", ackUrl, headers, 1500, ackPost, ackRes, ackHdr);
