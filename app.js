@@ -4221,6 +4221,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       this.signalsList = cleanList.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
       this._saveSignals();
     }
+    this._initAutoTradeControls();
     this._renderSignalsUI();
     this._fetchServerSignals();
   }
@@ -4230,8 +4231,11 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       const res = await fetch('/api/signals');
       if (!res.ok) return;
       const data = await res.json();
+      if (data && data.auto_trade) {
+        this._syncAutoTradeUI(data.auto_trade);
+      }
       if (data && Array.isArray(data.signals) && data.signals.length > 0) {
-        this._evaluateSignals({ bookmap_signals: data.signals });
+        this._evaluateSignals({ bookmap_signals: data.signals, auto_trade: data.auto_trade });
       }
     } catch (e) {}
   }
@@ -4367,6 +4371,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
 
   _evaluateSignals(s) {
     if (!s) return;
+
+    if (s.auto_trade) {
+      this._syncAutoTradeUI(s.auto_trade);
+    }
 
     // 1. Auto-Sync Confirmed Signals from Backend Engine
     if (s.bookmap_signals && Array.isArray(s.bookmap_signals)) {
@@ -4961,6 +4969,182 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         });
       });
     }
+  }
+
+  _initAutoTradeControls() {
+    this.autoTradeState = {
+      enabled: false,
+      lot_size: 0.05,
+      sl_pips: 50,
+      tp_tier: 2,
+      tp_pips: 100,
+      filter_mode: 'ALL',
+      max_positions: 2,
+      auto_be: true,
+      executed_count: 0,
+      last_executed_id: '',
+      last_executed_text: 'Tiada eksekusi auto lagi',
+      ea_bridge_connected: false,
+      direct_mt5_connected: false
+    };
+    this._lastNotifiedAutoTradeId = '';
+
+    const btnToggle = document.getElementById('btnToggleAutoTrade');
+    const btnSideToggle = document.getElementById('btnSidebarAutoTrade');
+    const selFilter = document.getElementById('selAutoTradeFilter');
+    const inpLot = document.getElementById('inputAutoTradeLot');
+    const selTP = document.getElementById('selAutoTradeTP');
+    const selMaxPos = document.getElementById('selAutoTradeMaxPos');
+    const chkBE = document.getElementById('chkAutoTradeBE');
+    const btnDlEA = document.getElementById('btnDownloadMT5EA');
+    const btnSideDlEA = document.getElementById('btnSidebarDownloadEA');
+
+    const toggleFn = () => {
+      const nextState = !(this.autoTradeState && this.autoTradeState.enabled);
+      this._pushAutoTradeConfig({ enabled: nextState });
+    };
+    if (btnToggle) btnToggle.addEventListener('click', toggleFn);
+    if (btnSideToggle) btnSideToggle.addEventListener('click', toggleFn);
+
+    if (selFilter) {
+      selFilter.addEventListener('change', () => {
+        this._pushAutoTradeConfig({ filter_mode: selFilter.value });
+      });
+    }
+    if (inpLot) {
+      inpLot.addEventListener('change', () => {
+        const v = Math.max(0.01, Math.min(50.0, parseFloat(inpLot.value) || 0.05));
+        inpLot.value = v.toFixed(2);
+        if (this.inputFastLot) this.inputFastLot.value = v.toFixed(2);
+        this._pushAutoTradeConfig({ lot_size: v });
+      });
+    }
+    if (selTP) {
+      selTP.addEventListener('change', () => {
+        this._pushAutoTradeConfig({ tp_tier: parseInt(selTP.value, 10) || 2 });
+      });
+    }
+    if (selMaxPos) {
+      selMaxPos.addEventListener('change', () => {
+        this._pushAutoTradeConfig({ max_positions: parseInt(selMaxPos.value, 10) || 2 });
+      });
+    }
+    if (chkBE) {
+      chkBE.addEventListener('change', () => {
+        this._pushAutoTradeConfig({ auto_be: !!chkBE.checked });
+      });
+    }
+
+    const dlFn = () => this._downloadMT5EA();
+    if (btnDlEA) btnDlEA.addEventListener('click', dlFn);
+    if (btnSideDlEA) btnSideDlEA.addEventListener('click', dlFn);
+
+    // Fetch initial Auto-Trade config from server
+    fetch('/api/autotrade/status')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d && d.auto_trade) this._syncAutoTradeUI(d.auto_trade);
+      })
+      .catch(() => {});
+  }
+
+  async _pushAutoTradeConfig(partialCfg) {
+    try {
+      const res = await fetch('/api/autotrade/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(partialCfg)
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.auto_trade) {
+        this._syncAutoTradeUI(data.auto_trade);
+      }
+      if (data && data.message) {
+        this.showToast(data.message);
+      }
+    } catch (e) {
+      this.showToast('⚠️ Gagal mengemaskini tetapan Auto-Trade MT5.');
+    }
+  }
+
+  _syncAutoTradeUI(at) {
+    if (!at) return;
+    this.autoTradeState = { ...(this.autoTradeState || {}), ...at };
+    const isOn = !!at.enabled;
+
+    const btnToggle = document.getElementById('btnToggleAutoTrade');
+    const txtBadge = document.getElementById('txtAutoTradeStatusBadge');
+    const btnSide = document.getElementById('btnSidebarAutoTrade');
+    const txtSide = document.getElementById('txtSidebarAutoTradeState');
+    const txtBridge = document.getElementById('txtAutoTradeBridgeStatus');
+
+    if (btnToggle) {
+      btnToggle.style.background = isOn ? 'rgba(0,230,118,0.22)' : 'rgba(148,163,184,0.15)';
+      btnToggle.style.borderColor = isOn ? '#00e676' : '#64748b';
+      btnToggle.style.boxShadow = isOn ? '0 0 12px rgba(0,230,118,0.35)' : 'none';
+    }
+    if (txtBadge) {
+      txtBadge.textContent = isOn ? 'AKTIF (ON) 🟢' : 'MATI (OFF) ⚪';
+      txtBadge.style.color = isOn ? '#00e676' : '#94a3b8';
+    }
+    if (btnSide) {
+      btnSide.style.background = isOn ? 'rgba(0,230,118,0.20)' : 'rgba(148,163,184,0.12)';
+      btnSide.style.borderColor = isOn ? '#00e676' : '#475569';
+    }
+    if (txtSide) {
+      txtSide.textContent = isOn ? 'ON 🟢' : 'OFF ⚪';
+      txtSide.style.color = isOn ? '#00e676' : '#94a3b8';
+    }
+
+    const selFilter = document.getElementById('selAutoTradeFilter');
+    if (selFilter && at.filter_mode && document.activeElement !== selFilter) {
+      selFilter.value = at.filter_mode;
+    }
+    const inpLot = document.getElementById('inputAutoTradeLot');
+    if (inpLot && at.lot_size && document.activeElement !== inpLot) {
+      inpLot.value = parseFloat(at.lot_size).toFixed(2);
+    }
+    const selTP = document.getElementById('selAutoTradeTP');
+    if (selTP && at.tp_tier && document.activeElement !== selTP) {
+      selTP.value = String(at.tp_tier);
+    }
+    const selMaxPos = document.getElementById('selAutoTradeMaxPos');
+    if (selMaxPos && at.max_positions && document.activeElement !== selMaxPos) {
+      selMaxPos.value = String(at.max_positions);
+    }
+    const chkBE = document.getElementById('chkAutoTradeBE');
+    if (chkBE && typeof at.auto_be === 'boolean' && document.activeElement !== chkBE) {
+      chkBE.checked = at.auto_be;
+    }
+
+    if (txtBridge) {
+      const cnt = at.executed_count || 0;
+      const modeStr = at.direct_mt5_connected
+        ? '🟢 MT5 Direct'
+        : (at.ea_bridge_connected ? '🟢 EA MT5 Tersambung' : '🟡 Mod Simulasi / Sedia EA');
+      const lastTxt = at.last_executed_text && cnt > 0 ? ` • Akhir: ${at.last_executed_text}` : '';
+      txtBridge.textContent = `${modeStr} (${cnt} Auto-Order)${lastTxt}`;
+      txtBridge.style.color = (at.direct_mt5_connected || at.ea_bridge_connected) ? '#00e676' : '#facc15';
+    }
+
+    if (at.last_executed_id && at.last_executed_id !== this._lastNotifiedAutoTradeId) {
+      if (this._lastNotifiedAutoTradeId !== '') {
+        this.showToast(`🚀 [AUTO-TRADE MT5] Order Dibuka Automatik: ${at.last_executed_text}`);
+        if (this.audioEnabled) this.playInstitutionalChime('BUY');
+      }
+      this._lastNotifiedAutoTradeId = at.last_executed_id;
+    }
+  }
+
+  _downloadMT5EA() {
+    const link = document.createElement('a');
+    link.href = '/api/mt5_bridge/download_ea';
+    link.download = 'Gringgo_AutoTrade_Bridge.mq5';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    this.showToast('📥 Fail EA "Gringgo_AutoTrade_Bridge.mq5" dimuat turun! Pasang di folder MQL5/Experts dalam MT5 anda & benarkan WebRequest ke URL web ini.');
   }
 
   exportSignalsToCSV() {
