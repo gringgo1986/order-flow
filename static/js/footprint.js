@@ -1491,34 +1491,44 @@ class FootprintRenderer {
 
     // Real Bank Sell / Bank Buy horizontal markers synced from Bookmap (ONLY when real >= 48L zone exists in view!)
     const bmSigs = (typeof window !== 'undefined' && Array.isArray(window._activeBookmapBankSvpSignals)) ? window._activeBookmapBankSvpSignals : [];
+    const placedFpBankYs = [];
     const drawCleanLevelTag = (price, label, bgCol, textCol) => {
       const y = Math.round(this.priceToY(price)) + 0.5;
-      if (y < 20 || y > this.height - 46) return;
+      if (y < 20 || y > this.height - 48) return;
       ctx.save();
       ctx.setLineDash([4, 3]);
       ctx.strokeStyle = bgCol;
+      ctx.globalAlpha = 0.65;
       ctx.lineWidth = 1.0;
       ctx.beginPath();
-      ctx.moveTo(14, y);
-      ctx.lineTo(axisX, y);
+      ctx.moveTo(10, y);
+      ctx.lineTo(axisX - maxHistW - 6, y);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.globalAlpha = 1.0;
+
+      // Dock cleanly on left edge so it NEVER covers active Footprint candle bricks on the right!
+      let tagY = y;
+      let tries = 0;
+      while (placedFpBankYs.some(py => Math.abs(py - tagY) < 17) && tries < 5) {
+        tagY += 17;
+        tries++;
+      }
+      placedFpBankYs.push(tagY);
 
       ctx.font = 'bold 8.5px "Inter", sans-serif';
       const tw = Math.ceil(ctx.measureText(label).width) + 10;
-      const tx = axisX - maxHistW - tw - 10;
-      const ty = Math.round(y - 7.5);
-      if (tx > 16) {
-        ctx.fillStyle = bgCol;
-        ctx.fillRect(tx, ty, tw, 15);
-        ctx.strokeStyle = '#0f172a';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(tx, ty, tw, 15);
-        ctx.fillStyle = textCol;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(label, tx + tw / 2, y);
-      }
+      const tx = 10;
+      const ty = Math.round(tagY - 7.5);
+      ctx.fillStyle = bgCol;
+      ctx.fillRect(tx, ty, tw, 15);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(tx, ty, tw, 15);
+      ctx.fillStyle = textCol;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, tx + tw / 2, tagY);
       ctx.restore();
     };
 
@@ -1737,10 +1747,10 @@ class FootprintRenderer {
         targetBarVol = Math.round((340 + 620 * rangeFactor) * wave);
       }
     } else {
-      const livePulse = rawV > 0 ? Math.min(2.0, 0.78 + Math.log1p(rawV) * 0.10) : 1.0;
-      targetBarVol = Math.round(stats.avgHistScaled * Math.max(0.80, Math.min(2.15, livePulse * (0.65 + 0.45 * rangeFactor))));
+      const livePulse = rawV > 0 ? Math.min(1.32, 0.72 + Math.log1p(rawV) * 0.055) : 0.95;
+      targetBarVol = Math.round(stats.avgHistScaled * Math.max(0.65, Math.min(1.38, livePulse * (0.65 + 0.35 * rangeFactor))));
     }
-    targetBarVol = Math.max(180, Math.min(3600, targetBarVol));
+    targetBarVol = Math.max(180, Math.min(1850, targetBarVol));
 
     const rawD = Number(rawCandle.delta || 0);
     const bodyBias = (rawCandle.close - rawCandle.open) / Math.max(step * 0.5, barRange);
@@ -3809,66 +3819,65 @@ class FootprintRenderer {
     }
 
     if (this.csShowLevels && window.getMasterBookmapSnrLevels) {
-      const masterLvls = window.getMasterBookmapSnrLevels(snapshot.sessions || {}, lastPrice);
-      const placedTagYs = [];
+      const allMasterLvls = window.getMasterBookmapSnrLevels(snapshot.sessions || {}, lastPrice);
+      // Filter visible levels; when chart height is compact (dock open), keep the 4 closest SNR levels so badges NEVER pile up!
+      const maxSnrCount = mainChartH < 240 ? 4 : 6;
+      const visibleSnrs = allMasterLvls
+        .filter(lv => lv.price > 0 && pToY(lv.price) >= mainChartTop + 24 && pToY(lv.price) <= mainChartBottom - 12)
+        .sort((a, b) => Math.abs(a.price - lastPrice) - Math.abs(b.price - lastPrice))
+        .slice(0, maxSnrCount)
+        .sort((a, b) => b.price - a.price); // Top-to-bottom order for zero-collision badge stacking!
 
-      for (const lv of masterLvls) {
-        if (!lv.price || lv.price <= 0) continue;
+      let lastTagBottomY = mainChartTop + 20;
+      for (const lv of visibleSnrs) {
         const y = pToY(lv.price);
-        if (y < mainChartTop + 28 || y > mainChartBottom - 14) continue;
+        const zoneHalfH = Math.max(2.5, Math.min(5.5, mainChartH * 0.009));
 
-        const zoneHalfH = Math.max(4, Math.min(9, mainChartH * 0.014));
-
-        // 1. Shaded SNR Zone Box across Lilin [4] (100% Identical to Bookmap [1])
+        // 1. Subtle Translucent SNR Line & Slim Band (No thick muddy stripes covering candles!)
         ctx.save();
+        ctx.globalAlpha = 0.22;
         ctx.fillStyle = lv.zoneFill;
         ctx.fillRect(0, y - zoneHalfH, chartW, zoneHalfH * 2);
 
+        ctx.globalAlpha = 0.72;
+        ctx.setLineDash([6, 4]);
         ctx.strokeStyle = lv.col;
-        ctx.globalAlpha = 0.30;
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(0, y - zoneHalfH, chartW, zoneHalfH * 2);
-
-        // 2. Center Dashed SNR Line across the zone
-        ctx.globalAlpha = 0.85;
-        ctx.setLineDash([7, 4]);
-        ctx.strokeStyle = lv.col;
-        ctx.lineWidth = (lv.tf === 'D1' || lv.tf === 'H8') ? 1.4 : 1.1;
+        ctx.lineWidth = (lv.tf === 'D1' || lv.tf === 'H8') ? 1.25 : 0.95;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(chartW, y);
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.globalAlpha = 1.0;
 
-        // 3. Crisp Left-Edge SNR Box Badge ('D1 SNR RES $3685.75 [FRESH•95%]')
-        let tagY = y;
-        let tries = 0;
-        while (placedTagYs.some(py => Math.abs(py - tagY) < 17) && tries < 6) {
-          tagY += (lv.side === 'RES' ? -17 : 17);
-          tries++;
+        // 2. Strictly Non-Overlapping Left-Edge SNR Badge (guaranteed >= 17px vertical clearance!)
+        const badgeH = 14;
+        let by = Math.round(y - badgeH / 2);
+        if (by < lastTagBottomY + 2) by = lastTagBottomY + 2;
+        if (by + badgeH > mainChartBottom - 4) {
+          ctx.restore();
+          continue; // Skip badge cleanly if bottom space is full instead of colliding!
         }
-        tagY = Math.max(mainChartTop + 30, Math.min(mainChartBottom - 12, tagY));
-        placedTagYs.push(tagY);
+        lastTagBottomY = by + badgeH;
 
         const text = lv.fullText;
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        ctx.font = 'bold 8.2px "Inter", sans-serif';
         const tw = Math.ceil(ctx.measureText(text).width) + 12;
         const bx = 6;
-        const by = Math.round(tagY - 7.5);
 
         ctx.fillStyle = lv.badgeBg;
-        ctx.fillRect(bx, by, tw, 15);
+        ctx.fillRect(bx, by, tw, badgeH);
         ctx.strokeStyle = lv.col;
-        ctx.lineWidth = 1.1;
-        ctx.strokeRect(bx, by, tw, 15);
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(bx, by, tw, badgeH);
 
         ctx.fillStyle = lv.col;
-        ctx.fillRect(bx, by, 3, 15);
+        ctx.fillRect(bx, by, 3, badgeH);
 
         ctx.fillStyle = lv.col;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(text, bx + 7, by + 7.5);
+        ctx.fillText(text, bx + 7, by + badgeH / 2 + 0.5);
         ctx.restore();
       }
     }
@@ -4464,13 +4473,13 @@ class FootprintRenderer {
             const badgeY = isBuy ? Math.min(mainChartBottom - 11, yLow + 17) : Math.max(mainChartTop + 14, yHigh - 17);
             const badgeText = aPlusSignal.badge;
 
-            ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-            const btw = ctx.measureText(badgeText).width + 10;
+            ctx.font = 'bold 8.5px "Inter", sans-serif';
+            const btw = ctx.measureText(badgeText).width + 12;
             const bth = 15;
-            const btx = cx - btw / 2;
+            const btx = Math.max(8, Math.min(chartW - btw - 8, cx - btw / 2));
             const bty = badgeY - bth / 2;
 
-            ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.94)' : 'rgba(136, 19, 55, 0.94)';
+            ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.95)' : 'rgba(136, 19, 55, 0.95)';
             ctx.fillRect(btx, bty, btw, bth);
             ctx.strokeStyle = '#ffd60a';
             ctx.lineWidth = 1.2;
@@ -4479,7 +4488,7 @@ class FootprintRenderer {
             ctx.fillStyle = '#ffd60a';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText(badgeText, cx, badgeY);
+            ctx.fillText(badgeText, btx + btw / 2, badgeY + 0.5);
             const pegW = Math.min(slotW * 3.2, 85);
             const ySl = pToY(aPlusSignal.sl);
             const yTp = pToY(aPlusSignal.tp);
@@ -4496,14 +4505,15 @@ class FootprintRenderer {
               const slTxt = `SL $${aPlusSignal.sl.toFixed(2)}`;
               ctx.font = 'bold 8px "JetBrains Mono", monospace';
               const slTw = ctx.measureText(slTxt).width + 8;
+              const slBx = Math.max(8, Math.min(chartW - slTw - 6, cx + pegW));
               ctx.fillStyle = 'rgba(159, 18, 57, 0.94)';
-              ctx.fillRect(cx + pegW, ySl - 6.5, slTw, 13);
+              ctx.fillRect(slBx, ySl - 6.5, slTw, 13);
               ctx.strokeStyle = '#ff3366';
               ctx.lineWidth = 0.8;
-              ctx.strokeRect(cx + pegW, ySl - 6.5, slTw, 13);
+              ctx.strokeRect(slBx, ySl - 6.5, slTw, 13);
               ctx.fillStyle = '#ff8a80';
               ctx.textAlign = 'center';
-              ctx.fillText(slTxt, cx + pegW + slTw / 2, ySl + 3);
+              ctx.fillText(slTxt, slBx + slTw / 2, ySl + 3);
             }
 
             if (yTp >= mainChartTop && yTp <= mainChartBottom) {
@@ -4518,14 +4528,15 @@ class FootprintRenderer {
               const tpTxt = `TP $${aPlusSignal.tp.toFixed(2)} [1:${aPlusSignal.rr || 2.5}]`;
               ctx.font = 'bold 8px "JetBrains Mono", monospace';
               const tpTw = ctx.measureText(tpTxt).width + 8;
+              const tpBx = Math.max(8, Math.min(chartW - tpTw - 6, cx + pegW));
               ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
-              ctx.fillRect(cx + pegW, yTp - 6.5, tpTw, 13);
+              ctx.fillRect(tpBx, yTp - 6.5, tpTw, 13);
               ctx.strokeStyle = '#00e676';
               ctx.lineWidth = 0.8;
-              ctx.strokeRect(cx + pegW, yTp - 6.5, tpTw, 13);
+              ctx.strokeRect(tpBx, yTp - 6.5, tpTw, 13);
               ctx.fillStyle = '#bbf7d0';
               ctx.textAlign = 'center';
-              ctx.fillText(tpTxt, cx + pegW + tpTw / 2, yTp + 3);
+              ctx.fillText(tpTxt, tpBx + tpTw / 2, yTp + 3);
             }
           }
           ctx.restore();
@@ -5238,14 +5249,16 @@ class FootprintRenderer {
   /* ─── Floating Quick Zoom & Center Toolbar (🎯 Pusat, ➕ Zoom In, ➖ Zoom Out) ────── */
   _drawMobileToolbar(ctx) {
     if (!this.width) return;
-    ctx.save();
     this.mobileHitboxes = [];
+    // v114.0: Show floating touch zoom capsule ONLY on mobile/narrow touch screens (< 768px) so Desktop Footprint footer & Lilin stay 100% unobstructed!
+    if (this.width >= 768) return;
+    ctx.save();
 
-    const barW = 186;
-    const barH = 28;
+    const barW = 176;
+    const barH = 26;
     const bx = Math.floor((this.width - barW) / 2);
-    const volPaneOffset = (this.viewMode === 'candlestick') ? Math.max(52, Math.floor((this.height - 42) * 0.17)) + 48 : 0;
-    const by = (this.viewMode === 'clusterdelta') ? (this.height - barH - 32) : (this.viewMode === 'candlestick' ? (this.height - barH - volPaneOffset) : (this.height - barH - 8));
+    const volPaneOffset = (this.viewMode === 'candlestick') ? Math.max(52, Math.floor((this.height - 42) * 0.17)) + 36 : 0;
+    const by = (this.viewMode === 'clusterdelta') ? (this.height - barH - 32) : (this.viewMode === 'candlestick' ? (this.height - barH - volPaneOffset) : (this.height - barH - 38));
 
     // Glowing background capsule
     ctx.fillStyle = 'rgba(10, 16, 30, 0.92)';
