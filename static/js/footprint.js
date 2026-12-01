@@ -547,7 +547,7 @@ class FootprintRenderer {
           // 2. Horizontal Pan: dragging mouse RIGHT (+dx) scrolls LEFT into older historical candles (+barOffset)
           let barPx = 50;
           if (this.viewMode === 'clusterdelta') {
-            barPx = Math.max(16, (this.width - 204) / Math.max(20, this.cdVisibleCols || 30));
+            barPx = Math.max(6, (this.width - 216) / Math.max(6, this.cdVisibleCols || 16));
           } else if (this.viewMode === 'candlestick') {
             barPx = Math.max(12, (this.width - 68) / Math.max(14, this.csVisibleBars || 34));
           } else {
@@ -739,8 +739,8 @@ class FootprintRenderer {
 
   setJalurCount(val) {
     const isMob = Boolean(this.width && this.width < 650);
-    const minCols = isMob ? 6 : 10;
-    const clamped = Math.max(minCols, Math.min(28, Math.round(parseFloat(val) || (isMob ? 10 : 16))));
+    const minCols = isMob ? 5 : 6;
+    const clamped = Math.max(minCols, Math.min(120, Math.round(parseFloat(val) || (isMob ? 10 : 16))));
     this.cdVisibleCols = clamped;
     this.cdMaxRows = isMob ? Math.max(16, Math.min(28, clamped + 10)) : clamped;
     // Map scale to Footprint bars (4..25 bars)
@@ -1165,10 +1165,10 @@ class FootprintRenderer {
 
     // Responsive & Fully Adjustable visible candle count (Default 9 bars on Desktop like ATAS, zoomable 5..18 bars)
     const isMobile = Boolean(this.width && this.width < 600);
-    if (!this.fpVisibleBars || this.fpVisibleBars > 18) this.fpVisibleBars = 9;
+    if (!this.fpVisibleBars || this.fpVisibleBars > 40) this.fpVisibleBars = 9;
     if (!this.fpUserVerticalZoom) this.fpUserVerticalZoom = 1.0;
-    const defaultBars = isMobile ? Math.min(6, this.fpVisibleBars) : this.fpVisibleBars;
-    const candleCount = Math.max(isMobile ? 4 : 5, Math.min(18, defaultBars));
+    const defaultBars = isMobile ? Math.min(14, this.fpVisibleBars) : this.fpVisibleBars;
+    const candleCount = Math.max(4, Math.min(40, defaultBars));
     const candles = this._sliceCandlesWithOffset(rawCandles, candleCount);
     if (!candles || candles.length === 0) return;
 
@@ -2998,8 +2998,8 @@ class FootprintRenderer {
   _renderClusterDelta(ctx, snapshot) {
     ctx.save();
     const rawCandles = snapshot.candles || [];
-    // Authentic ClusterDelta Online default: 16 wide crisp columns (wheel-zoomable 10..28)
-    const maxCols = Math.max(10, Math.min(28, this.cdVisibleCols && this.cdVisibleCols !== 30 ? this.cdVisibleCols : 16));
+    // Authentic ClusterDelta Online default: 16 wide crisp columns (wheel-zoomable 6..120 bars!)
+    const maxCols = Math.max(6, Math.min(120, this.cdVisibleCols || 16));
     const candles = this._sliceCandlesWithOffset(rawCandles, maxCols);
     if (candles.length === 0) {
       ctx.restore();
@@ -3037,10 +3037,13 @@ class FootprintRenderer {
     dataLow = Math.min(dataLow, lastPrice);
     dataHigh = Math.max(dataHigh, lastPrice);
 
-    // Target 24..32 crisp horizontal price rows (14px..20px tall) just like the ClusterDelta reference image
-    const rawSpan = Math.max(0.8, (dataHigh - dataLow) * 1.06);
-    const targetRows = Math.max(22, Math.min(32, Math.floor(chartH / 17.0)));
-    const candidateSteps = [0.10, 0.20, 0.25, 0.50, 1.00, 1.50, 2.00, 2.50, 5.00];
+    // Support smooth vertical compression/expansion (drag right price axis OR zoom out to 120 bars)
+    const vZoom = Math.max(0.35, Math.min(2.6, this.verticalZoom || 1.0));
+    const rawSpan = Math.max(0.6, ((dataHigh - dataLow) * 1.06) / vZoom);
+    const densityRowH = maxCols > 60 ? 11.5 : (maxCols > 36 ? 13.5 : 17.0);
+    const baseTargetRows = Math.floor(chartH / densityRowH);
+    const targetRows = Math.max(18, Math.min(54, Math.round(baseTargetRows / Math.pow(vZoom, 0.35))));
+    const candidateSteps = [0.10, 0.20, 0.25, 0.50, 1.00, 1.50, 2.00, 2.50, 5.00, 10.00];
     let step = candidateSteps[candidateSteps.length - 1];
     for (const cs of candidateSteps) {
       if (rawSpan / cs <= targetRows - 1.5) {
@@ -3256,6 +3259,13 @@ class FootprintRenderer {
     const cdMode = this.cdBrickMode || 'vol_delta';
     const liveRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - lastPrice) / step)));
 
+    const timeSkip = Math.max(1, Math.ceil(36 / Math.max(4, colW)));
+    const fmtCompact = (val) => {
+      const a = Math.abs(val);
+      if (colW < 28 && a >= 1000) return (val / 1000).toFixed(1) + 'k';
+      return String(val);
+    };
+
     for (let i = 0; i < processed.length; i++) {
       const pBar = processed[i];
       const x = Math.floor(i * colW);
@@ -3267,14 +3277,17 @@ class FootprintRenderer {
       ctx.fillStyle = vNorm > 0.72 ? '#8ce08c' : (vNorm > 0.40 ? '#b7f0b7' : '#d6f8d6');
       ctx.fillRect(x, 0, w, rowVolH);
       ctx.strokeStyle = '#8b949e';
-      ctx.lineWidth = 0.7;
+      ctx.lineWidth = colW < 14 ? 0.35 : 0.7;
       ctx.strokeRect(x + 0.5, 0.5, w, rowVolH);
 
-      ctx.font = `${vNorm > 0.7 ? 'bold ' : ''}10px "Inter", sans-serif`;
-      ctx.fillStyle = '#0f172a';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(pBar.sumV), x + w - 4, rowVolH / 2 + 0.5);
+      if (w >= 18) {
+        const hfSize = w >= 30 ? 10 : (w >= 23 ? 8.5 : 7.5);
+        ctx.font = `${vNorm > 0.7 ? 'bold ' : ''}${hfSize}px "Inter", sans-serif`;
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fmtCompact(pBar.sumV), x + w - 2.5, rowVolH / 2 + 0.5);
+      }
 
       // Header Row 2: Net Delta (Soft Sky Blue #b8e3fa for +, Soft Blush Pink #f8d4d4 for -)
       const dAbsNorm = Math.abs(pBar.sumD) / Math.max(1, globalMaxBarDeltaAbs);
@@ -3287,24 +3300,31 @@ class FootprintRenderer {
       ctx.strokeStyle = '#8b949e';
       ctx.strokeRect(x + 0.5, rowVolH + 0.5, w, rowDeltaH);
 
-      ctx.font = `${dAbsNorm > 0.65 ? 'bold ' : ''}10px "Inter", sans-serif`;
-      ctx.fillStyle = pBar.sumD < 0 ? '#991b1b' : '#0f172a';
-      ctx.textAlign = 'right';
-      ctx.fillText(String(pBar.sumD), x + w - 4, rowVolH + rowDeltaH / 2 + 0.5);
+      if (w >= 18) {
+        const hfSize = w >= 30 ? 10 : (w >= 23 ? 8.5 : 7.5);
+        ctx.font = `${dAbsNorm > 0.65 ? 'bold ' : ''}${hfSize}px "Inter", sans-serif`;
+        ctx.fillStyle = pBar.sumD < 0 ? '#991b1b' : '#0f172a';
+        ctx.textAlign = 'right';
+        ctx.fillText(fmtCompact(pBar.sumD), x + w - 2.5, rowVolH + rowDeltaH / 2 + 0.5);
+      }
 
-      // Header Row 4: Bar Time ('10:15', '10:30'...)
-      ctx.strokeStyle = '#8b949e';
-      ctx.beginPath();
-      ctx.moveTo(x + 0.5, timeY);
-      ctx.lineTo(x + 0.5, timeY + rowTimeH);
-      ctx.stroke();
+      // Header Row 4: Bar Time ('10:15', '10:30'...) with smart skip so labels never overlap when zoomed small
+      if (w >= 14 || i % timeSkip === 0 || isLastBar) {
+        ctx.strokeStyle = '#8b949e';
+        ctx.beginPath();
+        ctx.moveTo(x + 0.5, timeY);
+        ctx.lineTo(x + 0.5, timeY + rowTimeH);
+        ctx.stroke();
+      }
 
-      const tObj = new Date((pBar.c.time || Math.floor(Date.now() / 1000)) * 1000);
-      const tStr = `${pad2(tObj.getHours())}:${pad2(tObj.getMinutes())}`;
-      ctx.font = '600 9.5px "Inter", sans-serif';
-      ctx.fillStyle = '#111827';
-      ctx.textAlign = 'center';
-      ctx.fillText(tStr, x + w / 2, timeY + rowTimeH / 2 + 0.5);
+      if (i % timeSkip === 0 || (isLastBar && w >= 26)) {
+        const tObj = new Date((pBar.c.time || Math.floor(Date.now() / 1000)) * 1000);
+        const tStr = `${pad2(tObj.getHours())}:${pad2(tObj.getMinutes())}`;
+        ctx.font = `600 ${w >= 28 ? 9.5 : 8.5}px "Inter", sans-serif`;
+        ctx.fillStyle = '#111827';
+        ctx.textAlign = w < 28 ? 'left' : 'center';
+        ctx.fillText(tStr, w < 28 ? x + 2 : x + w / 2, timeY + rowTimeH / 2 + 0.5);
+      }
 
       // Yellow active-bar marker on right edge of live candle time cell (just like 15:30 | yellow bar in reference!)
       if (isLastBar) {
@@ -3365,40 +3385,43 @@ class FootprintRenderer {
         ctx.fillRect(x + 0.5, cy, Math.max(1, w - 1), ch);
 
         // Subtle horizontal dotted divider line inside column (Exact ClusterDelta look)
-        ctx.save();
-        ctx.setLineDash([1, 2]);
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
-        ctx.lineWidth = 0.7;
-        ctx.beginPath();
-        ctx.moveTo(x + 1, Math.round(cy + ch) - 0.5);
-        ctx.lineTo(x + w - 1, Math.round(cy + ch) - 0.5);
-        ctx.stroke();
-        ctx.restore();
-
-        // Thin 3px Left-Edge Candle Body Bar (Crimson Red #cc0000 for Bearish body, Crisp Green #16a34a for Bullish body)
-        if (cell.r >= pBar.bodyTopR && cell.r <= pBar.bodyBotR) {
-          ctx.fillStyle = pBar.isBull ? '#16a34a' : '#cc0000';
-          ctx.fillRect(x + 1.5, cy + 1, 3.0, Math.max(2, ch - 2));
+        if (ch >= 7 && w >= 12) {
+          ctx.save();
+          ctx.setLineDash([1, 2]);
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.25)';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(x + 1, Math.round(cy + ch) - 0.5);
+          ctx.lineTo(x + w - 1, Math.round(cy + ch) - 0.5);
+          ctx.stroke();
+          ctx.restore();
         }
 
-        // Crisp 1.2px Black Frame around POC Cell of each candle
+        // Thin Left-Edge Candle Body Bar (Crimson Red #cc0000 for Bearish body, Crisp Green #16a34a for Bullish body)
+        if (cell.r >= pBar.bodyTopR && cell.r <= pBar.bodyBotR) {
+          const bodyBarW = w < 12 ? 1.8 : (w < 20 ? 2.2 : 3.0);
+          ctx.fillStyle = pBar.isBull ? '#16a34a' : '#cc0000';
+          ctx.fillRect(x + 1.0, cy + 0.5, bodyBarW, Math.max(1.5, ch - 1));
+        }
+
+        // Crisp Black Frame around POC Cell of each candle
         if (isPocCell) {
           ctx.strokeStyle = '#000000';
-          ctx.lineWidth = 1.25;
-          ctx.strokeRect(x + 1.0, cy + 0.6, Math.max(1, w - 2.0), Math.max(2, ch - 1.2));
+          ctx.lineWidth = w < 16 ? 0.9 : 1.25;
+          ctx.strokeRect(x + 0.8, cy + 0.5, Math.max(1, w - 1.6), Math.max(1.5, ch - 1.0));
         }
 
-        // Crisp Cell Text (Right-aligned inside cell, clean Inter font so '0' is round and sharp!)
-        if (ch >= 10 && w >= 22) {
-          const fSize = Math.min(11, Math.max(8.5, Math.floor(ch * 0.66)));
-          ctx.font = `${isBold || isPocCell ? 'bold ' : '600 '}${fSize}px "Inter", sans-serif`;
+        // Crisp Cell Text (Auto-scales smoothly down to tiny bricks; hides cleanly when ultra-zoomed-out)
+        if (ch >= 8.5 && w >= 18) {
+          const fSize = Math.min(11, Math.max(7.2, Math.min(ch * 0.66, w * 0.34)));
+          ctx.font = `${isBold || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
           ctx.fillStyle = txtCol;
           ctx.textAlign = 'right';
           ctx.textBaseline = 'middle';
           const labelVal = (cdMode === 'delta')
             ? String(cell.delta)
             : (cdMode === 'bid_ask' && w >= 48 ? `${Math.round(cell.vol * 0.45)}x${Math.round(cell.vol * 0.55)}` : String(cell.vol));
-          ctx.fillText(labelVal, x + w - 4, cy + ch / 2 + 0.5);
+          ctx.fillText(labelVal, x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
         }
       }
     }
@@ -5223,26 +5246,38 @@ class FootprintRenderer {
 
   zoomIn() {
     if (this.viewMode === 'candlestick') {
-      this.csVisibleBars = Math.max(14, (this.csVisibleBars || 34) - 4);
+      const cur = this.csVisibleBars || 34;
+      const step = cur > 90 ? 14 : (cur > 45 ? 8 : 4);
+      this.csVisibleBars = Math.max(10, cur - step);
     } else if (this.viewMode === 'clusterdelta') {
-      this.setJalurCount((this.cdVisibleCols || 30) - 3);
+      const cur = this.cdVisibleCols || 16;
+      const step = cur > 70 ? 12 : (cur > 40 ? 8 : (cur > 22 ? 4 : 2));
+      this.setJalurCount(cur - step);
     } else {
       // Institutional 2D Footprint Zoom In: fewer bars (wider columns) + taller price bricks
-      this.fpVisibleBars = Math.max(5, (this.fpVisibleBars || 9) - 1);
-      this.fpUserVerticalZoom = Math.min(2.4, +((this.fpUserVerticalZoom || 1.0) * 1.12).toFixed(2));
+      const cur = this.fpVisibleBars || 9;
+      const step = cur > 20 ? 3 : 1;
+      this.fpVisibleBars = Math.max(4, cur - step);
+      this.fpUserVerticalZoom = Math.min(2.6, +((this.fpUserVerticalZoom || 1.0) * 1.12).toFixed(2));
       this.verticalZoom = this.fpUserVerticalZoom;
     }
   }
 
   zoomOut() {
     if (this.viewMode === 'candlestick') {
-      this.csVisibleBars = Math.min(50, (this.csVisibleBars || 34) + 4);
+      const cur = this.csVisibleBars || 34;
+      const step = cur >= 90 ? 14 : (cur >= 45 ? 8 : 4);
+      this.csVisibleBars = Math.min(180, cur + step);
     } else if (this.viewMode === 'clusterdelta') {
-      this.setJalurCount((this.cdVisibleCols || 30) + 3);
+      const cur = this.cdVisibleCols || 16;
+      const step = cur >= 70 ? 12 : (cur >= 40 ? 8 : (cur >= 22 ? 4 : 2));
+      this.setJalurCount(cur + step);
     } else {
-      // Institutional 2D Footprint Zoom Out: more bars + compact non-overlapping price bricks
-      this.fpVisibleBars = Math.min(16, (this.fpVisibleBars || 9) + 1);
-      this.fpUserVerticalZoom = Math.max(0.65, +((this.fpUserVerticalZoom || 1.0) / 1.12).toFixed(2));
+      // Institutional 2D Footprint Zoom Out: more bars (up to 40!) + compact non-overlapping price bricks
+      const cur = this.fpVisibleBars || 9;
+      const step = cur >= 20 ? 3 : 1;
+      this.fpVisibleBars = Math.min(40, cur + step);
+      this.fpUserVerticalZoom = Math.max(0.45, +((this.fpUserVerticalZoom || 1.0) / 1.12).toFixed(2));
       this.verticalZoom = this.fpUserVerticalZoom;
     }
   }
