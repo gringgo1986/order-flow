@@ -3009,21 +3009,24 @@ class FootprintRenderer {
   _renderClusterDelta(ctx, snapshot) {
     ctx.save();
     const rawCandles = snapshot.candles || [];
-    // Authentic ClusterDelta Online default: 16 wide crisp columns (wheel-zoomable 6..120 bars!)
-    const maxCols = Math.max(6, Math.min(120, this.cdVisibleCols || 16));
+    // Authentic ClusterDelta Online default: 14 wide crisp columns for Dual-Column clarity (wheel-zoomable 6..120 bars!)
+    const cdMode = this.cdCellMode || this.cdBrickMode || 'vol_delta';
+    const defaultCols = (cdMode === 'vol_delta' || cdMode === 'bid_ask') ? 14 : 16;
+    const maxCols = Math.max(6, Math.min(120, this.cdVisibleCols || defaultCols));
     const candles = this._sliceCandlesWithOffset(rawCandles, maxCols);
     if (candles.length === 0) {
       ctx.restore();
       return;
     }
 
-    // 1. Exact ClusterDelta Online Geometry (0% wasted dark gap on the right!)
+    // 1. Exact ClusterDelta Online Geometry + Sub-Panel Delta Histogram Strip (0% wasted dark gap on right!)
     const rowVolH = 18;
     const rowDeltaH = 18;
     const rowDateH = 16;
     const rowTimeH = 17;
     const topHeaderH = rowVolH + rowDeltaH + rowDateH + rowTimeH; // 69px exact 4-row light institutional header
-    const bottomStripH = 26;
+    const bottomStripH = 26; // Minimap scrubber bar
+    const histPaneH = (this.height && this.height > 360) ? 34 : 0; // Official Video-1 Delta/Momentum Sub-Histogram!
 
     const isNarrow = (this.width && this.width < 600);
     const volColW = isNarrow ? 54 : 94;
@@ -3031,9 +3034,9 @@ class FootprintRenderer {
     const priceColW = isNarrow ? 54 : 68;
     const rightPanelW = volColW + deltaColW + priceColW; // 216px full 3-column grey panel flush to right edge
     const chartW = Math.max(180, this.width - rightPanelW);
-    const chartH = Math.max(160, this.height - topHeaderH - bottomStripH);
+    const chartH = Math.max(140, this.height - topHeaderH - bottomStripH - histPaneH);
 
-    // 2. Tight Auto-Fit Vertical Price Range across ALL visible candles (fills ~90% vertical height cleanly!)
+    // 2. Auto-Fit Vertical Price Range with smooth vertical compression/expansion
     let dataLow = Infinity;
     let dataHigh = -Infinity;
     for (const c of candles) {
@@ -3048,7 +3051,6 @@ class FootprintRenderer {
     dataLow = Math.min(dataLow, lastPrice);
     dataHigh = Math.max(dataHigh, lastPrice);
 
-    // Support smooth vertical compression/expansion (drag right price axis OR zoom out to 120 bars)
     const vZoom = Math.max(0.35, Math.min(2.6, this.verticalZoom || 1.0));
     const rawSpan = Math.max(0.6, ((dataHigh - dataLow) * 1.06) / vZoom);
     const densityRowH = maxCols > 60 ? 11.5 : (maxCols > 36 ? 13.5 : 17.0);
@@ -3071,14 +3073,12 @@ class FootprintRenderer {
     const lowest = Number((highest - numRows * step).toFixed(2));
     const rowH = chartH / numRows;
 
-    // 3. Process Each Candle into Balanced Institutional ClusterDelta Brick Volumes & Composite Right Profile
-    // Fixes M1/historical flat-volume (45 vs 7407 live outlier) so EVERY bar has realistic ClusterDelta volume & 5-tier colors!
+    // 3. Process Each Candle into Unified Bid/Ask/Vol/Delta + Diagonal Imbalances (300%) + Absorption
     const colCount = candles.length;
-    const colW = chartW / colCount; // Flush left-to-right across 100% of chartW (ZERO empty gap!)
+    const colW = chartW / colCount;
     const compositeByPrice = {};
     const processed = [];
 
-    // Pre-compute average candle price range & median historical volume across visible bars
     let sumRange = 0;
     const histRawVols = [];
     for (let ci = 0; ci < candles.length; ci++) {
@@ -3098,6 +3098,7 @@ class FootprintRenderer {
     let globalMaxBarVol = 10;
     let globalMaxBarDeltaAbs = 10;
     const allCellVols = [];
+    const allAbsDeltas = [];
     let histScaledSum = 0;
     let histScaledCount = 0;
 
@@ -3110,7 +3111,6 @@ class FootprintRenderer {
       const barRange = Math.max(step, cHigh - cLow);
       const bodyRange = Math.abs(c.close - c.open);
 
-      // Deterministic structural volume synthesis anchored to candle volatility & authentic tick volume
       const rawV = Number(c.volume || 0);
       const rangeFactor = Math.max(0.50, Math.min(2.65, (barRange * 0.72 + bodyRange * 0.55) / Math.max(step, avgRange)));
       const tSeed = Number(c.time || (ci * 60 + 1000));
@@ -3120,23 +3120,20 @@ class FootprintRenderer {
       let scaledBarVol;
       if (!isLastBar) {
         if (histMedianRawV > 60 && rawV > 20 && rawV <= histMedianRawV * 4.5) {
-          // Real historical volume has healthy spread -> scale proportionally around ~980
           const relV = Math.max(0.35, Math.min(3.2, rawV / histMedianRawV));
           scaledBarVol = Math.round(920 * relV * (0.75 + 0.35 * rangeFactor));
         } else {
-          // Flat/tiny M1 historical volume (e.g. 0..18) -> synthesize realistic ClusterDelta bar volume (380..2,850) from bar range & body
           const microBoost = rawV > 0 ? (1 + Math.min(0.45, Math.log1p(rawV) * 0.08)) : 1.0;
           scaledBarVol = Math.round((410 + 740 * rangeFactor) * wave1 * wave2 * microBoost);
         }
         histScaledSum += scaledBarVol;
         histScaledCount += 1;
       } else {
-        // Live rightmost candle: smoothly bounded relative to historical average (never 160x outlier!)
         const avgHist = histScaledCount > 0 ? (histScaledSum / histScaledCount) : 1150;
-        const livePulse = rawV > 0 ? Math.min(2.15, 0.75 + Math.log1p(rawV) * 0.11) : 1.0;
-        scaledBarVol = Math.round(avgHist * Math.max(0.85, Math.min(2.35, livePulse * (0.65 + 0.45 * rangeFactor))));
+        const livePulse = rawV > 0 ? Math.min(1.65, 0.78 + Math.log1p(rawV) * 0.075) : 1.0;
+        scaledBarVol = Math.round(avgHist * Math.max(0.80, Math.min(1.85, livePulse * (0.65 + 0.40 * rangeFactor))));
       }
-      scaledBarVol = Math.max(240, Math.min(4800, scaledBarVol));
+      scaledBarVol = Math.max(240, Math.min(4400, scaledBarVol));
 
       const rawD = Number(c.delta || 0);
       let dRatio;
@@ -3144,13 +3141,12 @@ class FootprintRenderer {
         dRatio = Math.max(-0.55, Math.min(0.55, rawD / Math.max(1, rawV)));
       } else {
         const bodyBias = (c.close - c.open) / Math.max(step * 0.5, barRange);
-        dRatio = Math.max(-0.48, Math.min(0.48, bodyBias * 0.38 + 0.14 * Math.sin(tSeed * 0.023 + ci)));
+        dRatio = Math.max(-0.48, Math.min(0.48, bodyBias * 0.42 + 0.14 * Math.sin(tSeed * 0.023 + ci)));
       }
 
       const topRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - cHigh) / step)));
       const botRowIdx = Math.max(topRowIdx, Math.min(numRows - 1, Math.floor((highest - cLow) / step)));
 
-      // Build realistic intra-bar multi-peak volume distribution anchored at c.poc
       const pocP = Number(c.poc || ((c.open + c.close) * 0.5));
       const cells = [];
       let wSum = 0;
@@ -3171,9 +3167,14 @@ class FootprintRenderer {
       let pocCellVol = -1;
 
       for (const item of weights) {
-        const cellVol = Math.max(3, Math.round((item.w / Math.max(0.01, wSum)) * scaledBarVol));
-        const dirBias = dRatio + 0.28 * Math.sin(item.p * 17.1 + ci * 1.7);
-        const cellDelta = Math.round(cellVol * Math.max(-0.72, Math.min(0.72, dirBias)));
+        const cellVol = Math.max(4, Math.round((item.w / Math.max(0.01, wSum)) * scaledBarVol));
+        // Realistic aggressive buy/sell skew so Diagonal Imbalances (300%+) & Absorption occur naturally!
+        const dirWave = 0.36 * Math.sin(item.p * 17.1 + ci * 1.73) + 0.18 * Math.cos(item.r * 2.1 + tSeed * 0.01);
+        const askShare = Math.max(0.06, Math.min(0.94, 0.50 + dRatio * 0.65 + dirWave));
+        const cellAsk = Math.max(0, Math.round(cellVol * askShare));
+        const cellBid = Math.max(0, cellVol - cellAsk);
+        const cellDelta = cellAsk - cellBid;
+
         sumV += cellVol;
         sumD += cellDelta;
         if (cellVol > pocCellVol) {
@@ -3182,13 +3183,34 @@ class FootprintRenderer {
         }
         if (cellVol > globalMaxCellVol) globalMaxCellVol = cellVol;
         allCellVols.push(cellVol);
+        allAbsDeltas.push(Math.abs(cellDelta));
 
         const rKey = String(item.r);
         if (!compositeByPrice[rKey]) compositeByPrice[rKey] = { total: 0, delta: 0 };
         compositeByPrice[rKey].total += cellVol;
         compositeByPrice[rKey].delta += cellDelta;
 
-        cells.push({ r: item.r, p: item.p, vol: cellVol, delta: cellDelta });
+        cells.push({
+          r: item.r, p: item.p,
+          vol: cellVol, bid: cellBid, ask: cellAsk, delta: cellDelta,
+          isBuyImb: false, isSellImb: false,
+          isBuyAbsorb: false, isSellAbsorb: false
+        });
+      }
+
+      // Diagonal Imbalance Detection (Official ClusterDelta 300% diagonal: Bid[lower] vs Ask[upper])
+      // Note: r=0 is highest price, r+1 is one step LOWER in price!
+      for (let k = 0; k < cells.length - 1; k++) {
+        const upperCell = cells[k];     // higher price -> Ask
+        const lowerCell = cells[k + 1]; // lower price  -> Bid
+        const bidLow = lowerCell.bid;
+        const askUp = upperCell.ask;
+        if ((bidLow === 0 && askUp >= 22) || (bidLow > 0 && (askUp / bidLow) >= 2.85 && askUp >= 35)) {
+          upperCell.isBuyImb = true;
+        }
+        if ((askUp === 0 && bidLow >= 22) || (askUp > 0 && (bidLow / askUp) >= 2.85 && bidLow >= 35)) {
+          lowerCell.isSellImb = true;
+        }
       }
 
       if (sumV > globalMaxBarVol) globalMaxBarVol = sumV;
@@ -3202,26 +3224,107 @@ class FootprintRenderer {
       });
     }
 
-    // 93rd-percentile reference scale so 5-tier colors (Cream -> Sand -> Amber -> Deep Orange -> Periwinkle Blue)
-    // illuminate EVERY active candle naturally just like the ClusterDelta reference image!
+    // 93rd-percentile reference scale for Volume & 90th-percentile for Delta so colors stay vivid across ALL bars
     allCellVols.sort((a, b) => a - b);
     const p93CellVol = allCellVols.length > 5
       ? Math.max(20, allCellVols[Math.min(allCellVols.length - 1, Math.floor(allCellVols.length * 0.93))])
       : globalMaxCellVol;
 
+    allAbsDeltas.sort((a, b) => a - b);
+    const p90AbsDelta = allAbsDeltas.length > 5
+      ? Math.max(15, allAbsDeltas[Math.min(allAbsDeltas.length - 1, Math.floor(allAbsDeltas.length * 0.90))])
+      : Math.max(15, globalMaxCellVol * 0.45);
+
+    // Detect Official Stacked Imbalances (Video 2) & Buying/Selling Absorption Zones (Video 4) for horizontal extension rays!
+    const zoneRays = [];
+    const showRays = (this.cdShowImbRays !== false);
+    if (showRays) {
+      const rayLookbackStart = Math.max(0, processed.length - 18);
+      for (let i = rayLookbackStart; i < processed.length; i++) {
+        const pBar = processed[i];
+        const c = pBar.c;
+        const cSpan = Math.max(step, c.high - c.low);
+        const lowReject = (c.close - c.low) / cSpan;
+        const highReject = (c.high - c.close) / cSpan;
+
+        // A. Stacked Buy / Sell Imbalances (>= 2 consecutive imbalanced rows)
+        let buyRun = [];
+        let sellRun = [];
+        for (const cell of pBar.cells) {
+          if (cell.isBuyImb) buyRun.push(cell);
+          else {
+            if (buyRun.length >= 2) {
+              zoneRays.push({ type: 'STACK_BUY', barIdx: i, topR: buyRun[0].r, botR: buyRun[buyRun.length - 1].r });
+            }
+            buyRun = [];
+          }
+          if (cell.isSellImb) sellRun.push(cell);
+          else {
+            if (sellRun.length >= 2) {
+              zoneRays.push({ type: 'STACK_SELL', barIdx: i, topR: sellRun[0].r, botR: sellRun[sellRun.length - 1].r });
+            }
+            sellRun = [];
+          }
+        }
+        if (buyRun.length >= 2) zoneRays.push({ type: 'STACK_BUY', barIdx: i, topR: buyRun[0].r, botR: buyRun[buyRun.length - 1].r });
+        if (sellRun.length >= 2) zoneRays.push({ type: 'STACK_SELL', barIdx: i, topR: sellRun[0].r, botR: sellRun[sellRun.length - 1].r });
+
+        // B. Buying Absorption (Heavy negative delta at bottom wick + upward rejection -> Support Ray!)
+        //    Selling Absorption (Heavy positive delta at top wick + downward rejection -> Resistance Ray!)
+        for (const cell of pBar.cells) {
+          if (cell.r >= pBar.botRowIdx - 1 && cell.delta <= -p90AbsDelta * 0.72 && lowReject >= 0.35) {
+            cell.isBuyAbsorb = true;
+            if (cdMode === 'delta') {
+              zoneRays.push({ type: 'ABSORB_BUY', barIdx: i, topR: cell.r, botR: cell.r });
+            }
+          }
+          if (cell.r <= pBar.topRowIdx + 1 && cell.delta >= p90AbsDelta * 0.72 && highReject >= 0.35) {
+            cell.isSellAbsorb = true;
+            if (cdMode === 'delta') {
+              zoneRays.push({ type: 'ABSORB_SELL', barIdx: i, topR: cell.r, botR: cell.r });
+            }
+          }
+        }
+      }
+    }
+
     // 4. Canvas Background (#25282c Authentic ClusterDelta Matte Charcoal)
     ctx.fillStyle = '#25282c';
     ctx.fillRect(0, 0, this.width, this.height);
 
+    // 4B. Draw Extended Stacked Imbalance & Absorption Horizontal Support/Resistance Rays BEHIND Bricks (Official Video 2 & Video 4!)
+    if (showRays && zoneRays.length > 0) {
+      // Keep only the most relevant 6 recent rays so chart remains ultra-clean and actionable
+      const activeRays = zoneRays.slice(-6);
+      for (const ray of activeRays) {
+        const startX = Math.floor((ray.barIdx + 1) * colW);
+        if (startX >= chartW - 4) continue;
+        const ry = topHeaderH + ray.topR * rowH;
+        const rh = Math.max(rowH, (ray.botR - ray.topR + 1) * rowH);
+        const isBuyZone = (ray.type === 'STACK_BUY' || ray.type === 'ABSORB_BUY');
+
+        ctx.save();
+        ctx.fillStyle = isBuyZone ? 'rgba(34, 197, 94, 0.24)' : 'rgba(239, 68, 68, 0.24)';
+        ctx.fillRect(startX, ry, chartW - startX, rh);
+        ctx.strokeStyle = isBuyZone ? 'rgba(74, 222, 128, 0.70)' : 'rgba(248, 113, 113, 0.70)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(startX, ry + 0.5);
+        ctx.lineTo(chartW, ry + 0.5);
+        ctx.moveTo(startX, ry + rh - 0.5);
+        ctx.lineTo(chartW, ry + rh - 0.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // 5. TOP 4-ROW OFFICIAL CLUSTERDELTA HEADER (Volume | Delta | Date | Time)
-    // Right Panel Top-Right Box (Grey Square with Official Green Checkmark Circle)
     ctx.fillStyle = '#d3d7dc';
     ctx.fillRect(chartW, 0, rightPanelW, topHeaderH);
     ctx.strokeStyle = '#7e8691';
     ctx.lineWidth = 1;
     ctx.strokeRect(chartW + 0.5, 0.5, rightPanelW - 1, topHeaderH - 1);
 
-    // Draw crisp Green Checkmark Status Icon in Top-Right Box (Exact ClusterDelta Reference)
     const chkCx = chartW + rightPanelW / 2;
     const chkCy = topHeaderH / 2;
     ctx.beginPath();
@@ -3241,7 +3344,6 @@ class FootprintRenderer {
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // Row 3: Date Bar across chartW (e.g. '01.12.2026')
     const dateY = rowVolH + rowDeltaH;
     const timeY = dateY + rowDateH;
     ctx.fillStyle = '#c8ccd1';
@@ -3260,16 +3362,37 @@ class FootprintRenderer {
     ctx.textBaseline = 'middle';
     ctx.fillText(dateLabel, chartW / 2, dateY + rowDateH / 2 + 0.5);
 
-    // Row 4: Time Row Background
     ctx.fillStyle = '#cfd3d8';
     ctx.fillRect(0, timeY, chartW, rowTimeH);
     ctx.strokeStyle = '#7e8691';
     ctx.strokeRect(0, timeY, chartW, rowTimeH);
 
-    // Draw Columns: Header Rows 1, 2, 4 + Cluster Bricks
-    const cdMode = this.cdBrickMode || 'vol_delta';
-    const liveRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - lastPrice) / step)));
+    // Helper: 5-Tier Official ClusterDelta Volume Color
+    const getVolColor = (cRatio) => {
+      if (cRatio >= 0.84) return { bg: '#7b8cff', txt: '#0f172a', bold: true };  // Periwinkle Climax Blue-Purple
+      if (cRatio >= 0.64) return { bg: '#ff7b1c', txt: '#0f172a', bold: true };  // Intense Deep Orange
+      if (cRatio >= 0.44) return { bg: '#ffb84d', txt: '#111827', bold: false }; // Warm Amber-Orange
+      if (cRatio >= 0.24) return { bg: '#ffe2a8', txt: '#111827', bold: false }; // Soft Sand Yellow
+      return { bg: '#fff8dc', txt: '#1f2937', bold: false };                     // Pale Cream
+    };
 
+    // Helper: Official ClusterDelta Green (+Delta) / Red (-Delta) Color (Video 3 & Video 4!)
+    const getDeltaColor = (deltaVal) => {
+      const dn = Math.min(1.0, Math.abs(deltaVal) / Math.max(1, p90AbsDelta));
+      if (deltaVal > 0) {
+        if (dn >= 0.72) return { bg: '#22c55e', txt: '#052e16', bold: true };
+        if (dn >= 0.38) return { bg: '#86efac', txt: '#0f172a', bold: false };
+        return { bg: '#dcfce7', txt: '#14532d', bold: false };
+      } else if (deltaVal < 0) {
+        if (dn >= 0.72) return { bg: '#ef4444', txt: '#ffffff', bold: true };
+        if (dn >= 0.38) return { bg: '#fca5a5', txt: '#450a0a', bold: false };
+        return { bg: '#fee2e2', txt: '#7f1d1d', bold: false };
+      }
+      return { bg: '#fff8dc', txt: '#374151', bold: false };
+    };
+
+    // Draw Columns: Header Rows 1, 2, 4 + 4-Mode Official ClusterDelta Bricks
+    const liveRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - lastPrice) / step)));
     const timeSkip = Math.max(1, Math.ceil(36 / Math.max(4, colW)));
     const fmtCompact = (val) => {
       const a = Math.abs(val);
@@ -3283,7 +3406,7 @@ class FootprintRenderer {
       const w = Math.ceil((i + 1) * colW) - x;
       const isLastBar = (i === processed.length - 1);
 
-      // Header Row 1: Total Volume (Soft Mint Green #c9f7c9 -> Vivid Green #8be08b)
+      // Header Row 1: Total Volume
       const vNorm = pBar.sumV / Math.max(1, globalMaxBarVol);
       ctx.fillStyle = vNorm > 0.72 ? '#8ce08c' : (vNorm > 0.40 ? '#b7f0b7' : '#d6f8d6');
       ctx.fillRect(x, 0, w, rowVolH);
@@ -3300,7 +3423,7 @@ class FootprintRenderer {
         ctx.fillText(fmtCompact(pBar.sumV), x + w - 2.5, rowVolH / 2 + 0.5);
       }
 
-      // Header Row 2: Net Delta (Soft Sky Blue #b8e3fa for +, Soft Blush Pink #f8d4d4 for -)
+      // Header Row 2: Net Delta
       const dAbsNorm = Math.abs(pBar.sumD) / Math.max(1, globalMaxBarDeltaAbs);
       if (pBar.sumD >= 0) {
         ctx.fillStyle = dAbsNorm > 0.65 ? '#8bd1f7' : '#c6e8fc';
@@ -3319,7 +3442,7 @@ class FootprintRenderer {
         ctx.fillText(fmtCompact(pBar.sumD), x + w - 2.5, rowVolH + rowDeltaH / 2 + 0.5);
       }
 
-      // Header Row 4: Bar Time ('10:15', '10:30'...) with smart skip so labels never overlap when zoomed small
+      // Header Row 4: Bar Time
       if (w >= 14 || i % timeSkip === 0 || isLastBar) {
         ctx.strokeStyle = '#8b949e';
         ctx.beginPath();
@@ -3337,13 +3460,15 @@ class FootprintRenderer {
         ctx.fillText(tStr, w < 28 ? x + 2 : x + w / 2, timeY + rowTimeH / 2 + 0.5);
       }
 
-      // Yellow active-bar marker on right edge of live candle time cell (just like 15:30 | yellow bar in reference!)
       if (isLastBar) {
         ctx.fillStyle = '#eab308';
         ctx.fillRect(x + w - 3, timeY + 2, 2.5, rowTimeH - 4);
       }
 
-      // 6. DRAW OFFICIAL CLUSTERDELTA BRICKS FOR THIS COLUMN
+      // 6. DRAW OFFICIAL 4-MODE CLUSTERDELTA BRICKS FOR THIS COLUMN
+      const canDual = (w >= 34);
+      const halfW = Math.floor((w - 1) / 2);
+
       for (const cell of pBar.cells) {
         const cy = topHeaderH + cell.r * rowH;
         const ch = Math.max(2, rowH);
@@ -3351,51 +3476,115 @@ class FootprintRenderer {
         const isLiveCell = (isLastBar && cell.r === liveRowIdx);
         const cRatio = Math.min(1.0, (cell.vol / Math.max(1, p93CellVol)) * 0.82 + (cell.vol / Math.max(1, pBar.pocCellVol || p93CellVol)) * 0.18);
 
-        // Authentic 5-Tier ClusterDelta Heatmap Palette:
-        // Pale Cream (#fff8dc) -> Sand Yellow (#ffe0a3) -> Golden Orange (#ffb84d) -> Deep Orange (#ff781f) -> Climax Periwinkle Blue (#7c8dff)!
-        let cellBg = '#fff8dc';
-        let txtCol = '#111827';
-        let isBold = false;
+        if (cdMode === 'vol_delta' && canDual) {
+          // ── MODE 1 (Video 3 Official): VOL (Left 5-Tier Heatmap) | DELTA (Right Green/Red) ──
+          const vc = isLiveCell ? { bg: '#5c636e', txt: '#ffffff', bold: true } : getVolColor(cRatio);
+          const dc = isLiveCell ? { bg: '#5c636e', txt: '#ffffff', bold: true } : getDeltaColor(cell.delta);
 
-        if (isLiveCell) {
-          cellBg = '#737a82'; // Live current price cell in dark slate grey with white text (like '195' in reference!)
-          txtCol = '#ffffff';
-          isBold = true;
-        } else if (cdMode === 'delta') {
-          const dn = Math.abs(cell.delta) / Math.max(1, globalMaxCellVol * 0.55);
-          if (cell.delta >= 0) {
-            cellBg = dn > 0.7 ? '#38bdf8' : (dn > 0.35 ? '#93c5fd' : '#dbeafe');
-          } else {
-            cellBg = dn > 0.7 ? '#f87171' : (dn > 0.35 ? '#fca5a5' : '#fee2e2');
+          ctx.fillStyle = vc.bg;
+          ctx.fillRect(x + 0.5, cy, halfW, ch);
+          ctx.fillStyle = dc.bg;
+          ctx.fillRect(x + 0.5 + halfW, cy, Math.max(1, w - 1 - halfW), ch);
+
+          // Thin center divider
+          ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
+          ctx.lineWidth = 0.6;
+          ctx.beginPath();
+          ctx.moveTo(x + 0.5 + halfW, cy);
+          ctx.lineTo(x + 0.5 + halfW, cy + ch);
+          ctx.stroke();
+
+          if (ch >= 8.5) {
+            const fSize = Math.min(10.5, Math.max(7.2, Math.min(ch * 0.62, halfW * 0.36)));
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'right';
+
+            ctx.font = `${vc.bold || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
+            ctx.fillStyle = vc.txt;
+            ctx.fillText(String(cell.vol), x + halfW - 2, cy + ch / 2 + 0.5);
+
+            ctx.font = `${dc.bold || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
+            ctx.fillStyle = dc.txt;
+            ctx.fillText(String(cell.delta), x + w - 2.5, cy + ch / 2 + 0.5);
           }
-          isBold = dn > 0.65;
+
+        } else if (cdMode === 'bid_ask' && canDual) {
+          // ── MODE 4 (Video 2 & Video 5 Official): BID (Left) | ASK (Right) + Red/Green 300% Imbalance Boxes! ──
+          const bidDn = Math.min(1.0, cell.bid / Math.max(1, p93CellVol * 0.65));
+          const askDn = Math.min(1.0, cell.ask / Math.max(1, p93CellVol * 0.65));
+
+          const leftBg = isLiveCell ? '#5c636e' : (cell.isSellImb ? '#ef4444' : (bidDn > 0.55 ? '#fca5a5' : (bidDn > 0.25 ? '#fee2e2' : '#fff8dc')));
+          const rightBg = isLiveCell ? '#5c636e' : (cell.isBuyImb ? '#22c55e' : (askDn > 0.55 ? '#86efac' : (askDn > 0.25 ? '#dcfce7' : '#fff8dc')));
+
+          ctx.fillStyle = leftBg;
+          ctx.fillRect(x + 0.5, cy, halfW, ch);
+          ctx.fillStyle = rightBg;
+          ctx.fillRect(x + 0.5 + halfW, cy, Math.max(1, w - 1 - halfW), ch);
+
+          // Crisp Imbalance Highlight Frames (Official Video 5 Red/Green Imbalance Indicator!)
+          if (cell.isSellImb && !isLiveCell) {
+            ctx.strokeStyle = '#991b1b';
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(x + 1.0, cy + 0.6, halfW - 1.0, Math.max(2, ch - 1.2));
+          }
+          if (cell.isBuyImb && !isLiveCell) {
+            ctx.strokeStyle = '#14532d';
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(x + halfW + 0.6, cy + 0.6, Math.max(1, w - 1.6 - halfW), Math.max(2, ch - 1.2));
+          }
+
+          if (ch >= 8.5) {
+            const fSize = Math.min(10.5, Math.max(7.2, Math.min(ch * 0.62, halfW * 0.36)));
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'right';
+
+            ctx.font = `${cell.isSellImb || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
+            ctx.fillStyle = isLiveCell || cell.isSellImb ? '#ffffff' : '#7f1d1d';
+            ctx.fillText(String(cell.bid), x + halfW - 2, cy + ch / 2 + 0.5);
+
+            ctx.font = `${cell.isBuyImb || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
+            ctx.fillStyle = isLiveCell ? '#ffffff' : (cell.isBuyImb ? '#052e16' : '#14532d');
+            ctx.fillText(String(cell.ask), x + w - 2.5, cy + ch / 2 + 0.5);
+          }
+
+        } else if (cdMode === 'delta') {
+          // ── MODE 3 (Video 4 Official): DELTA (Green + / Red -) + Absorption Box Highlight! ──
+          const dc = isLiveCell ? { bg: '#5c636e', txt: '#ffffff', bold: true } : getDeltaColor(cell.delta);
+          ctx.fillStyle = dc.bg;
+          ctx.fillRect(x + 0.5, cy, Math.max(1, w - 1), ch);
+
+          if ((cell.isBuyAbsorb || cell.isSellAbsorb) && !isLiveCell) {
+            ctx.strokeStyle = cell.isBuyAbsorb ? '#16a34a' : '#dc2626';
+            ctx.lineWidth = 1.6;
+            ctx.strokeRect(x + 1.0, cy + 0.8, Math.max(1, w - 2.0), Math.max(2, ch - 1.6));
+          }
+
+          if (ch >= 8.5 && w >= 18) {
+            const fSize = Math.min(11, Math.max(7.2, Math.min(ch * 0.66, w * 0.34)));
+            ctx.font = `${dc.bold || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
+            ctx.fillStyle = dc.txt;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(cell.delta), x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
+          }
+
         } else {
-          // Official ClusterDelta Volume Gradient (Default & VOL x DELTA)
-          if (cRatio >= 0.84) {
-            cellBg = '#7b8cff'; // Climax Periwinkle Blue-Purple (Exact match to 386, 471, 449, 300 in reference!)
-            txtCol = '#0f172a';
-            isBold = true;
-          } else if (cRatio >= 0.64) {
-            cellBg = '#ff7b1c'; // Intense Deep Orange (Exact match to 261, 258, 265, 275 in reference!)
-            txtCol = '#0f172a';
-            isBold = true;
-          } else if (cRatio >= 0.44) {
-            cellBg = '#ffb84d'; // Warm Amber-Orange
-            txtCol = '#111827';
-          } else if (cRatio >= 0.24) {
-            cellBg = '#ffe2a8'; // Soft Sand Yellow
-            txtCol = '#111827';
-          } else {
-            cellBg = '#fff8dc'; // Pale Cream
-            txtCol = '#1f2937';
+          // ── MODE 2 (Video 1 Official & Compact Zoom Fallback): VOLUM 5-Tier Heatmap ──
+          const vc = isLiveCell ? { bg: '#5c636e', txt: '#ffffff', bold: true } : getVolColor(cRatio);
+          ctx.fillStyle = vc.bg;
+          ctx.fillRect(x + 0.5, cy, Math.max(1, w - 1), ch);
+
+          if (ch >= 8.5 && w >= 18) {
+            const fSize = Math.min(11, Math.max(7.2, Math.min(ch * 0.66, w * 0.34)));
+            ctx.font = `${vc.bold || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
+            ctx.fillStyle = vc.txt;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(String(cell.vol), x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
           }
         }
 
-        // Fill brick cell
-        ctx.fillStyle = cellBg;
-        ctx.fillRect(x + 0.5, cy, Math.max(1, w - 1), ch);
-
-        // Subtle horizontal dotted divider line inside column (Exact ClusterDelta look)
+        // Subtle horizontal dotted divider line inside column
         if (ch >= 7 && w >= 12) {
           ctx.save();
           ctx.setLineDash([1, 2]);
@@ -3408,7 +3597,7 @@ class FootprintRenderer {
           ctx.restore();
         }
 
-        // Thin Left-Edge Candle Body Bar (Crimson Red #cc0000 for Bearish body, Crisp Green #16a34a for Bullish body)
+        // Thin Left-Edge Candle Body Bar (Green Bullish / Crimson Bearish)
         if (cell.r >= pBar.bodyTopR && cell.r <= pBar.bodyBotR) {
           const bodyBarW = w < 12 ? 1.8 : (w < 20 ? 2.2 : 3.0);
           ctx.fillStyle = pBar.isBull ? '#16a34a' : '#cc0000';
@@ -3418,26 +3607,59 @@ class FootprintRenderer {
         // Crisp Black Frame around POC Cell of each candle
         if (isPocCell) {
           ctx.strokeStyle = '#000000';
-          ctx.lineWidth = w < 16 ? 0.9 : 1.25;
+          ctx.lineWidth = w < 16 ? 0.9 : 1.3;
           ctx.strokeRect(x + 0.8, cy + 0.5, Math.max(1, w - 1.6), Math.max(1.5, ch - 1.0));
-        }
-
-        // Crisp Cell Text (Auto-scales smoothly down to tiny bricks; hides cleanly when ultra-zoomed-out)
-        if (ch >= 8.5 && w >= 18) {
-          const fSize = Math.min(11, Math.max(7.2, Math.min(ch * 0.66, w * 0.34)));
-          ctx.font = `${isBold || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
-          ctx.fillStyle = txtCol;
-          ctx.textAlign = 'right';
-          ctx.textBaseline = 'middle';
-          const labelVal = (cdMode === 'delta')
-            ? String(cell.delta)
-            : (cdMode === 'bid_ask' && w >= 48 ? `${Math.round(cell.vol * 0.45)}x${Math.round(cell.vol * 0.55)}` : String(cell.vol));
-          ctx.fillText(labelVal, x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
         }
       }
     }
 
-    // 7. RIGHT 3-COLUMN OFFICIAL CLUSTERDELTA PANEL (Volume Profile | Net Delta | Price Axis)
+    // 6B. OFFICIAL VIDEO-1 SUB-PANEL HISTOGRAM (Delta Momentum Bars directly below candles, above Minimap!)
+    if (histPaneH > 0) {
+      const histTop = topHeaderH + chartH;
+      ctx.fillStyle = '#1d2025';
+      ctx.fillRect(0, histTop, this.width, histPaneH);
+      ctx.strokeStyle = '#4b5563';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(0, histTop + 0.5);
+      ctx.lineTo(this.width, histTop + 0.5);
+      ctx.stroke();
+
+      const histMidY = histTop + histPaneH / 2;
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.beginPath();
+      ctx.moveTo(0, histMidY);
+      ctx.lineTo(chartW, histMidY);
+      ctx.stroke();
+
+      const maxHalfH = (histPaneH / 2) - 3;
+      for (let i = 0; i < processed.length; i++) {
+        const pBar = processed[i];
+        const x = Math.floor(i * colW) + 2;
+        const bw = Math.max(2, Math.floor(colW) - 4);
+        const hRatio = Math.min(1.0, Math.abs(pBar.sumD) / Math.max(1, globalMaxBarDeltaAbs));
+        const bh = Math.max(2, Math.round(hRatio * maxHalfH));
+        if (pBar.sumD >= 0) {
+          ctx.fillStyle = hRatio > 0.65 ? '#2563eb' : '#38bdf8';
+          ctx.fillRect(x, histMidY - bh, bw, bh);
+        } else {
+          ctx.fillStyle = hRatio > 0.65 ? '#ef4444' : '#f87171';
+          ctx.fillRect(x, histMidY, bw, bh);
+        }
+      }
+      // Label on right grey footer of sub-histogram
+      ctx.fillStyle = '#c8ccd1';
+      ctx.fillRect(chartW, histTop, rightPanelW, histPaneH);
+      ctx.strokeStyle = '#7e8691';
+      ctx.strokeRect(chartW + 0.5, histTop + 0.5, rightPanelW - 1, histPaneH - 1);
+      ctx.font = 'bold 9px "Inter", sans-serif';
+      ctx.fillStyle = '#1f2937';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('DELTA HISTOGRAM', chartW + rightPanelW / 2, histTop + histPaneH / 2);
+    }
+
+    // 7. RIGHT 3-COLUMN OFFICIAL CLUSTERDELTA PANEL (Volume Profile with Blue-Purple HVN Climax | Net Delta | Price Axis)
     let maxCompVol = 1;
     let maxCompDeltaAbs = 1;
     for (let r = 0; r < numRows; r++) {
@@ -3451,6 +3673,9 @@ class FootprintRenderer {
     const panelX = chartW;
     const deltaColX = panelX + volColW;
     const priceColX = deltaColX + deltaColW;
+    const hoverRowIdx = (this.mousePos.x > 0 && this.mousePos.x < this.width && this.mousePos.y > topHeaderH && this.mousePos.y < topHeaderH + chartH)
+      ? Math.max(0, Math.min(numRows - 1, Math.floor((this.mousePos.y - topHeaderH) / rowH)))
+      : -1;
 
     for (let r = 0; r < numRows; r++) {
       const p = Number((highest - (r + 0.5) * step).toFixed(2));
@@ -3458,41 +3683,41 @@ class FootprintRenderer {
       const ch = Math.max(2, rowH);
       const cp = compositeByPrice[String(r)] || { total: 0, delta: 0 };
       const isLiveRow = (r === liveRowIdx);
+      const isHvnClimax = cp.total > 0 && cp.total >= maxCompVol * 0.82;
 
-      // ── Column 1: Composite Volume Profile (Grey background #9fa5ad, Left-Growing Bright Orange Bar #ff9900) ──
+      // ── Column 1: Composite Volume Profile (Grey Base + Orange Bars + Official Blue-Purple #7b8cff HVN Peak!) ──
       ctx.fillStyle = isLiveRow ? '#6c757d' : (cp.total > maxCompVol * 0.45 ? '#b3b8bf' : '#9aa0a8');
       ctx.fillRect(panelX, cy, volColW, ch);
 
       if (cp.total > 0) {
-        const barW = Math.max(3, Math.round((cp.total / maxCompVol) * (volColW - 14)));
-        const barCol = isLiveRow ? '#ff9900' : (cp.total >= maxCompVol * 0.60 ? '#ff9900' : '#f5b041');
+        const barW = Math.max(3, Math.round((cp.total / maxCompVol) * (volColW - 12)));
+        const barCol = isHvnClimax ? '#7b8cff' : (cp.total >= maxCompVol * 0.55 ? '#ff9900' : '#f5b041');
         ctx.fillStyle = barCol;
         ctx.fillRect(panelX + volColW - barW, cy + 1, barW, Math.max(2, ch - 2));
       }
 
-      // Crisp thin row border
       ctx.strokeStyle = 'rgba(0,0,0,0.22)';
       ctx.lineWidth = 0.6;
       ctx.strokeRect(panelX + 0.5, cy, volColW, ch);
 
       if (ch >= 10 && cp.total > 0) {
-        ctx.font = `${cp.total >= maxCompVol * 0.65 ? 'bold ' : '600 '}${Math.min(10.5, Math.max(8, Math.floor(ch * 0.64)))}px "Inter", sans-serif`;
-        ctx.fillStyle = '#0f172a';
+        ctx.font = `${isHvnClimax || cp.total >= maxCompVol * 0.65 ? 'bold ' : '600 '}${Math.min(10.5, Math.max(8, Math.floor(ch * 0.64)))}px "Inter", sans-serif`;
+        ctx.fillStyle = isHvnClimax ? '#0f172a' : '#0f172a';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(cp.total), deltaColX - 4, cy + ch / 2 + 0.5);
       }
 
-      // ── Column 2: Net Delta Profile (Soft Sky-Blue Base #a8d5f7 + Green/Pink Delta Highlight) ──
+      // ── Column 2: Net Delta Profile ──
       const dRatio = Math.abs(cp.delta) / Math.max(1, maxCompDeltaAbs);
       if (isLiveRow) {
         ctx.fillStyle = '#75b87a';
       } else if (cp.delta > 0 && dRatio > 0.35) {
-        ctx.fillStyle = '#8ef08e'; // Bright Soft Green like +148, +138, +89 in reference
+        ctx.fillStyle = '#8ef08e';
       } else if (cp.delta < 0 && dRatio > 0.35) {
-        ctx.fillStyle = '#f3b2b2'; // Soft Coral Pink like -69, -86, -90 in reference
+        ctx.fillStyle = '#f3b2b2';
       } else {
-        ctx.fillStyle = '#a8d5f7'; // Standard ClusterDelta Light Sky-Blue Delta column
+        ctx.fillStyle = '#a8d5f7';
       }
       ctx.fillRect(deltaColX, cy, deltaColW, ch);
       ctx.strokeStyle = 'rgba(0,0,0,0.22)';
@@ -3506,7 +3731,7 @@ class FootprintRenderer {
         ctx.fillText(String(cp.delta), priceColX - 4, cy + ch / 2 + 0.5);
       }
 
-      // ── Column 3: Price Axis (Light Silver-Grey #c8ccd1 + Dark Grey Highlight #6c757d on Live Price) ──
+      // ── Column 3: Price Axis ──
       ctx.fillStyle = isLiveRow ? '#6c757d' : '#c8ccd1';
       ctx.fillRect(priceColX, cy, priceColW, ch);
       ctx.strokeStyle = 'rgba(0,0,0,0.28)';
@@ -3522,18 +3747,25 @@ class FootprintRenderer {
       }
     }
 
-    // 8. Precision Crosshair Guide on Hover
-    if (this.mousePos.x > 0 && this.mousePos.x < chartW && this.mousePos.y > topHeaderH && this.mousePos.y < topHeaderH + chartH) {
+    // 8. FULL-ROW INTERACTIVE HOVER HIGHLIGHT + PRECISION CROSSHAIR (Official Video 2 Full Row Band!)
+    if (hoverRowIdx !== -1) {
+      const hy = topHeaderH + hoverRowIdx * rowH;
       ctx.save();
-      ctx.setLineDash([3, 3]);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-      ctx.lineWidth = 0.9;
-      ctx.beginPath();
-      ctx.moveTo(0, this.mousePos.y);
-      ctx.lineTo(chartW, this.mousePos.y);
-      ctx.moveTo(this.mousePos.x, topHeaderH);
-      ctx.lineTo(this.mousePos.x, topHeaderH + chartH);
-      ctx.stroke();
+      ctx.fillStyle = 'rgba(123, 140, 255, 0.16)';
+      ctx.fillRect(0, hy, this.width, rowH);
+      ctx.strokeStyle = 'rgba(165, 180, 252, 0.55)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(0.5, hy + 0.5, this.width - 1, Math.max(2, rowH - 1));
+
+      if (this.mousePos.x > 0 && this.mousePos.x < chartW) {
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.40)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(this.mousePos.x, topHeaderH);
+        ctx.lineTo(this.mousePos.x, topHeaderH + chartH);
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
