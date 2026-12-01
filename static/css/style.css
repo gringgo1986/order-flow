@@ -1888,3 +1888,31 @@ canvas, .chart-canvas, #tradingCanvas, #bookmapCanvas, #footprintCanvas, .dom-la
 
 /* v114.0: Crisp Tabular Round-Zero Numbers for DOM, Tape & Prices */
 .dom-ladder-container, .data-table, .price-ticker, .dom-summary-footer { font-variant-numeric: tabular-nums; }
+
+/* v114.1: Responsive Timeframe Selector (Desktop 1-Click Buttons | Mobile Compact Dropdown) */
+.tf-desktop-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.tf-mobile-select {
+  display: none;
+  background: #0f172a;
+  color: #ffd60a;
+  border: 1px solid #f59e0b;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  cursor: pointer;
+  outline: none;
+}
+@media (max-width: 768px) {
+  .tf-desktop-btns {
+    display: none !important;
+  }
+  .tf-mobile-select {
+    display: inline-block !important;
+  }
+}
