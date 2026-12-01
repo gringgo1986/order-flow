@@ -372,8 +372,8 @@ class BookmapRenderer {
   }
 
   zoomOut() {
-    this.bubbleZoom = Math.max(0.4, this.bubbleZoom - 0.20);
-    this.bmHalfSpan = Math.min(14.0, (this.bmHalfSpan || 4.5) + 0.6);
+    this.bubbleZoom = Math.max(0.25, this.bubbleZoom - 0.15);
+    this.bmHalfSpan = Math.min(24.0, (this.bmHalfSpan || 4.5) + 0.8);
   }
 
   resetZoom() {
