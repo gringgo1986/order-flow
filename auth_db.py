@@ -315,13 +315,17 @@ def authenticate(username: str, password: str) -> Tuple[bool, Optional[Dict[str,
         except Exception:
             pass
 
-    # Update last_login
+    # Update last_login (Non-blocking background Supabase sync so Login responds in <30ms!)
     now_iso = datetime.datetime.utcnow().isoformat()
     c.execute("UPDATE users SET last_login = ? WHERE id = ?", (now_iso, user["id"]))
     conn.commit()
     user["last_login"] = now_iso
     conn.close()
-    _sync_user_to_supabase(user)
+    try:
+        import threading
+        threading.Thread(target=_sync_user_to_supabase, args=(dict(user),), daemon=True).start()
+    except Exception:
+        pass
 
     user.pop("password_hash", None)
     user["remaining_days"] = calculate_remaining_days(user["expires_at"])
