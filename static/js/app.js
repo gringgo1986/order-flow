@@ -486,10 +486,24 @@ class App {
       selClusterMode.addEventListener('change', (e) => {
         if (this.footprint) {
           this.footprint.cdCellMode = e.target.value;
+          this.footprint.cdBrickMode = e.target.value;
           if (this.latestSnapshot) {
             try { this.footprint.render(this.latestSnapshot); } catch (err) {}
           }
           this.showToast(`📊 Mod Bata Kluster: ${e.target.selectedOptions[0].text}`);
+        }
+      });
+    }
+    const btnClusterImbRay = document.getElementById('btnClusterImbRay');
+    if (btnClusterImbRay) {
+      btnClusterImbRay.addEventListener('click', () => {
+        if (this.footprint) {
+          this.footprint.cdShowImbRays = (this.footprint.cdShowImbRays === false);
+          btnClusterImbRay.classList.toggle('active', this.footprint.cdShowImbRays !== false);
+          if (this.latestSnapshot) {
+            try { this.footprint.render(this.latestSnapshot); } catch (err) {}
+          }
+          this.showToast(this.footprint.cdShowImbRays !== false ? '⚡ Jalur Ray Stacked Imbalance & Absorption AKTIF' : '⚡ Jalur Ray disembunyikan');
         }
       });
     }
