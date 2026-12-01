@@ -331,6 +331,8 @@ def authenticate(username: str, password: str) -> Tuple[bool, Optional[Dict[str,
     user["remaining_days"] = calculate_remaining_days(user["expires_at"])
     return True, user, None
 
+_FAST_SESSION_CACHE: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+
 def create_session(user_id: int, duration_days: int = 14) -> str:
     conn = get_connection()
     c = conn.cursor()
@@ -340,6 +342,8 @@ def create_session(user_id: int, duration_days: int = 14) -> str:
     is_admin = (u_row and str(u_row["role"]).lower() == "admin")
     if not is_admin:
         c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        for k_sid in [k for k, v in list(_FAST_SESSION_CACHE.items()) if v[1].get("id") == user_id]:
+            _FAST_SESSION_CACHE.pop(k_sid, None)
     session_id = secrets.token_urlsafe(32)
     now = datetime.datetime.utcnow()
     exp = now + datetime.timedelta(days=duration_days)
@@ -354,6 +358,10 @@ def create_session(user_id: int, duration_days: int = 14) -> str:
 def validate_session(session_id: str) -> Optional[Dict[str, Any]]:
     if not session_id:
         return None
+    import time as _t
+    cached = _FAST_SESSION_CACHE.get(session_id)
+    if cached and (_t.time() - cached[0] < 30.0):
+        return cached[1]
     conn = get_connection()
     c = conn.cursor()
     c.execute("""
@@ -396,9 +404,12 @@ def validate_session(session_id: str) -> Optional[Dict[str, Any]]:
     conn.close()
     data.pop("password_hash", None)
     data["remaining_days"] = calculate_remaining_days(data["expires_at"])
+    import time as _t
+    _FAST_SESSION_CACHE[session_id] = (_t.time(), data)
     return data
 
 def destroy_session(session_id: str):
+    _FAST_SESSION_CACHE.pop(session_id, None)
     conn = get_connection()
     c = conn.cursor()
     c.execute("DELETE FROM sessions WHERE session_id = ?", (session_id,))
