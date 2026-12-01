@@ -3605,7 +3605,7 @@ class FootprintRenderer {
         return;
       }
 
-      const numBars = Math.max(14, Math.min(50, this.csVisibleBars || 34));
+      const numBars = Math.max(10, Math.min(180, this.csVisibleBars || 42));
       const candles = this._sliceCandlesWithOffset(rawCandles, numBars);
       if (!candles || candles.length === 0) {
         return;
@@ -3619,8 +3619,8 @@ class FootprintRenderer {
     // Layout geometry (World-Class TradingView Obsidian Layout with Dual High-Visibility Time Axis)
     const topBarH = 0; // Clean Zen Canvas: 0px padding, no double toolbar
     const rightAxisW = 76;
-    const midTimeH = 20;    // Primary Time Axis directly under the Candlestick Chart!
-    const bottomTimeH = 22; // Secondary Time Axis at bottom of Volume & Delta pane
+    const midTimeH = 0;     // v113.0: Single Clean Bottom Time Axis (+20px taller candlestick chart!)
+    const bottomTimeH = 22; // Unified Time Axis at bottom of Volume & Delta pane
     const volPaneH = Math.max(52, Math.floor((this.height - topBarH - bottomTimeH - midTimeH) * 0.17));
     const mainChartTop = topBarH;
     const mainChartBottom = this.height - bottomTimeH - volPaneH - midTimeH;
@@ -3878,7 +3878,7 @@ class FootprintRenderer {
     const rightPad = 26;
     const usableW = Math.max(200, chartW - leftPad - rightPad);
     const slotW = usableW / candles.length;
-    const bodyW = Math.max(4, Math.min(26, Math.floor(slotW * 0.72)));
+    const bodyW = Math.max(2, Math.min(26, Math.floor(slotW * 0.72)));
 
     const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
 
@@ -3886,19 +3886,15 @@ class FootprintRenderer {
     const midTimeY = mainChartBottom;
     const timeStripY = this.height - bottomTimeH;
 
-    // Draw backgrounds for both Time Axes
-    ctx.fillStyle = '#0b1324';
-    ctx.fillRect(0, midTimeY, chartW, midTimeH);
+    // Single Unified Bottom Time Axis Strip (Clean TradingView layout)
     ctx.fillStyle = '#090f1c';
     ctx.fillRect(0, timeStripY, chartW, bottomTimeH);
 
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, midTimeY);
-    ctx.lineTo(chartW, midTimeY);
-    ctx.moveTo(0, midTimeY + midTimeH);
-    ctx.lineTo(chartW, midTimeY + midTimeH);
+    ctx.moveTo(0, mainChartBottom);
+    ctx.lineTo(chartW, mainChartBottom);
     ctx.moveTo(0, timeStripY);
     ctx.lineTo(chartW, timeStripY);
     ctx.stroke();
@@ -3923,11 +3919,9 @@ class FootprintRenderer {
         ctx.lineTo(cx, timeStripY);
         ctx.stroke();
 
-        // Crisp 4px Tick Marks on Primary & Bottom Time Axes
+        // Crisp 4px Tick Marks on Unified Bottom Time Axis
         ctx.strokeStyle = '#475569';
         ctx.beginPath();
-        ctx.moveTo(cx, midTimeY);
-        ctx.lineTo(cx, midTimeY + 4);
         ctx.moveTo(cx, timeStripY);
         ctx.lineTo(cx, timeStripY + 4);
         ctx.stroke();
@@ -3935,10 +3929,9 @@ class FootprintRenderer {
         const d = new Date(candles[i].time * 1000);
         const tStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
         ctx.fillStyle = '#cbd5e1';
-        ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+        ctx.font = '600 9.5px "Inter", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(tStr, cx, midTimeY + 14);
-        ctx.fillText(tStr, cx, timeStripY + 15);
+        ctx.fillText(tStr, cx, timeStripY + 14.5);
       }
     }
 
@@ -3951,265 +3944,14 @@ class FootprintRenderer {
       const pillW = Math.ceil(ctx.measureText(liveTStr).width) + 12;
       const pillX = Math.min(chartW - pillW - 2, Math.max(4, lastBarX - pillW / 2));
 
-      // Primary Candlestick Time Axis Live Pill
-      drawRoundedRect(pillX, midTimeY + 2, pillW, midTimeH - 4, 3, 'rgba(8, 47, 73, 0.95)', '#00f0ff', 1.0);
-      ctx.fillStyle = '#00f0ff';
-      ctx.textAlign = 'center';
-      ctx.fillText(liveTStr, pillX + pillW / 2, midTimeY + 13.5);
-
       // Bottom Time Axis Live Pill
       drawRoundedRect(pillX, timeStripY + 3, pillW, bottomTimeH - 6, 3, 'rgba(8, 47, 73, 0.95)', '#00f0ff', 1.0);
       ctx.fillStyle = '#00f0ff';
-      ctx.fillText(liveTStr, pillX + pillW / 2, timeStripY + 15);
+      ctx.textAlign = 'center';
+      ctx.fillText(liveTStr, pillX + pillW / 2, timeStripY + 14.5);
     }
 
-    // 7.5. Institutional Fair Value Gaps (FVG) & Order Blocks (OB) - Streamlined Max 4 Active
-    const showFvgOb = !this.csZenMode && (this.csShowFvgOb !== false);
-    if (showFvgOb && candles.length >= 4) {
-      ctx.save();
-
-      // Collect active FVGs (recent 35 bars, limit to max 4 most prominent)
-      const activeFvgs = [];
-      const searchStart = Math.max(2, candles.length - 35);
-      for (let i = searchStart; i < candles.length; i++) {
-        const c1 = candles[i - 2];
-        const c2 = candles[i - 1];
-        const c3 = candles[i];
-        if (!c1 || !c2 || !c3) continue;
-
-        // Bullish FVG: C1 High < C3 Low
-        if (c3.low > c1.high + 0.12) {
-          const topP = c3.low;
-          let botP = c1.high;
-          const startX = getBarX(i - 1) - bodyW / 2;
-          let endX = chartW - 4;
-          let isMitigated = false;
-
-          for (let j = i + 1; j < candles.length; j++) {
-            if (candles[j].low <= botP) {
-              endX = getBarX(j);
-              isMitigated = true;
-              break;
-            } else if (candles[j].low < topP) {
-              botP = Math.max(botP, candles[j].low);
-            }
-          }
-
-          if (!isMitigated || (candles.length - 1 - i <= 6)) {
-            activeFvgs.push({ type: 'BULL', topP, botP, startX, endX, isMitigated });
-          }
-        }
-
-        // Bearish FVG: C1 Low > C3 High
-        if (c1.low > c3.high + 0.12) {
-          const topP = c1.low;
-          let botP = c3.high;
-          const startX = getBarX(i - 1) - bodyW / 2;
-          let endX = chartW - 4;
-          let isMitigated = false;
-
-          for (let j = i + 1; j < candles.length; j++) {
-            if (candles[j].high >= topP) {
-              endX = getBarX(j);
-              isMitigated = true;
-              break;
-            } else if (candles[j].high > botP) {
-              topP = Math.min(topP, candles[j].high);
-            }
-          }
-
-          if (!isMitigated || (candles.length - 1 - i <= 6)) {
-            activeFvgs.push({ type: 'BEAR', topP, botP, startX, endX, isMitigated });
-          }
-        }
-      }
-
-      // Draw top 4 FVGs
-      const drawnFvgs = activeFvgs.slice(-4);
-      for (const fvg of drawnFvgs) {
-        const yTop = pToY(fvg.topP);
-        const yBot = pToY(fvg.botP);
-        const boxH = Math.max(3, yBot - yTop);
-        const boxW = Math.max(12, fvg.endX - fvg.startX);
-
-        if (yTop >= mainChartTop - 10 && yBot <= mainChartBottom + 10) {
-          const isBullFvg = fvg.type === 'BULL';
-          const fillCol = isBullFvg
-            ? (fvg.isMitigated ? 'rgba(16, 185, 129, 0.05)' : 'rgba(16, 185, 129, 0.14)')
-            : (fvg.isMitigated ? 'rgba(244, 63, 94, 0.05)' : 'rgba(244, 63, 94, 0.14)');
-          const strokeCol = isBullFvg
-            ? (fvg.isMitigated ? 'rgba(16, 185, 129, 0.20)' : 'rgba(52, 211, 153, 0.60)')
-            : (fvg.isMitigated ? 'rgba(244, 63, 94, 0.20)' : 'rgba(251, 113, 133, 0.60)');
-
-          ctx.fillStyle = fillCol;
-          ctx.fillRect(fvg.startX, yTop, boxW, boxH);
-          ctx.strokeStyle = strokeCol;
-          ctx.setLineDash([3, 3]);
-          ctx.lineWidth = 0.8;
-          ctx.strokeRect(fvg.startX, yTop, boxW, boxH);
-          ctx.setLineDash([]);
-
-          if (!fvg.isMitigated && boxW > 35) {
-            ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-            ctx.fillStyle = isBullFvg ? '#34d399' : '#fb7185';
-            ctx.textAlign = 'right';
-            ctx.fillText(isBullFvg ? 'FVG [+]' : 'FVG [-]', fvg.startX + boxW - 3, yTop + 8);
-          }
-        }
-      }
-
-      // --- B. Institutional Unmitigated Order Blocks (OB Boxes, max 3) ---
-      const activeObs = [];
-      const obSearchStart = Math.max(2, candles.length - 28);
-      for (let i = obSearchStart; i < candles.length - 1; i++) {
-        const base = candles[i - 1];
-        const impulse = candles[i];
-        if (!base || !impulse) continue;
-        const impulseBody = Math.abs(impulse.close - impulse.open);
-
-        // Bullish Order Block
-        if (impulse.close > impulse.open && impulseBody >= 0.45 && base.close <= base.open) {
-          const obTop = Math.max(base.open, base.close);
-          const obBot = base.low;
-          const startX = getBarX(i - 1) - bodyW / 2;
-          let endX = chartW - 4;
-          let broken = false;
-
-          for (let j = i + 1; j < candles.length; j++) {
-            if (candles[j].close < obBot) {
-              endX = getBarX(j);
-              broken = true;
-              break;
-            }
-          }
-
-          if (!broken) {
-            activeObs.push({ type: 'BULL', obTop, obBot, startX, endX });
-          }
-        }
-
-        // Bearish Order Block
-        if (impulse.close < impulse.open && impulseBody >= 0.45 && base.close >= base.open) {
-          const obTop = base.high;
-          const obBot = Math.min(base.open, base.close);
-          const startX = getBarX(i - 1) - bodyW / 2;
-          let endX = chartW - 4;
-          let broken = false;
-
-          for (let j = i + 1; j < candles.length; j++) {
-            if (candles[j].close > obTop) {
-              endX = getBarX(j);
-              broken = true;
-              break;
-            }
-          }
-
-          if (!broken) {
-            activeObs.push({ type: 'BEAR', obTop, obBot, startX, endX });
-          }
-        }
-      }
-
-      // Draw top 3 active Order Blocks
-      for (const ob of activeObs.slice(-3)) {
-        const yTop = pToY(ob.obTop);
-        const yBot = pToY(ob.obBot);
-        const boxH = Math.max(3, yBot - yTop);
-        const boxW = Math.max(14, ob.endX - ob.startX);
-        const isBullOb = ob.type === 'BULL';
-
-        if (yTop >= mainChartTop && yBot <= mainChartBottom) {
-          ctx.fillStyle = isBullOb ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.12)';
-          ctx.fillRect(ob.startX, yTop, boxW, boxH);
-          ctx.strokeStyle = isBullOb ? '#10b981' : '#f43f5e';
-          ctx.lineWidth = 0.9;
-          ctx.strokeRect(ob.startX, yTop, boxW, boxH);
-
-          // Left border accent bar (3px)
-          ctx.fillStyle = isBullOb ? '#10b981' : '#f43f5e';
-          ctx.fillRect(ob.startX, yTop, 2.5, boxH);
-
-          ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-          ctx.fillStyle = isBullOb ? '#10b981' : '#f43f5e';
-          ctx.textAlign = 'left';
-          ctx.fillText(isBullOb ? 'OB [BULL]' : 'OB [BEAR]', ob.startX + 5, yTop + 8);
-        }
-      }
-
-      ctx.restore();
-    }
-
-    // 7.8. Smart Market Structure Breaks (BOS / CHoCH) - Top 3 Most Recent Only
-    const showStructure = !this.csZenMode && (this.csShowStructure !== false);
-    if (showStructure && candles.length >= 8) {
-      ctx.save();
-      const swings = [];
-      for (let i = 2; i < candles.length - 2; i++) {
-        const c = candles[i];
-        if (!c || !candles[i - 1] || !candles[i - 2] || !candles[i + 1] || !candles[i + 2]) continue;
-        const isSwingHigh = c.high > candles[i - 1].high && c.high > candles[i - 2].high &&
-                            c.high > candles[i + 1].high && c.high > candles[i + 2].high;
-        const isSwingLow = c.low < candles[i - 1].low && c.low < candles[i - 2].low &&
-                           c.low < candles[i + 1].low && c.low < candles[i + 2].low;
-        if (isSwingHigh) swings.push({ idx: i, type: 'HIGH', price: c.high });
-        if (isSwingLow)  swings.push({ idx: i, type: 'LOW',  price: c.low });
-      }
-
-      const breaks = [];
-      for (let sIdx = 0; sIdx < swings.length; sIdx++) {
-        const sw = swings[sIdx];
-        const startX = getBarX(sw.idx);
-        const y = pToY(sw.price);
-        if (y < mainChartTop + 10 || y > mainChartBottom - 10) continue;
-
-        let breakBarIdx = -1;
-        for (let j = sw.idx + 1; j < candles.length; j++) {
-          if (sw.type === 'HIGH' && candles[j].close > sw.price) {
-            breakBarIdx = j;
-            break;
-          } else if (sw.type === 'LOW' && candles[j].close < sw.price) {
-            breakBarIdx = j;
-            break;
-          }
-        }
-
-        if (breakBarIdx !== -1) {
-          const endX = getBarX(breakBarIdx);
-          const isBullBreak = sw.type === 'HIGH';
-          const prevSame = swings.slice(0, sIdx).filter(x => x.type === sw.type).pop();
-          const isBOS = prevSame ? (isBullBreak ? sw.price >= prevSame.price : sw.price <= prevSame.price) : true;
-          const badgeText = isBOS ? (isBullBreak ? 'BOS ↗' : 'BOS ↘') : (isBullBreak ? 'CHoCH ↗' : 'CHoCH ↘');
-          const badgeCol = isBOS ? (isBullBreak ? '#00e676' : '#ff3366') : (isBullBreak ? '#00f0ff' : '#f59e0b');
-          breaks.push({ startX, endX, y, badgeText, badgeCol });
-        }
-      }
-
-      // Draw only the 3 most recent breaks to keep the chart clean
-      for (const br of breaks.slice(-3)) {
-        ctx.setLineDash([3, 2]);
-        ctx.strokeStyle = br.badgeCol;
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.moveTo(br.startX, br.y);
-        ctx.lineTo(br.endX, br.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Break badge label
-        ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(br.badgeText).width + 6;
-        const bx = br.endX - tw / 2;
-        ctx.fillStyle = 'rgba(7, 11, 20, 0.94)';
-        ctx.fillRect(bx, br.y - 6, tw, 12);
-        ctx.strokeStyle = br.badgeCol;
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(bx, br.y - 6, tw, 12);
-        ctx.fillStyle = br.badgeCol;
-        ctx.textAlign = 'center';
-        ctx.fillText(br.badgeText, bx + tw / 2, br.y + 3);
-      }
-      ctx.restore();
-    }
+    // v113.0: Legacy SMC boxes (FVG/OB/BOS/CHoCH) purged — Lilin [4] is 100% Pure SNR + EMA 9/21/50 + Orderflow!
 
     // 7.9. Institutional Equal Highs (EQH) & Equal Lows (EQL) Liquidity Pools
     const eqHighs = [];
@@ -4929,6 +4671,17 @@ class FootprintRenderer {
     ctx.lineTo(chartW, volTop);
     ctx.stroke();
 
+    // v113.0: Balanced Volume & CVD Sub-Pane (90th-percentile cap so live outlier never crushes historical volume bars)
+    const volArr = [];
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      const rv = Number(c.volume || 0);
+      const rng = Math.max(0.15, (c.high || 0) - (c.low || 0));
+      volArr.push(rv > 25 ? rv : Math.round(rng * 180 + 25));
+    }
+    const sortedV = volArr.slice().sort((a, b) => a - b);
+    const p90Vol = Math.max(10, sortedV[Math.min(sortedV.length - 1, Math.floor(sortedV.length * 0.90))] || maxVol);
+
     let runCvd = 0;
     let minCvd = 0, maxCvd = 0;
     const cvdPoints = [];
@@ -4936,17 +4689,21 @@ class FootprintRenderer {
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const cx = getBarX(i);
-      const barH = Math.max(3, (c.volume / maxVol) * (volPaneH - 22));
+      const vRatio = Math.min(1.0, volArr[i] / p90Vol);
+      const barH = Math.max(3, vRatio * (volPaneH - 16));
       const by = volTop + volPaneH - barH - 2;
-      const isPosDelta = (c.delta || 0) >= 0;
+      const isPosDelta = (c.delta !== undefined && c.delta !== 0) ? (c.delta >= 0) : (c.close >= c.open);
 
-      ctx.fillStyle = isPosDelta ? 'rgba(0, 230, 118, 0.45)' : 'rgba(255, 51, 102, 0.45)';
+      ctx.fillStyle = isPosDelta ? 'rgba(0, 230, 118, 0.48)' : 'rgba(255, 51, 102, 0.48)';
       ctx.fillRect(cx - bodyW / 2, by, bodyW, barH);
-      ctx.strokeStyle = isPosDelta ? '#00e676' : '#ff3366';
-      ctx.lineWidth = 0.7;
-      ctx.strokeRect(cx - bodyW / 2, by, bodyW, barH);
+      if (bodyW >= 4) {
+        ctx.strokeStyle = isPosDelta ? '#00e676' : '#ff3366';
+        ctx.lineWidth = 0.7;
+        ctx.strokeRect(cx - bodyW / 2, by, bodyW, barH);
+      }
 
-      runCvd += (c.delta || 0);
+      const dStep = (c.delta !== undefined && Math.abs(c.delta) <= p90Vol * 2) ? c.delta : (isPosDelta ? volArr[i] * 0.25 : -volArr[i] * 0.25);
+      runCvd += dStep;
       if (runCvd < minCvd) minCvd = runCvd;
       if (runCvd > maxCvd) maxCvd = runCvd;
       cvdPoints.push({ x: cx, v: runCvd });
