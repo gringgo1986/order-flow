@@ -1,9 +1,9 @@
 /* ====================================================================
-   XAUUSD Pro Order Flow & Bookmap - Service Worker (PWA Engine) v111.1
+   XAUUSD Pro Order Flow & Bookmap - Service Worker (PWA Engine) v111.2
    Cache-Busting & Immediate Update Engine
    ==================================================================== */
 
-const CACHE_NAME = 'gringgo-orderflow-v111.1';
+const CACHE_NAME = 'gringgo-orderflow-v111.2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -14,7 +14,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) => {
       return Promise.all(
         keys.map((key) => {
-          console.log('[SW v111.1] Deleting obsolete cache:', key);
+          console.log('[SW v111.2] Deleting obsolete cache:', key);
           return caches.delete(key);
         })
       );
