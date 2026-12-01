@@ -75,6 +75,8 @@ class App {
       if (b.dataset.tf === this.currentTimeframe) b.classList.add('active');
       else b.classList.remove('active');
     });
+    const selTfMobInit = document.getElementById('selTfMobile');
+    if (selTfMobInit) selTfMobInit.value = this.currentTimeframe;
     if (this.bookmap && this.bookmap.setTimeframe) this.bookmap.setTimeframe(this.currentTimeframe);
     if (this.footprint && this.footprint.setTimeframe) this.footprint.setTimeframe(this.currentTimeframe);
 
@@ -1074,12 +1076,24 @@ class App {
       });
     }
 
+    // Mobile Dropdown Timeframe Selector (<=768px) -> delegates to 1-click button handler
+    const selTfMobile = document.getElementById('selTfMobile');
+    if (selTfMobile) {
+      selTfMobile.addEventListener('change', (e) => {
+        const targetTf = e.target.value;
+        const matchBtn = document.querySelector(`.tf-btn[data-tf="${targetTf}"]`);
+        if (matchBtn) matchBtn.click();
+      });
+    }
+
     // Timeframe Selector (M1, M5, M15, M30, H1, H4)
     document.querySelectorAll('.tf-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         const tf = btn.dataset.tf;
+        const selMob = document.getElementById('selTfMobile');
+        if (selMob && selMob.value !== tf) selMob.value = tf;
         this.currentTimeframe = tf;
         this._lastTfSwitchTime = Date.now();
         try { localStorage.setItem('gringgo_preferred_tf', tf); } catch (e) {}
@@ -2105,6 +2119,8 @@ class App {
       if (b.dataset.tf === lockedTf) b.classList.add('active');
       else b.classList.remove('active');
     });
+    const selMobSnap = document.getElementById('selTfMobile');
+    if (selMobSnap && selMobSnap.value !== lockedTf) selMobSnap.value = lockedTf;
     if (s.timeframe && s.timeframe !== lockedTf && (Date.now() - (this._lastTfSwitchTime || 0) > 3500)) {
       this._lastTfSwitchTime = Date.now();
       fetch('/api/timeframe', {
