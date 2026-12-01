@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=111.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=112.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -242,9 +242,10 @@
           <div id="fpSpecificTools" style="display:none; align-items:center; gap:2px;">
             <!-- Footprint Step Selector -->
             <span class="tool-tag" style="margin-left:2px;">Blok:</span>
+            <button class="tool-btn step-btn active" data-step="auto" title="Saiz Blok Automatik Mengikut Julat Harga">Auto</button>
             <button class="tool-btn step-btn" data-step="0.25">$0.25</button>
             <button class="tool-btn step-btn" data-step="0.50">$0.50</button>
-            <button class="tool-btn step-btn active" data-step="1.00">$1.00</button>
+            <button class="tool-btn step-btn" data-step="1.00">$1.00</button>
             <button class="tool-btn step-btn" data-step="2.00">$2.00</button>
 
             <!-- Footprint Advanced Order Flow Controls -->
@@ -253,8 +254,8 @@
               <button class="tool-btn fp-mode-btn" data-mode="bid_ask" title="Mod Footprint: Bid x Ask (Dual Lajur)">Bid×Ask</button>
               <button class="tool-btn fp-mode-btn active" data-mode="delta" title="Mod Footprint: Profil Delta Net">Delta Δ</button>
               <button class="tool-btn fp-mode-btn" data-mode="volume" title="Mod Footprint: Profil Volum">Vol</button>
-              <button class="tool-btn" id="btnToggleVA" style="display:none !important;" title="Papar / Sembunyi Kawasan Nilai 70% (Value Area VAH/VAL)">VA 70%</button>
-              <button class="tool-btn" id="btnToggleStackedImb" style="display:none !important;" title="Papar / Sembunyi Ketidakseimbangan Bertingkat Institusi (Stacked Imbalances 3x)">⚡Imb</button>
+              <button class="tool-btn" id="btnToggleVA" title="Papar / Sembunyi Kawasan Nilai 70% (Value Area VAH/VAL)">VA 70%</button>
+              <button class="tool-btn active" id="btnToggleStackedImb" title="Papar / Sembunyi Ketidakseimbangan Bertingkat Institusi (Stacked Imbalances 3x)">⚡Imb</button>
             </div>
           </div>
 
@@ -652,10 +653,10 @@
   <!-- v111.0: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=111.2"></script>
-  <script src="/static/js/footprint.js?v=111.2"></script>
-  <script src="/static/js/dom.js?v=111.2"></script>
-  <script src="/static/js/app.js?v=111.2"></script>
+  <script src="/static/js/bookmap.js?v=112.0"></script>
+  <script src="/static/js/footprint.js?v=112.0"></script>
+  <script src="/static/js/dom.js?v=112.0"></script>
+  <script src="/static/js/app.js?v=112.0"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -796,7 +797,7 @@
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=111.2').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=112.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
