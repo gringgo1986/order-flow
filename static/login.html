@@ -1150,11 +1150,15 @@
       btn.innerHTML = '<span>⏳ Memeriksa ID...</span>';
 
       try {
+        const _ctrl = new AbortController();
+        const _tmo = setTimeout(() => _ctrl.abort(), 9000);
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
+          body: JSON.stringify({ username, password }),
+          signal: _ctrl.signal
         });
+        clearTimeout(_tmo);
         const data = await res.json();
         if (res.ok && data.status === 'success') {
           if (data.session_id) localStorage.setItem('session_id', data.session_id);
@@ -1186,11 +1190,15 @@
       btn.innerHTML = '<span>⏳ Memeriksa Kuasa Admin...</span>';
 
       try {
+        const _ctrl = new AbortController();
+        const _tmo = setTimeout(() => _ctrl.abort(), 9000);
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password })
+          body: JSON.stringify({ username, password }),
+          signal: _ctrl.signal
         });
+        clearTimeout(_tmo);
         const data = await res.json();
         if (res.ok && data.status === 'success') {
           if (data.session_id) localStorage.setItem('session_id', data.session_id);
