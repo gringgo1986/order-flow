@@ -581,7 +581,7 @@
             <input type="text" id="subFullName" class="form-input" placeholder="cth: Ahmad Din" required style="padding:9px 10px;">
           </div>
           <div class="form-group">
-            <label class="form-label">NO. WHATSAPPAKTIF</label>
+            <label class="form-label">NO. WHATSAPP AKTIF</label>
             <input type="text" id="subPhone" class="form-input" placeholder="cth: 0123456789" required style="padding:9px 10px;">
           </div>
         </div>
@@ -615,6 +615,18 @@
           <span>💳 BAYAR SEKARANG — RM 80 (3 BULAN)</span>
         </button>
       </form>
+
+      <!-- Instant Order Confirmation Card (Shown immediately after submitting checkout — zero blocked popups) -->
+      <div id="subOrderSuccessBox" style="display:none; margin-top:14px; background:#051b14; border:1.5px solid #10b981; border-radius:8px; padding:12px; font-family:var(--font-mono); text-align:center;">
+        <div style="color:#34d399; font-weight:900; font-size:12.5px; margin-bottom:6px;">✅ TEMPAHAN LANGGANAN BERJAYA DIREKODKAN!</div>
+        <div id="subOrderSuccessMsg" style="color:#e2e8f0; font-size:11px; line-height:1.5; margin-bottom:10px;"></div>
+        <a id="btnSubSendWaReceipt" href="#" target="_blank" style="display:block; width:100%; background:linear-gradient(135deg, #10b981, #059669); color:#fff; font-weight:900; font-size:12px; padding:10px; border-radius:6px; text-decoration:none; margin-bottom:8px;">
+          📲 HANTAR RESIT BAYARAN KE WHATSAPP ADMIN
+        </a>
+        <button type="button" onclick="switchPortalTab('member')" style="width:100%; background:#1e293b; border:1px solid #38bdf8; color:#38bdf8; font-family:var(--font-mono); font-size:11px; font-weight:700; padding:7px; border-radius:6px; cursor:pointer;">
+          👤 Kembali ke Halaman Log Masuk
+        </button>
+      </div>
     </div>
 
     <!-- ==================== VIEW 2: ADMIN LOGIN (Pre-Auth) ==================== -->
@@ -1058,15 +1070,20 @@
               window.location.href = data.payment_url;
               return;
             } else if (res.ok && data.status === 'manual_submitted') {
-              alert(data.message);
-              if (data.whatsapp_url) {
-                window.open(data.whatsapp_url, '_blank');
+              const sBox = document.getElementById('subOrderSuccessBox');
+              const sMsg = document.getElementById('subOrderSuccessMsg');
+              const sWa  = document.getElementById('btnSubSendWaReceipt');
+              if (sBox && sMsg) {
+                sMsg.innerHTML = `No. Pesanan: <b style="color:#ffd60a;">${data.order_id}</b><br>ID Anda: <b style="color:#38bdf8;">${payload.username}</b><br>${data.message}`;
+                if (sWa && data.whatsapp_url) sWa.href = data.whatsapp_url;
+                sBox.style.display = 'block';
+                sBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              } else {
+                alert(data.message);
               }
-              switchPortalTab('member');
-              document.getElementById('memberUsername').value = payload.username;
-              showMemberError(data.message);
-              document.getElementById('memberErrorAlert').style.borderColor = '#10b981';
-              document.getElementById('memberErrorAlert').style.color = '#34d399';
+              if (document.getElementById('memberUsername')) {
+                document.getElementById('memberUsername').value = payload.username;
+              }
             } else {
               errEl.textContent = data.detail || data.message || 'Gagal memproses pesanan.';
               errEl.style.display = 'block';
@@ -1588,9 +1605,7 @@
           if (installBtn) installBtn.style.display = 'none';
         });
       } else {
-        alert("Untuk memasang aplikasi di Android:
-1. Tekan ikon 3-titik di bucu atas Chrome
-2. Pilih 'Install app' atau 'Add to Home screen'");
+        alert("Untuk memasang aplikasi di Android:\n1. Tekan ikon 3-titik di bucu atas Chrome\n2. Pilih 'Install app' atau 'Add to Home screen'");
       }
     }
   </script>
