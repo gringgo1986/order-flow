@@ -18,7 +18,9 @@ import auth_db
 
 from mt5_engine import OrderFlowEngine
 
+from fastapi.middleware.gzip import GZipMiddleware
 app = FastAPI(title="Gringgo Orderflow")
+app.add_middleware(GZipMiddleware, minimum_size=800)
 
 # Prevent static file & HTML aggressive browser caching during trading
 @app.middleware("http")
@@ -411,6 +413,58 @@ def login_page(request: Request):
         if c.exists():
             return FileResponse(str(c))
     return {"status": "error", "message": "login.html not found"}
+
+_HTML_RAM_CACHE: Dict[str, Tuple[float, str]] = {}
+
+def _read_html_fast(filename: str) -> Optional[str]:
+    now_t = time.time()
+    cached = _HTML_RAM_CACHE.get(filename)
+    if cached and (now_t - cached[0] < 15.0):
+        return cached[1]
+    bdir = Path(__file__).parent
+    for c in [bdir / "static" / filename, bdir / filename, Path("/app/static") / filename, Path("/app") / filename]:
+        if c.exists():
+            txt = c.read_text(encoding="utf-8")
+            _HTML_RAM_CACHE[filename] = (now_t, txt)
+            return txt
+    return None
+
+@app.post("/login_instant")
+async def login_instant_1hop(request: Request):
+    """v110.0 Zero-Latency 1-Hop Instant Login: Authenticates & streams terminal HTML immediately in 1 single round-trip!"""
+    from fastapi.responses import HTMLResponse
+    form = await request.form()
+    username = str(form.get("username") or "").strip()
+    password = str(form.get("password") or "")
+    ok, user, err = auth_db.authenticate(username, password)
+    if not ok:
+        import urllib.parse as _up
+        return RedirectResponse(url=f"/login?err={_up.quote(err or 'ID atau Kata Laluan tidak sah.')}", status_code=303)
+
+    session_id = auth_db.create_session(user["id"], duration_days=14)
+    html_body = _read_html_fast("index.html")
+    is_https = (request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+    host_str = (request.headers.get("host") or "").lower()
+    is_hf = ("hf.space" in host_str or "huggingface" in host_str)
+
+    if html_body and not is_hf:
+        # Inject session_id into localStorage + cleanly rewrite URL bar to '/' with zero extra HTTP hop!
+        boot_script = f"<script>try{{localStorage.setItem('session_id',{json.dumps(session_id)});history.replaceState(null,'','/');}}catch(e){{}}</script>"
+        html_out = html_body.replace("<head>", "<head>" + boot_script, 1)
+        res = HTMLResponse(content=html_out, status_code=200)
+    else:
+        res = RedirectResponse(url="/gradio_api/gof/terminal" if is_hf else "/", status_code=303)
+
+    res.set_cookie(
+        key="session_id",
+        value=session_id,
+        max_age=86400 * 14,
+        httponly=True,
+        samesite="none" if (is_https and is_hf) else "lax",
+        secure=True if is_https else False,
+        path="/"
+    )
+    return res
 
 @app.post("/api/login")
 def api_login(req: LoginRequest, request: Request):
@@ -1330,20 +1384,9 @@ def index(request: Request, sid: str = ""):
             used_query_sid = True
     if not user:
         return RedirectResponse(url="/login")
-    candidates = [
-        static_dir / "index.html",
-        base_dir / "index.html",
-        base_dir / f"static{chr(92)}index.html",
-        base_dir / "xauusd-orderflow-bookmap" / "static" / "index.html",
-        base_dir / "xauusd-orderflow-bookmap" / "index.html",
-        Path("/app/static/index.html"),
-        Path("/app/index.html"),
-    ]
-    target_resp = None
-    for c in candidates:
-        if c.exists():
-            target_resp = FileResponse(str(c))
-            break
+    from fastapi.responses import HTMLResponse
+    cached_idx = _read_html_fast("index.html")
+    target_resp = HTMLResponse(content=cached_idx, status_code=200) if cached_idx else None
     if target_resp is None:
         found = list(base_dir.rglob("index.html"))
         if found:
