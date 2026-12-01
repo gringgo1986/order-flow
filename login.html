@@ -1155,6 +1155,7 @@
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({ username, password }),
           signal: _ctrl.signal
         });
@@ -1164,7 +1165,8 @@
           if (data.session_id) localStorage.setItem('session_id', data.session_id);
           btn.innerHTML = '<span>✅ Akses Diterima! Membuka Terminal...</span>';
           btn.style.background = '#10b981';
-          setTimeout(() => { window.location.href = window.location.hostname.endsWith('.hf.space') ? '/gradio_api/gof/terminal' : '/'; }, 350);
+          const _sidParam = data.session_id ? ('/?sid=' + encodeURIComponent(data.session_id)) : '/';
+          setTimeout(() => { window.location.href = window.location.hostname.endsWith('.hf.space') ? '/gradio_api/gof/terminal' : _sidParam; }, 120);
         } else {
           showMemberError(data.detail || data.message || 'ID atau Kata Laluan tidak sah.');
           btn.disabled = false;
@@ -1195,6 +1197,7 @@
         const res = await fetch('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: JSON.stringify({ username, password }),
           signal: _ctrl.signal
         });
@@ -1599,8 +1602,11 @@
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').then(reg => {
-          console.log('[PWA] Service Worker aktif:', reg.scope);
+        navigator.serviceWorker.getRegistrations().then(regs => {
+          regs.forEach(r => r.update().catch(() => {}));
+        }).catch(() => {});
+        navigator.serviceWorker.register('/sw.js?v=109.2').then(reg => {
+          console.log('[PWA] Service Worker v109.2 aktif:', reg.scope);
         }).catch(err => {
           console.warn('[PWA] Service Worker ralat:', err);
         });
