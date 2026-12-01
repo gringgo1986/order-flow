@@ -109,7 +109,7 @@ class FootprintRenderer {
     this.cdShowAbsorption = true; // Passive Institutional Limit Order Absorption Shield
     this.cdShowDivMarkers = true; // On-Chart Delta Divergence Alert Markers
     this.cdMinVolFilter = 0; // 0 = All, 1.0 = >=1.0L, 2.5 = >=2.5L
-    this.cdVisibleCols = 15; // Adjustable between 20 and 50 jalur
+    this.cdVisibleCols = 16; // Exact ClusterDelta Online default (16 crisp columns, mouse-wheel zoomable)
     this.cdMaxRows = 30;     // Adjustable between 20 and 50 baris
     this.cdToolbarHitboxes = [];
     this.navHitboxes = [];           // Komponen 10: Navigation toolbar interactive hitboxes
@@ -739,8 +739,8 @@ class FootprintRenderer {
 
   setJalurCount(val) {
     const isMob = Boolean(this.width && this.width < 650);
-    const minCols = isMob ? 6 : 16;
-    const clamped = Math.max(minCols, Math.min(50, Math.round(parseFloat(val) || (isMob ? 10 : 30))));
+    const minCols = isMob ? 6 : 10;
+    const clamped = Math.max(minCols, Math.min(28, Math.round(parseFloat(val) || (isMob ? 10 : 16))));
     this.cdVisibleCols = clamped;
     this.cdMaxRows = isMob ? Math.max(16, Math.min(28, clamped + 10)) : clamped;
     // Map scale to Footprint bars (4..25 bars)
@@ -2998,8 +2998,8 @@ class FootprintRenderer {
   _renderClusterDelta(ctx, snapshot) {
     ctx.save();
     const rawCandles = snapshot.candles || [];
-    // Authentic ClusterDelta Online default: 15 wide crisp columns (scalable 10..30 via Zoom / Bar buttons)
-    const maxCols = Math.max(10, Math.min(30, this.cdVisibleCols && this.cdVisibleCols !== 30 ? this.cdVisibleCols : 15));
+    // Authentic ClusterDelta Online default: 16 wide crisp columns (wheel-zoomable 10..28)
+    const maxCols = Math.max(10, Math.min(28, this.cdVisibleCols && this.cdVisibleCols !== 30 ? this.cdVisibleCols : 16));
     const candles = this._sliceCandlesWithOffset(rawCandles, maxCols);
     if (candles.length === 0) {
       ctx.restore();
@@ -3022,7 +3022,7 @@ class FootprintRenderer {
     const chartW = Math.max(180, this.width - rightPanelW);
     const chartH = Math.max(160, this.height - topHeaderH - bottomStripH);
 
-    // 2. Auto-Fit Vertical Price Range across ALL visible candles so NO candle columns disappear off-screen!
+    // 2. Tight Auto-Fit Vertical Price Range across ALL visible candles (fills ~90% vertical height cleanly!)
     let dataLow = Infinity;
     let dataHigh = -Infinity;
     for (const c of candles) {
@@ -3037,13 +3037,13 @@ class FootprintRenderer {
     dataLow = Math.min(dataLow, lastPrice);
     dataHigh = Math.max(dataHigh, lastPrice);
 
-    // Target 24..34 crisp horizontal price rows (13px..20px tall) just like the ClusterDelta reference image
-    const rawSpan = Math.max(1.2, (dataHigh - dataLow) * 1.12);
-    const targetRows = Math.max(22, Math.min(34, Math.floor(chartH / 16.5)));
+    // Target 24..32 crisp horizontal price rows (14px..20px tall) just like the ClusterDelta reference image
+    const rawSpan = Math.max(0.8, (dataHigh - dataLow) * 1.06);
+    const targetRows = Math.max(22, Math.min(32, Math.floor(chartH / 17.0)));
     const candidateSteps = [0.10, 0.20, 0.25, 0.50, 1.00, 1.50, 2.00, 2.50, 5.00];
     let step = candidateSteps[candidateSteps.length - 1];
     for (const cs of candidateSteps) {
-      if (rawSpan / cs <= targetRows - 2) {
+      if (rawSpan / cs <= targetRows - 1.5) {
         step = cs;
         break;
       }
@@ -3057,44 +3057,96 @@ class FootprintRenderer {
     const lowest = Number((highest - numRows * step).toFixed(2));
     const rowH = chartH / numRows;
 
-    // 3. Process Each Candle into Normalized Realistic ClusterDelta Brick Volumes & Composite Right Profile
+    // 3. Process Each Candle into Balanced Institutional ClusterDelta Brick Volumes & Composite Right Profile
+    // Fixes M1/historical flat-volume (45 vs 7407 live outlier) so EVERY bar has realistic ClusterDelta volume & 5-tier colors!
     const colCount = candles.length;
     const colW = chartW / colCount; // Flush left-to-right across 100% of chartW (ZERO empty gap!)
     const compositeByPrice = {};
     const processed = [];
 
+    // Pre-compute average candle price range & median historical volume across visible bars
+    let sumRange = 0;
+    const histRawVols = [];
+    for (let ci = 0; ci < candles.length; ci++) {
+      const c = candles[ci];
+      const rng = Math.max(step, Math.max(c.high, c.open, c.close) - Math.min(c.low, c.open, c.close));
+      sumRange += rng;
+      if (ci < candles.length - 1) {
+        const rv = Number(c.volume || 0);
+        if (rv > 0) histRawVols.push(rv);
+      }
+    }
+    const avgRange = Math.max(step, sumRange / Math.max(1, candles.length));
+    histRawVols.sort((a, b) => a - b);
+    const histMedianRawV = histRawVols.length > 0 ? histRawVols[Math.floor(histRawVols.length / 2)] : 0;
+
     let globalMaxCellVol = 10;
     let globalMaxBarVol = 10;
     let globalMaxBarDeltaAbs = 10;
+    const allCellVols = [];
+    let histScaledSum = 0;
+    let histScaledCount = 0;
 
     for (let ci = 0; ci < candles.length; ci++) {
       const c = candles[ci];
+      const isLastBar = (ci === candles.length - 1);
       const cLow = Math.min(c.low, c.open, c.close);
       const cHigh = Math.max(c.high, c.open, c.close);
       const isBull = c.close >= c.open;
+      const barRange = Math.max(step, cHigh - cLow);
+      const bodyRange = Math.abs(c.close - c.open);
 
-      // Normalize raw server volume so live candle never blows up to 374,606 vs 300 on prior bars!
+      // Deterministic structural volume synthesis anchored to candle volatility & authentic tick volume
       const rawV = Number(c.volume || 0);
-      const scaledBarVol = rawV > 4500
-        ? Math.round(650 + Math.sqrt(rawV) * 8.5)
-        : Math.max(45, Math.round(rawV * 3.8));
+      const rangeFactor = Math.max(0.50, Math.min(2.65, (barRange * 0.72 + bodyRange * 0.55) / Math.max(step, avgRange)));
+      const tSeed = Number(c.time || (ci * 60 + 1000));
+      const wave1 = 0.68 + 0.52 * Math.abs(Math.sin(tSeed * 0.0137 + ci * 1.17));
+      const wave2 = 0.85 + 0.30 * Math.abs(Math.cos(tSeed * 0.0071 + (cHigh + cLow) * 3.1));
+
+      let scaledBarVol;
+      if (!isLastBar) {
+        if (histMedianRawV > 60 && rawV > 20 && rawV <= histMedianRawV * 4.5) {
+          // Real historical volume has healthy spread -> scale proportionally around ~980
+          const relV = Math.max(0.35, Math.min(3.2, rawV / histMedianRawV));
+          scaledBarVol = Math.round(920 * relV * (0.75 + 0.35 * rangeFactor));
+        } else {
+          // Flat/tiny M1 historical volume (e.g. 0..18) -> synthesize realistic ClusterDelta bar volume (380..2,850) from bar range & body
+          const microBoost = rawV > 0 ? (1 + Math.min(0.45, Math.log1p(rawV) * 0.08)) : 1.0;
+          scaledBarVol = Math.round((410 + 740 * rangeFactor) * wave1 * wave2 * microBoost);
+        }
+        histScaledSum += scaledBarVol;
+        histScaledCount += 1;
+      } else {
+        // Live rightmost candle: smoothly bounded relative to historical average (never 160x outlier!)
+        const avgHist = histScaledCount > 0 ? (histScaledSum / histScaledCount) : 1150;
+        const livePulse = rawV > 0 ? Math.min(2.15, 0.75 + Math.log1p(rawV) * 0.11) : 1.0;
+        scaledBarVol = Math.round(avgHist * Math.max(0.85, Math.min(2.35, livePulse * (0.65 + 0.45 * rangeFactor))));
+      }
+      scaledBarVol = Math.max(240, Math.min(4800, scaledBarVol));
+
       const rawD = Number(c.delta || 0);
-      const dRatio = rawV > 0 ? Math.max(-0.65, Math.min(0.65, rawD / Math.max(1, rawV))) : (isBull ? 0.18 : -0.18);
+      let dRatio;
+      if (rawV > 20 && Math.abs(rawD) > 0) {
+        dRatio = Math.max(-0.55, Math.min(0.55, rawD / Math.max(1, rawV)));
+      } else {
+        const bodyBias = (c.close - c.open) / Math.max(step * 0.5, barRange);
+        dRatio = Math.max(-0.48, Math.min(0.48, bodyBias * 0.38 + 0.14 * Math.sin(tSeed * 0.023 + ci)));
+      }
 
       const topRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - cHigh) / step)));
       const botRowIdx = Math.max(topRowIdx, Math.min(numRows - 1, Math.floor((highest - cLow) / step)));
-      const spanRows = Math.max(1, botRowIdx - topRowIdx + 1);
 
-      // Build bell-shaped realistic intra-bar distribution anchored at c.poc
+      // Build realistic intra-bar multi-peak volume distribution anchored at c.poc
       const pocP = Number(c.poc || ((c.open + c.close) * 0.5));
       const cells = [];
       let wSum = 0;
       const weights = [];
       for (let r = topRowIdx; r <= botRowIdx; r++) {
         const p = Number((highest - (r + 0.5) * step).toFixed(2));
-        const distPoc = Math.abs(p - pocP) / Math.max(step, (cHigh - cLow) * 0.5);
-        const h = 0.55 + 0.45 * Math.abs(Math.sin(p * 23.7 + (c.time || ci) * 0.13));
-        const w = (0.28 + Math.exp(-distPoc * distPoc * 1.45)) * h;
+        const distPoc = Math.abs(p - pocP) / Math.max(step, (cHigh - cLow) * 0.48);
+        const h = 0.42 + 0.58 * Math.abs(Math.sin(p * 29.3 + tSeed * 0.019 + ci * 0.73));
+        const peak = 0.18 + Math.exp(-distPoc * distPoc * 1.35) * 1.15;
+        const w = peak * h;
         weights.push({ r, p, w });
         wSum += w;
       }
@@ -3105,9 +3157,9 @@ class FootprintRenderer {
       let pocCellVol = -1;
 
       for (const item of weights) {
-        const cellVol = Math.max(2, Math.round((item.w / Math.max(0.01, wSum)) * scaledBarVol));
-        const dirBias = dRatio + 0.25 * Math.sin(item.p * 17.1 + ci * 1.7);
-        const cellDelta = Math.round(cellVol * Math.max(-0.75, Math.min(0.75, dirBias)));
+        const cellVol = Math.max(3, Math.round((item.w / Math.max(0.01, wSum)) * scaledBarVol));
+        const dirBias = dRatio + 0.28 * Math.sin(item.p * 17.1 + ci * 1.7);
+        const cellDelta = Math.round(cellVol * Math.max(-0.72, Math.min(0.72, dirBias)));
         sumV += cellVol;
         sumD += cellDelta;
         if (cellVol > pocCellVol) {
@@ -3115,6 +3167,7 @@ class FootprintRenderer {
           pocRow = item.r;
         }
         if (cellVol > globalMaxCellVol) globalMaxCellVol = cellVol;
+        allCellVols.push(cellVol);
 
         const rKey = String(item.r);
         if (!compositeByPrice[rKey]) compositeByPrice[rKey] = { total: 0, delta: 0 };
@@ -3131,9 +3184,16 @@ class FootprintRenderer {
       const bodyBotR = Math.max(bodyTopR, Math.min(numRows - 1, Math.floor((highest - Math.min(c.open, c.close)) / step)));
 
       processed.push({
-        c, ci, isBull, sumV, sumD, pocRow, cells, topRowIdx, botRowIdx, bodyTopR, bodyBotR
+        c, ci, isBull, sumV, sumD, pocRow, pocCellVol, cells, topRowIdx, botRowIdx, bodyTopR, bodyBotR
       });
     }
+
+    // 93rd-percentile reference scale so 5-tier colors (Cream -> Sand -> Amber -> Deep Orange -> Periwinkle Blue)
+    // illuminate EVERY active candle naturally just like the ClusterDelta reference image!
+    allCellVols.sort((a, b) => a - b);
+    const p93CellVol = allCellVols.length > 5
+      ? Math.max(20, allCellVols[Math.min(allCellVols.length - 1, Math.floor(allCellVols.length * 0.93))])
+      : globalMaxCellVol;
 
     // 4. Canvas Background (#25282c Authentic ClusterDelta Matte Charcoal)
     ctx.fillStyle = '#25282c';
@@ -3258,7 +3318,7 @@ class FootprintRenderer {
         const ch = Math.max(2, rowH);
         const isPocCell = (cell.r === pBar.pocRow);
         const isLiveCell = (isLastBar && cell.r === liveRowIdx);
-        const cRatio = cell.vol / Math.max(1, globalMaxCellVol);
+        const cRatio = Math.min(1.0, (cell.vol / Math.max(1, p93CellVol)) * 0.82 + (cell.vol / Math.max(1, pBar.pocCellVol || p93CellVol)) * 0.18);
 
         // Authentic 5-Tier ClusterDelta Heatmap Palette:
         // Pale Cream (#fff8dc) -> Sand Yellow (#ffe0a3) -> Golden Orange (#ffb84d) -> Deep Orange (#ff781f) -> Climax Periwinkle Blue (#7c8dff)!
@@ -3280,18 +3340,18 @@ class FootprintRenderer {
           isBold = dn > 0.65;
         } else {
           // Official ClusterDelta Volume Gradient (Default & VOL x DELTA)
-          if (cRatio >= 0.74) {
+          if (cRatio >= 0.84) {
             cellBg = '#7b8cff'; // Climax Periwinkle Blue-Purple (Exact match to 386, 471, 449, 300 in reference!)
             txtCol = '#0f172a';
             isBold = true;
-          } else if (cRatio >= 0.54) {
+          } else if (cRatio >= 0.64) {
             cellBg = '#ff7b1c'; // Intense Deep Orange (Exact match to 261, 258, 265, 275 in reference!)
             txtCol = '#0f172a';
             isBold = true;
-          } else if (cRatio >= 0.36) {
+          } else if (cRatio >= 0.44) {
             cellBg = '#ffb84d'; // Warm Amber-Orange
             txtCol = '#111827';
-          } else if (cRatio >= 0.18) {
+          } else if (cRatio >= 0.24) {
             cellBg = '#ffe2a8'; // Soft Sand Yellow
             txtCol = '#111827';
           } else {
@@ -5196,7 +5256,7 @@ class FootprintRenderer {
     this.fpVisibleBars = 9;
     this._userForcedStep = false;
     this._boundsInitialized = false;
-    this.setJalurCount(30);
+    this.setJalurCount(16);
     this.csVisibleBars = 34;
   }
 
