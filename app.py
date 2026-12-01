@@ -425,12 +425,14 @@ def api_login(req: LoginRequest, request: Request):
         "session_id": session_id
     })
     is_https = (request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+    host_str = (request.headers.get("host") or "").lower()
+    is_hf_iframe = ("hf.space" in host_str or "huggingface" in host_str)
     res.set_cookie(
         key="session_id",
         value=session_id,
         max_age=86400 * 14,
         httponly=True,
-        samesite="none" if is_https else "lax",
+        samesite="none" if (is_https and is_hf_iframe) else "lax",
         secure=True if is_https else False,
         path="/"
     )
@@ -1319,8 +1321,13 @@ def service_worker_js():
     return Response(content="", media_type="application/javascript")
 
 @app.get("/")
-def index(request: Request):
+def index(request: Request, sid: str = ""):
     user = get_current_user(request)
+    used_query_sid = False
+    if not user and sid:
+        user = auth_db.validate_session(sid.strip())
+        if user:
+            used_query_sid = True
     if not user:
         return RedirectResponse(url="/login")
     candidates = [
@@ -1332,12 +1339,28 @@ def index(request: Request):
         Path("/app/static/index.html"),
         Path("/app/index.html"),
     ]
+    target_resp = None
     for c in candidates:
         if c.exists():
-            return FileResponse(str(c))
-    found = list(base_dir.rglob("index.html"))
-    if found:
-        return FileResponse(str(found[0]))
+            target_resp = FileResponse(str(c))
+            break
+    if target_resp is None:
+        found = list(base_dir.rglob("index.html"))
+        if found:
+            target_resp = FileResponse(str(found[0]))
+    if target_resp is not None:
+        if used_query_sid and sid:
+            is_https = (request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https")
+            target_resp.set_cookie(
+                key="session_id",
+                value=sid.strip(),
+                max_age=86400 * 14,
+                httponly=True,
+                samesite="lax",
+                secure=True if is_https else False,
+                path="/"
+            )
+        return target_resp
     return {"status": "error", "message": "index.html not found"}
 
 
