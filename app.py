@@ -464,7 +464,7 @@ SUBSCRIPTION_PLANS = {
     "1m": {"id": "1m", "title": "Langganan 1 Bulan (30 Hari)", "days": 30,  "price_rm": 30,  "badge": "STARTER"},
     "3m": {"id": "3m", "title": "Langganan 3 Bulan (90 Hari)", "days": 90,  "price_rm": 80,  "badge": "POPULAR 🔥 (Jimat RM10)"},
     "6m": {"id": "6m", "title": "Langganan 6 Bulan (180 Hari)", "days": 180, "price_rm": 150, "badge": "PRO TRADER (Jimat RM30)"},
-    "1y": {"id": "1y", "title": "Langganan 1 Tahun (365 Hari)", "days": 365, "price_rm": 210, "badge": "VIP VALUE 👑 (Jimat RM150)"},
+    "1y": {"id": "1y", "title": "Langganan 1 Tahun (365 Hari)", "days": 365, "price_rm": 250, "badge": "VIP VALUE 👑 (Jimat RM110)"},
 }
 
 PAYMENT_CONFIG_FILE = Path(__file__).parent / "payment_config.json"
