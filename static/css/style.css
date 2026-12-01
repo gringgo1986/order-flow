@@ -23,7 +23,7 @@
   --cyan-accent: #00f0ff;
   --purple-accent: #a855f7;
 
-  --font-mono: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  --font-mono: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -1884,3 +1884,7 @@ canvas, .chart-canvas, #tradingCanvas, #bookmapCanvas, #footprintCanvas, .dom-la
     font-size: 11px !important;
   }
 }
+
+
+/* v114.0: Crisp Tabular Round-Zero Numbers for DOM, Tape & Prices */
+.dom-ladder-container, .data-table, .price-ticker, .dom-summary-footer { font-variant-numeric: tabular-nums; }
