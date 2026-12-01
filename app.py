@@ -482,9 +482,9 @@ _payment_config: Dict[str, Any] = {
     "stripe_link_3m": "",
     "stripe_link_6m": "",
     "stripe_link_1y": "",
-    "bank_name": "Maybank / DuitNow Instant Transfer",
-    "bank_account_no": "Sila Hubungi Admin / Scan QR",
-    "bank_account_holder": "GRINGGO ORDERFLOW ENTERPRISE",
+    "bank_name": "Maybank (DuitNow / Instant Transfer)",
+    "bank_account_no": "157308003914",
+    "bank_account_holder": "HIBAITULLAH BIN PARAHATULLAH",
     "duitnow_qr_url": "",
     "admin_whatsapp": "60123456789"
 }
