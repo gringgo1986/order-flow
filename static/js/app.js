@@ -2612,10 +2612,22 @@ class App {
     }
     const slice = filtered.slice(-25).reverse();
 
-    // Tape Velocity Meter (Ticks per second over last 3s)
-    const nowMs = Date.now();
-    const recentCount = effectiveTrades.filter(t => nowMs - (t.timestamp || 0) <= 3000).length;
-    const tps = (recentCount / 3.0).toFixed(1);
+    // v114.0: Accurate Tape Velocity Meter (handles both seconds & ms timestamps + server/client clock skew!)
+    const normTsMs = (ts) => {
+      const n = Number(ts || 0);
+      return n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
+    };
+    let latestTradeMs = 0;
+    for (const tr of effectiveTrades) {
+      const m = normTsMs(tr.timestamp);
+      if (m > latestTradeMs) latestTradeMs = m;
+    }
+    const refMs = latestTradeMs || Date.now();
+    const recentCount = effectiveTrades.filter(t => {
+      const m = normTsMs(t.timestamp);
+      return m > 0 && (refMs - m) <= 10000;
+    }).length;
+    const tps = (recentCount / 10.0).toFixed(1);
     const speedMeter = document.getElementById('tapeSpeedMeter');
     if (speedMeter) {
       speedMeter.textContent = `⚡ ${tps} tps`;
@@ -4537,13 +4549,24 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     let netPips = 0;
     this.signalsList.forEach(s => {
       if (s.status && s.status.startsWith('WIN')) {
-        netPips += (typeof s.resultPips === 'number' && !isNaN(s.resultPips) ? s.resultPips : 50.0);
+        let wp = (typeof s.resultPips === 'number' && !isNaN(s.resultPips)) ? s.resultPips : 50.0;
+        // Guard against legacy corrupted pip outliers (> 250p per single trade)
+        if (wp > 250 || wp <= 0) {
+          if (s.status.includes('TP4')) wp = 200.0;
+          else if (s.status.includes('TP3')) wp = 150.0;
+          else if (s.status.includes('TP2')) wp = 100.0;
+          else wp = 50.0;
+        }
+        netPips += wp;
       } else if (s.status === 'LOSS') {
-        netPips += (typeof s.resultPips === 'number' && !isNaN(s.resultPips) ? s.resultPips : -50.0);
+        let lp = (typeof s.resultPips === 'number' && !isNaN(s.resultPips)) ? s.resultPips : -50.0;
+        if (lp < -100 || lp > 0) lp = -50.0;
+        netPips += lp;
       } else if (s.status === 'BE') {
         netPips += 0.0;
       } else if (s.status === 'ACTIVE') {
-        netPips += (s.floatingPips || 0.0);
+        const fp = Number(s.floatingPips || 0);
+        netPips += Math.max(-60, Math.min(250, isNaN(fp) ? 0 : fp));
       }
     });
 
