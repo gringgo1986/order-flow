@@ -507,6 +507,19 @@ class App {
         }
       });
     }
+    const btnClusterBigTrades = document.getElementById('btnClusterBigTrades');
+    if (btnClusterBigTrades) {
+      btnClusterBigTrades.addEventListener('click', () => {
+        if (this.footprint) {
+          this.footprint.cdShowBigTrades = (this.footprint.cdShowBigTrades === false);
+          btnClusterBigTrades.classList.toggle('active', this.footprint.cdShowBigTrades !== false);
+          if (this.latestSnapshot) {
+            try { this.footprint.render(this.latestSnapshot); } catch (err) {}
+          }
+          this.showToast(this.footprint.cdShowBigTrades !== false ? '🫧 Overlay Big Trades & Signal 4-Pillar AKTIF' : '🫧 Big Trades disembunyikan');
+        }
+      });
+    }
 
     // ClusterDelta Jalur (20-50) Range Slider
     const sliderClusterJalur = document.getElementById('sliderClusterJalur');
