@@ -3613,6 +3613,108 @@ class FootprintRenderer {
       }
     }
 
+    // 6A. v116.0: 4-PILLAR COMPLETE VIEW — BIG TRADES BUBBLES + ⭐ [4-PILLAR A+] SIGNAL MARKERS ON CLUSTER!
+    if (this.cdShowBigTrades !== false) {
+      const trades = Array.isArray(snapshot.trades) ? snapshot.trades : [];
+      const firstBarTime = processed[0].c.time || 0;
+      const barDurSec = processed.length >= 2
+        ? Math.max(60, Math.abs((processed[processed.length - 1].c.time || 0) - (processed[processed.length - 2].c.time || 0)))
+        : 60;
+
+      // Aggregate Big Trades (>= 28L) per (barIdx, rowIdx) so bubbles stay super clean and never overlap!
+      const bigNodes = new Map();
+      for (const tr of trades) {
+        const vol = Number(tr.volume || 0);
+        if (vol < 28 && !tr.is_large) continue;
+        const tRaw = Number(tr.timestamp || 0);
+        const tSec = tRaw > 1e11 ? Math.floor(tRaw / 1000) : Math.floor(tRaw);
+        if (tSec < firstBarTime) continue;
+
+        // Locate matching column
+        let bIdx = processed.length - 1;
+        for (let k = processed.length - 1; k >= 0; k--) {
+          if (tSec >= (processed[k].c.time || 0)) {
+            bIdx = k;
+            break;
+          }
+        }
+        const trP = Number(tr.price || 0);
+        if (!trP || trP > highest || trP < lowest) continue;
+        const rIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - trP) / step)));
+        const key = `${bIdx}_${rIdx}`;
+        const isBuyT = String(tr.side || '').toLowerCase() === 'buy';
+        const prev = bigNodes.get(key);
+        if (!prev || vol > prev.vol) {
+          bigNodes.set(key, { bIdx, rIdx, vol: Math.round(vol), isBuy: isBuyT });
+        }
+      }
+
+      // Draw translucent institutional Big Trade circles (Green = Big Buy, Red = Big Sell)
+      for (const node of bigNodes.values()) {
+        const bx = Math.floor(node.bIdx * colW) + colW / 2;
+        const by = topHeaderH + node.rIdx * rowH + rowH / 2;
+        const rad = Math.max(6.5, Math.min(13.5, 5.5 + Math.sqrt(node.vol) * 0.72));
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(bx, by, rad, 0, Math.PI * 2);
+        ctx.fillStyle = node.isBuy ? 'rgba(0, 230, 118, 0.34)' : 'rgba(255, 51, 102, 0.34)';
+        ctx.fill();
+        ctx.strokeStyle = node.isBuy ? '#00e676' : '#ff3366';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        if (rad >= 8) {
+          ctx.font = 'bold 7.5px "Inter", sans-serif';
+          ctx.fillStyle = '#ffffff';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(`${node.vol}L`, bx, by + 0.5);
+        }
+        ctx.restore();
+      }
+
+      // Draw Live ⭐ [4-PILLAR A+] Signal Arrows & Gold Badges right on Cluster [2]
+      const bmSigs = Array.isArray(snapshot.bookmap_signals) ? snapshot.bookmap_signals : [];
+      const fourPSigs = bmSigs.filter(s => s && String(s.type || '').includes('4-PILLAR')).slice(-3);
+      for (const sig of fourPSigs) {
+        const sTs = Number(sig.timestamp || 0);
+        const sSec = sTs > 1e11 ? Math.floor(sTs / 1000) : Math.floor(sTs);
+        if (sSec < firstBarTime - barDurSec) continue;
+        let bIdx = processed.length - 1;
+        for (let k = processed.length - 1; k >= 0; k--) {
+          if (sSec >= (processed[k].c.time || 0)) {
+            bIdx = k;
+            break;
+          }
+        }
+        const sP = Number(sig.price || 0);
+        if (!sP || sP > highest || sP < lowest) continue;
+        const rIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - sP) / step)));
+        const isBuyS = String(sig.direction || '').toUpperCase() === 'BUY';
+        const sx = Math.floor(bIdx * colW) + colW / 2;
+        const sy = topHeaderH + rIdx * rowH + (isBuyS ? rowH + 6 : -6);
+
+        ctx.save();
+        const badgeTxt = isBuyS ? '⭐ 4P BUY' : '⭐ 4P SELL';
+        ctx.font = 'bold 8.5px "Inter", sans-serif';
+        const bw = Math.ceil(ctx.measureText(badgeTxt).width) + 10;
+        const bh = 15;
+        const bx = Math.max(4, Math.min(chartW - bw - 4, sx - bw / 2));
+        const by = Math.max(topHeaderH + 4, Math.min(topHeaderH + chartH - bh - 4, sy - bh / 2));
+
+        ctx.fillStyle = isBuyS ? 'rgba(6, 78, 59, 0.96)' : 'rgba(136, 19, 55, 0.96)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#ffd60a';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#ffd60a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeTxt, bx + bw / 2, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+    }
+
     // 6B. OFFICIAL VIDEO-1 SUB-PANEL HISTOGRAM (Delta Momentum Bars directly below candles, above Minimap!)
     if (histPaneH > 0) {
       const histTop = topHeaderH + chartH;
