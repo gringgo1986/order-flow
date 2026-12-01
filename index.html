@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=112.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=113.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -86,9 +86,6 @@
       <button class="nav-btn" data-view="candlestick" style="padding: 3px 8px; font-size: 10px; border-radius: 4px;" title="Carta Lilin Biasa + SNR Valid + POC + Signal A+ (Kekunci [4])">
         Lilin [4]
       </button>
-      <button class="nav-btn" data-view="split" style="padding: 3px 8px; font-size: 10px; border-radius: 4px;" title="Mod Paparan Berkembar Bookmap + Footprint (Kekunci [5])">
-        Split [5]
-      </button>
       <!-- Quick DOM Toggle Button (100% Fullscreen Chart Workspace) -->
       <button id="btnToggleDOMTop" style="display:inline-flex; align-items:center; gap:4px; background:rgba(56,189,248,0.14); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; padding:3px 9px; font-size:10px; border-radius:4px; cursor:pointer;" title="Sembunyi / Buka Tangga DOM (Luaskan Carta ke 100% Skrin)">
         <span>📊</span> DOM
@@ -137,26 +134,6 @@
         <span id="propFirmStatusText">AMAN</span>
       </div>
 
-      <!-- Quad-Confluence Signal Dashboard Button -->
-            <!-- SOP Order Flow 3-Step Dashboard Button -->
-      <!-- High-Impact News Signal Button -->
-      <button class="tool-btn news-signal-btn" id="btnOpenNewsSignalModal" style="display:none !important;" title="Buka Enjin Isyarat & Analisis Berita High-Impact (BUY/SELL) XAUUSD">
-        <span>📰</span>
-        <span id="txtNewsHeaderLabel">NEWS: USD CPI</span>
-        <span id="badgeNewsHeaderCountdown" style="color:#94a3b8; font-size:8.5px;">--m</span>
-        <span id="badgeNewsHeaderBias" style="padding:1px 5px; border-radius:3px; background:#10b981; color:#fff; font-size:8px; font-weight:900;">🟢 BUY</span>
-      </button>
-
-      <button class="tool-btn" id="btnOpenSopDash" style="display:none !important;" title="Buka Dashboard SOP Dagangan 3-Langkah Rasmi">
-        <span>📋</span> SOP DASHBOARD
-      </button>
-      <button class="tool-btn" id="btnOpenConfluenceDash" style="display:none !important;" title="Buka Dashboard Analisis Konfluens 4-Modul">
-        <span>🎯</span> DASHBOARD
-      </button>
-
-      <button class="tool-btn" id="btnToggleVoice" style="display:none !important;" title="Suara Pintar (Web Speech AI)">🎙️</button>
-      <button class="tool-btn" id="btnHelpGuide" style="display:none !important;" title="Panduan & Kamus Order Flow">❓</button>
-
       <!-- User Profile Badge & Admin Panel Launcher -->
       <div id="userProfileStrip" style="display:none !important; align-items:center; gap:5px; margin-left:3px; font-family:var(--font-mono); border-left:1px solid #1e293b; padding-left:6px;">
         <span id="lblUserBadge" style="font-size:9.5px; color:#ffd60a; font-weight:700; display:inline-flex; align-items:center; gap:3px;">
@@ -185,9 +162,7 @@
 
       <div class="chart-toolbar">
         <div class="chart-tools-left">
-          <button class="tool-btn" id="btnZoomIn" style="display:none !important;" title="Besarkan saiz lilin & harga (Zoom In)">🔍+</button>
-          <button class="tool-btn" id="btnZoomOut" style="display:none !important;" title="Kecilkan saiz lilin (Zoom Out)">🔍-</button>
-          <button class="tool-btn" id="btnZoomReset" style="display:none !important;" title="Set semula zoom & pusatkan semula harga & masa (Atau Double-Click Carta)">⟲</button>
+
 
           <!-- Canvas Interactive Drawing Tools -->
           <div class="drawing-tools-group" style="display:inline-flex; align-items:center; gap:2px; border-left:1px solid #1e293b; padding-left:4px; margin-left:2px;">
@@ -267,11 +242,9 @@
           <div id="clusterModeWrap" style="display:none; align-items:center; gap:3px; margin-right:3px; background:rgba(168,85,247,0.08); border:1px solid rgba(168,85,247,0.32); border-radius:4px; padding:1px 5px;" title="Pilih Mod Bata ClusterDelta Pro">
             <span class="tool-tag" style="font-size:9.5px; color:#c084fc; font-weight:700;">Bata:</span>
             <select id="selClusterMode" style="background:#091424; color:#f8fafc; border:1px solid #334155; border-radius:3px; font-size:9.5px; font-family:var(--font-mono); padding:1px 4px; cursor:pointer; outline:none;">
-              <option value="vol_delta" selected>VOL x DELTA (Dual Lajur)</option>
-              <option value="volume">VOLUM (5-Peringkat)</option>
+              <option value="volume" selected>VOLUM (5-Peringkat)</option>
               <option value="delta">DELTA (Min/Max Ekstrem)</option>
               <option value="bid_ask">BID x ASK</option>
-              <option value="imbalance">IMBALANCE 3x</option>
             </select>
           </div>
 
@@ -313,7 +286,6 @@
           <button class="mqs-btn" data-view="clusterdelta">📊 CLUSTER</button>
           <button class="mqs-btn" data-view="footprint">👣 FP</button>
           <button class="mqs-btn" data-view="candlestick">🕯️ LILIN</button>
-          <button class="mqs-btn" data-view="split">🔀 SPLIT</button>
         </div>
         <canvas id="bookmapCanvas"></canvas>
         <canvas id="footprintCanvas" style="display:none;"></canvas>
@@ -432,10 +404,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v111.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v113.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v111.0">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v113.0">
                 <span>🤖 AUTO-TRADE MT5:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -465,14 +437,11 @@
       </div>
       <div class="dock-tabs" style="justify-content:space-between;">
         <div style="display:flex; gap:4px; align-items:center;">
-          <button class="dock-tab active" data-tab="insights">
-            ⚡ Insights
+          <button class="dock-tab active" data-tab="signals" id="tabBtnSignals" style="color:#34d399; font-weight:800;">
+            🎯 Rekod Signal <span id="badgeSignalWinLoss" style="background:rgba(0,230,118,0.2); border:1px solid #00e676; color:#00e676; padding:1px 5px; border-radius:3px; font-size:9px; font-weight:800; margin-left:4px;">0W / 0L</span>
           </button>
           <button class="dock-tab" data-tab="tape">
             📜 Tape
-          </button>
-          <button class="dock-tab" data-tab="signals" id="tabBtnSignals" style="color:#34d399; font-weight:800;">
-            🎯 Rekod Signal <span id="badgeSignalWinLoss" style="background:rgba(0,230,118,0.2); border:1px solid #00e676; color:#00e676; padding:1px 5px; border-radius:3px; font-size:9px; font-weight:800; margin-left:4px;">0W / 0L</span>
           </button>
           <!-- Bottom Dock Admin & Logout Access (Disebelah Modul Rekod Signal) -->
           <button class="dock-tab" id="btnAdminDock" style="display:inline-flex; align-items:center; gap:5px; color:#ffb703; font-weight:700; border:1px solid rgba(255,183,3,0.35); border-radius:4px; padding:3px 9px;" title="Buka Panel Pengurusan ID Pengguna (Admin)">
@@ -505,15 +474,8 @@
       </div>
 
       <div class="dock-content">
-        <!-- Tab 1: Insights (Active Default) -->
-        <div id="tabPaneInsights" style="display:block;">
-          <div class="insights-list" id="insightsList">
-            <!-- Dynamically populated -->
-          </div>
-        </div>
-
-        <!-- Tab 3: Signal Performance Journal & Win/Loss Tracker -->
-        <div id="tabPaneSignals" style="display:none; padding:8px 10px;">
+        <!-- Tab 1: Signal Performance Journal & Win/Loss Tracker (Active Default) -->
+        <div id="tabPaneSignals" style="display:block; padding:8px 10px;">
           <!-- Telemetry Stats Cards -->
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:6px; margin-bottom:8px; font-family:var(--font-mono);">
             <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:6px 8px; text-align:center;">
@@ -534,7 +496,7 @@
             </div>
           </div>
 
-          <!-- v111.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v113.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
@@ -546,7 +508,7 @@
               <div style="display:flex; align-items:center; gap:4px; font-size:9.5px;">
                 <span style="color:#94a3b8; font-weight:700;">Mod Signal:</span>
                 <select id="selAutoTradeFilter" style="background:#0f172a; color:#38bdf8; border:1px solid #334155; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.5px; font-weight:800; cursor:pointer;">
-                  <option value="ALL">🎯 Semua Signal Sah v111.0 (A+ / Cluster / FP / 1M1)</option>
+                  <option value="ALL">🎯 Semua Signal Sah v113.0 (A+ / Cluster / FP / 1M1)</option>
                   <option value="A_PLUS">⭐ Hanya KONFLUENS A+ & BANK + SVP (Paling Ketat)</option>
                 </select>
               </div>
@@ -650,13 +612,13 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- v111.0: Legacy hidden modals purged for 35% faster DOM load -->
+  <!-- v113.0: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=112.0"></script>
-  <script src="/static/js/footprint.js?v=112.0"></script>
-  <script src="/static/js/dom.js?v=112.0"></script>
-  <script src="/static/js/app.js?v=112.0"></script>
+  <script src="/static/js/bookmap.js?v=113.0"></script>
+  <script src="/static/js/footprint.js?v=113.0"></script>
+  <script src="/static/js/dom.js?v=113.0"></script>
+  <script src="/static/js/app.js?v=113.0"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -797,7 +759,7 @@
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=112.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=113.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
@@ -1031,10 +993,6 @@
     <button class="mob-module-tab" data-view="candlestick" id="mobTabCandle">
       <span class="mob-tab-icon">🕯️</span>
       <span class="mob-tab-label">Lilin</span>
-    </button>
-    <button class="mob-module-tab" data-view="split" id="mobTabSplit">
-      <span class="mob-tab-icon">🔀</span>
-      <span class="mob-tab-label">Split</span>
     </button>
     <button class="mob-module-tab mob-dom-tab" id="mobTabDom">
       <span class="mob-tab-icon">🪜</span>
