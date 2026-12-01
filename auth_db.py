@@ -569,5 +569,58 @@ def delete_user(user_id: int) -> Tuple[bool, Optional[str]]:
     _delete_user_from_supabase(username)
     return True, None
 
+
+def create_or_extend_subscription(
+    username: str,
+    password: str,
+    full_name: str,
+    plan_title: str,
+    duration_days: int,
+    notes: str = ""
+) -> Tuple[bool, Optional[int], str]:
+    """
+    v108.0 Online Subscription Engine:
+    If username does not exist -> creates a new active member account for duration_days.
+    If username already exists -> extends their subscription by duration_days (and updates password if provided).
+    """
+    username = (username or "").strip()
+    if len(username) < 3:
+        return False, None, "ID Pengguna mestilah sekurang-kurangnya 3 aksara."
+
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id, username FROM users WHERE LOWER(username) = LOWER(?)", (username,))
+    existing = c.fetchone()
+    conn.close()
+
+    if existing:
+        uid = existing["id"]
+        upd_kwargs = {
+            "plan": plan_title,
+            "is_active": 1,
+            "add_days": max(1, int(duration_days)),
+        }
+        if full_name:
+            upd_kwargs["full_name"] = full_name.strip()
+        if notes:
+            upd_kwargs["notes"] = notes.strip()
+        if password and len(password.strip()) >= 4:
+            upd_kwargs["password"] = password.strip()
+        ok, err = update_user(uid, **upd_kwargs)
+        return ok, uid, (err or f"Langganan ID '{username}' dilanjutkan +{duration_days} hari!")
+    else:
+        if not password or len(password.strip()) < 4:
+            password = f"gold{secrets.randbelow(9000) + 1000}"
+        ok, uid, err = create_user(
+            username=username,
+            password=password.strip(),
+            full_name=full_name.strip() or username,
+            role="member",
+            plan=plan_title,
+            duration_days=duration_days,
+            notes=notes.strip()
+        )
+        return ok, uid, (err or f"ID Baharu '{username}' berjaya diaktifkan ({duration_days} hari)!")
+
 # Run table creation on import
 init_db()
