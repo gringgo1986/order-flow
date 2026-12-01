@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=113.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=114.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -312,10 +312,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v113.1: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v114.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v113.1">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v114.0">
                 <span>🤖 AUTO-TRADE MT5:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -404,7 +404,7 @@
             </div>
           </div>
 
-          <!-- v113.1: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v114.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
@@ -416,7 +416,7 @@
               <div style="display:flex; align-items:center; gap:4px; font-size:9.5px;">
                 <span style="color:#94a3b8; font-weight:700;">Mod Signal:</span>
                 <select id="selAutoTradeFilter" style="background:#0f172a; color:#38bdf8; border:1px solid #334155; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.5px; font-weight:800; cursor:pointer;">
-                  <option value="ALL">🎯 Semua Signal Sah v113.1 (A+ / Cluster / FP / 1M1)</option>
+                  <option value="ALL">🎯 Semua Signal Sah v114.0 (A+ / Cluster / FP / 1M1)</option>
                   <option value="A_PLUS">⭐ Hanya KONFLUENS A+ & BANK + SVP (Paling Ketat)</option>
                 </select>
               </div>
@@ -520,13 +520,13 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- v113.1: Legacy hidden modals purged for 35% faster DOM load -->
+  <!-- v114.0: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=113.1"></script>
-  <script src="/static/js/footprint.js?v=113.1"></script>
-  <script src="/static/js/dom.js?v=113.1"></script>
-  <script src="/static/js/app.js?v=113.1"></script>
+  <script src="/static/js/bookmap.js?v=114.0"></script>
+  <script src="/static/js/footprint.js?v=114.0"></script>
+  <script src="/static/js/dom.js?v=114.0"></script>
+  <script src="/static/js/app.js?v=114.0"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -668,7 +668,7 @@
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=113.1').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=114.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
