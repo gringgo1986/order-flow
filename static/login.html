@@ -486,12 +486,12 @@
 
       <div class="error-alert" id="memberErrorAlert"></div>
 
-      <form id="memberLoginForm">
+      <form id="memberLoginForm" method="POST" action="/login_instant">
         <div class="form-group">
           <label class="form-label" for="memberUsername">ID PENGGUNA (USERNAME)</label>
           <div class="input-wrap">
             <span class="input-icon">👤</span>
-            <input type="text" id="memberUsername" class="form-input" placeholder="Masukkan ID anda" required autocomplete="username">
+            <input type="text" id="memberUsername" name="username" class="form-input" placeholder="Masukkan ID anda" required autocomplete="username">
           </div>
         </div>
 
@@ -499,7 +499,7 @@
           <label class="form-label" for="memberPassword">KATA LALUAN (PASSWORD)</label>
           <div class="input-wrap">
             <span class="input-icon">🔒</span>
-            <input type="password" id="memberPassword" class="form-input" placeholder="••••••••" required autocomplete="current-password">
+            <input type="password" id="memberPassword" name="password" class="form-input" placeholder="••••••••" required autocomplete="current-password">
             <button type="button" class="btn-toggle-pwd" onclick="togglePasswordVisibility('memberPassword', this)">👁</button>
           </div>
         </div>
@@ -1112,6 +1112,9 @@
         });
       }
 
+      if (urlParams.get('err')) {
+        showMemberError(urlParams.get('err'));
+      }
       if (urlParams.get('msg') === 'logged_out') {
         showMemberError('✅ Anda telah berjaya log keluar dari sistem.');
         document.getElementById('memberErrorAlert').style.borderColor = '#10b981';
@@ -1137,8 +1140,16 @@
       el.style.display = 'block';
     }
 
-    // Handle Member Login Submit
+    // Handle Member Login Submit (v110.0: Instant 1-Hop Native POST /login_instant on Enzonic/Hostless — Zero Delay!)
     document.getElementById('memberLoginForm').addEventListener('submit', async (e) => {
+      if (!window.location.hostname.endsWith('.hf.space')) {
+        const btn = document.getElementById('btnMemberSubmit');
+        if (btn) {
+          btn.style.background = '#10b981';
+          btn.innerHTML = '<span>⚡ MEMBUKA TERMINAL...</span>';
+        }
+        return; // Allow immediate native 1-Hop POST to /login_instant -> streams index.html in ONE single request!
+      }
       e.preventDefault();
       document.getElementById('memberErrorAlert').style.display = 'none';
 
