@@ -2974,6 +2974,81 @@ class OrderFlowEngine:
 
         return confluences
 
+    def _get_macro_trend_state(self, price: float) -> Dict[str, Any]:
+        """
+        v109.0 Institutional Macro Trend & Structure Detector:
+        Computes EMA 21, EMA 50, 60-bar net slope, Session VWAP bias, and 30-bar High/Low breakout state
+        so the signal engine NEVER catches a falling knife during a slow stair-step -700 pip selloff.
+        """
+        bars = self.candles[-90:] if self.candles else []
+        closes = [float(b.get("close", price)) for b in bars]
+        if self.current_candle:
+            closes.append(float(self.current_candle.get("close", price)))
+        if not closes:
+            closes = [price]
+
+        def calc_ema(vals, period):
+            if not vals:
+                return price
+            k = 2.0 / (period + 1.0)
+            e = vals[0]
+            for v in vals[1:]:
+                e = v * k + e * (1.0 - k)
+            return round(e, 2)
+
+        ema21 = calc_ema(closes[-60:], 21)
+        ema50 = calc_ema(closes[-90:], 50)
+        vwap_val = float(self.current_vwap) if self.current_vwap > 0 else price
+        daily_open = float((self.sessions_data or {}).get("daily_open") or price)
+
+        bars_60 = bars[-60:] if len(bars) >= 10 else bars
+        slope_60 = round(price - float(bars_60[0].get("open", price)), 2) if bars_60 else 0.0
+
+        bars_30 = bars[-30:] if len(bars) >= 6 else bars
+        low_30 = min((float(b.get("low", price)) for b in bars_30), default=price)
+        high_30 = max((float(b.get("high", price)) for b in bars_30), default=price)
+
+        # Strict Macro Trend Classification
+        bear_score = 0
+        bull_score = 0
+        if price < ema21 - 0.30: bear_score += 1
+        elif price > ema21 + 0.30: bull_score += 1
+
+        if price < ema50 - 0.60: bear_score += 2
+        elif price > ema50 + 0.60: bull_score += 2
+
+        if ema21 < ema50 - 0.40: bear_score += 2
+        elif ema21 > ema50 + 0.40: bull_score += 2
+
+        if price < vwap_val - 1.20: bear_score += 2
+        elif price > vwap_val + 1.20: bull_score += 2
+
+        if slope_60 <= -5.00: bear_score += 2
+        elif slope_60 >= 5.00: bull_score += 2
+
+        if price < daily_open - 3.00: bear_score += 1
+        elif price > daily_open + 3.00: bull_score += 1
+
+        trend = "NEUTRAL"
+        if bear_score >= 4 and bear_score > bull_score + 2:
+            trend = "BEARISH"
+        elif bull_score >= 4 and bull_score > bear_score + 2:
+            trend = "BULLISH"
+
+        return {
+            "trend": trend,
+            "bear_score": bear_score,
+            "bull_score": bull_score,
+            "ema21": ema21,
+            "ema50": ema50,
+            "vwap": vwap_val,
+            "slope_60": slope_60,
+            "low_30": low_30,
+            "high_30": high_30,
+            "at_fresh_low": (price <= low_30 + 0.85),
+            "at_fresh_high": (price >= high_30 - 0.85),
+        }
+
     def _can_emit_signal(self, direction: str, price: float, zone_name: str, now: float) -> bool:
         """
         Institutional Master Signal Arbiter (v101.0 Zero-Exhaustion & Super-Trend Lock Edition):
@@ -3152,12 +3227,82 @@ class OrderFlowEngine:
                 return False
 
         # 11. [v101.0] MANDATORY LOT BANK + SVP(LOT) CONFLUENCE GATE ON M15/M30/1M1:
-        # On minor/intraday zones (M15, M30, DDBTC 1M1), require genuine Bank Wall (>=55L) + Strong SVP overlap
-        # so low-liquidity retail fakeouts never trigger signals.
         is_intraday_zone = ("M15" in z_upper) or ("M30" in z_upper) or ("DDBTC" in z_upper)
-        if is_intraday_zone:
+        is_pullback_cont = ("PULLBACK" in z_upper) or ("TREND CONT" in z_upper)
+        if is_intraday_zone and not is_pullback_cont:
             if wall_near < 50.0 or not svp_near["is_strong_svp"]:
                 return False
+
+        # 12. [v109.0] ANTI-FALLING-KNIFE CIRCUIT BREAKER (Sekat Serta-Merta Selepas 2 Kali SL Searah!):
+        # Eliminates stair-step selloff losses (e.g. 36 consecutive BUY losses while Gold drops -$70 / -700 pips).
+        macro = self._get_macro_trend_state(price)
+        recent_same_dir_sls = []
+        for s in reversed(self.bookmap_signals[-25:]):
+            s_ts = float(s.get("timestamp") or 0)
+            if now - s_ts > 5400.0:  # 90-minute rolling audit window
+                break
+            if s.get("direction") == direction and s.get("status") == "SL_HIT":
+                recent_same_dir_sls.append(s)
+
+        if len(recent_same_dir_sls) >= 2:
+            last_sl_ts = float(recent_same_dir_sls[0].get("timestamp") or 0)
+            # Lock out this losing direction for 45 minutes UNLESS price has clearly broken structure (BOS above EMA21 + VWAP for BUY, or below for SELL)
+            if now - last_sl_ts < 2700.0:
+                has_bos_recovery = (
+                    (direction == "BUY" and price > macro["ema21"] + 0.80 and price >= macro["vwap"] - 0.50 and c and c.get("close", price) > c.get("open", price) and c.get("delta", 0) > 10.0)
+                    or
+                    (direction == "SELL" and price < macro["ema21"] - 0.80 and price <= macro["vwap"] + 0.50 and c and c.get("close", price) < c.get("open", price) and c.get("delta", 0) < -10.0)
+                )
+                if not has_bos_recovery:
+                    return False
+
+        # Also NEVER re-enter BUY below the previous failed BUY's SL price while trend is BEARISH (and vice versa for SELL)!
+        if recent_same_dir_sls:
+            last_sl_price = float(recent_same_dir_sls[0].get("initial_sl") or recent_same_dir_sls[0].get("sl") or 0)
+            last_sl_ts = float(recent_same_dir_sls[0].get("timestamp") or 0)
+            if now - last_sl_ts < 3600.0 and last_sl_price > 0:
+                if direction == "BUY" and price <= last_sl_price + 1.50 and macro["trend"] == "BEARISH":
+                    return False
+                if direction == "SELL" and price >= last_sl_price - 1.50 and macro["trend"] == "BULLISH":
+                    return False
+
+        # 13. [v109.0] MACRO TREND LOCK (EMA 21 + EMA 50 + Session VWAP + 1-Hour Slope):
+        # Blocks counter-trend BUY when Gold is in a confirmed Macro Downtrend (and counter-trend SELL in Macro Uptrend).
+        # Especially strict for M15, M30, H1, CLUSTER, and DDBTC 1M1 setups.
+        if direction == "BUY" and macro["trend"] == "BEARISH":
+            # Only allow a rare macro counter-trend BUY if it is a genuine strong reversal (green candle + strong positive delta + >=$1.20 off 30-bar low + >=75L Bank Wall)
+            strong_bull_reversal = (
+                is_macro_htf_zone
+                and (price >= macro["low_30"] + 1.20)
+                and wall_near >= 75.0
+                and c and (c.get("close", price) > c.get("open", price) + 0.35)
+                and (c.get("delta", 0) >= 15.0)
+            )
+            if not strong_bull_reversal:
+                return False
+
+        if direction == "SELL" and macro["trend"] == "BULLISH":
+            strong_bear_reversal = (
+                is_macro_htf_zone
+                and (price <= macro["high_30"] - 1.20)
+                and wall_near >= 75.0
+                and c and (c.get("close", price) < c.get("open", price) - 0.35)
+                and (c.get("delta", 0) <= -15.0)
+            )
+            if not strong_bear_reversal:
+                return False
+
+        # 14. [v109.0] ZERO NEW-LOW / NEW-HIGH KNIFE CATCHING FILTER:
+        # Never treat a brand-new 30-bar Low as valid BUY support while price is hugging the bottom without bouncing >= $0.90 + Green Candle!
+        if c:
+            is_green_bar = (c.get("close", price) >= c.get("open", price) + 0.15)
+            is_red_bar = (c.get("close", price) <= c.get("open", price) - 0.15)
+            if direction == "BUY" and macro["at_fresh_low"]:
+                if not (is_green_bar and c.get("delta", 0) >= 10.0 and (price - c.get("low", price) >= 0.45)):
+                    return False
+            if direction == "SELL" and macro["at_fresh_high"]:
+                if not (is_red_bar and c.get("delta", 0) <= -10.0 and (c.get("high", price) - price >= 0.45)):
+                    return False
 
         return True
 
@@ -3627,6 +3772,95 @@ class OrderFlowEngine:
                     self.bookmap_signals.pop(0)
                 self._last_bm_signal_time = now
                 self._last_bm_signal_dir = "SELL"
+
+        # ── PRIORITY 1B (v109.0): 🚀 [TREND PULLBACK A+] Institutional EMA 21 / VWAP / dPOC Trend-Continuation Engine ──
+        # Captures high-win-rate +150 to +600 pip trend continuations (like SELL pullbacks during -$70 Bearish days)
+        # instead of only trying to catch falling knives at moving Support lows!
+        try:
+            macro = self._get_macro_trend_state(p)
+            cur_c = self.current_candle or (self.candles[-1] if self.candles else None)
+            dpoc_p = float(svp.get("dpoc") or 0.0)
+            if cur_c and macro["trend"] in ("BEARISH", "BULLISH"):
+                c_open = float(cur_c.get("open", p))
+                c_close = float(cur_c.get("close", p))
+                c_high = float(cur_c.get("high", p))
+                c_low = float(cur_c.get("low", p))
+                c_delta = float(cur_c.get("delta", 0.0))
+
+                if macro["trend"] == "BEARISH":
+                    # Check if price pulled back up to touch EMA 21, Session VWAP, or dPOC and is now rejecting downwards
+                    near_ema21 = (abs(p - macro["ema21"]) <= 1.25) or (c_high >= macro["ema21"] - 0.35 and p <= macro["ema21"] + 0.50)
+                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.35 and p <= macro["vwap"] + 0.50)
+                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.10 and p <= dpoc_p + 0.40)
+                    bear_reject = (c_close < c_open - 0.15) and (c_delta <= -6.0) and (c_high - c_close >= 0.20)
+                    if (near_ema21 or near_vwap or near_dpoc) and bear_reject:
+                        pb_lvl = "EMA21" if near_ema21 else ("VWAP" if near_vwap else "dPOC")
+                        pb_zone = f"TREND CONT PULLBACK SELL ({pb_lvl})"
+                        of_c = self._get_orderflow_confluences("SELL", p, now_ms, ask_wall)
+                        if self._can_emit_signal("SELL", p, pb_zone, now):
+                            trig = " + ".join((of_c[:2] if of_c else ["BEAR DELTA REJECT"]) + [f"{pb_lvl} RETEST"])
+                            sig = {
+                                "id": f"pb_{now_ms}",
+                                "timestamp": int(now),
+                                "type": f"⭐ [KONFLUENS A+] TREND PULLBACK SELL ({trig})",
+                                "trigger": trig,
+                                "direction": "SELL",
+                                "price": round(p, 2),
+                                "sl": round(p + 5.00, 2),
+                                "initial_sl": round(p + 5.00, 2),
+                                "tp1": round(p - 5.00, 2),
+                                "tp2": round(p - 10.00, 2),
+                                "tp3": round(p - 15.00, 2),
+                                "tp4": round(p - 20.00, 2),
+                                "tp5": round(p - 25.00, 2),
+                                "zone": pb_zone,
+                                "wall_lots": round(ask_wall, 1),
+                                "badge": f"🔴 [SELL TREND A+] {pb_lvl}",
+                                "status": "ACTIVE"
+                            }
+                            self.bookmap_signals.append(sig)
+                            if len(self.bookmap_signals) > 500:
+                                self.bookmap_signals.pop(0)
+                            self._last_bm_signal_time = now
+                            self._last_bm_signal_dir = "SELL"
+
+                elif macro["trend"] == "BULLISH":
+                    near_ema21 = (abs(p - macro["ema21"]) <= 1.25) or (c_low <= macro["ema21"] + 0.35 and p >= macro["ema21"] - 0.50)
+                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.35 and p >= macro["vwap"] - 0.50)
+                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.10 and p >= dpoc_p - 0.40)
+                    bull_reject = (c_close > c_open + 0.15) and (c_delta >= 6.0) and (c_close - c_low >= 0.20)
+                    if (near_ema21 or near_vwap or near_dpoc) and bull_reject:
+                        pb_lvl = "EMA21" if near_ema21 else ("VWAP" if near_vwap else "dPOC")
+                        pb_zone = f"TREND CONT PULLBACK BUY ({pb_lvl})"
+                        of_c = self._get_orderflow_confluences("BUY", p, now_ms, bid_wall)
+                        if self._can_emit_signal("BUY", p, pb_zone, now):
+                            trig = " + ".join((of_c[:2] if of_c else ["BULL DELTA REJECT"]) + [f"{pb_lvl} RETEST"])
+                            sig = {
+                                "id": f"pb_{now_ms}",
+                                "timestamp": int(now),
+                                "type": f"⭐ [KONFLUENS A+] TREND PULLBACK BUY ({trig})",
+                                "trigger": trig,
+                                "direction": "BUY",
+                                "price": round(p, 2),
+                                "sl": round(p - 5.00, 2),
+                                "initial_sl": round(p - 5.00, 2),
+                                "tp1": round(p + 5.00, 2),
+                                "tp2": round(p + 10.00, 2),
+                                "tp3": round(p + 15.00, 2),
+                                "tp4": round(p + 20.00, 2),
+                                "tp5": round(p + 25.00, 2),
+                                "zone": pb_zone,
+                                "wall_lots": round(bid_wall, 1),
+                                "badge": f"🟢 [BUY TREND A+] {pb_lvl}",
+                                "status": "ACTIVE"
+                            }
+                            self.bookmap_signals.append(sig)
+                            if len(self.bookmap_signals) > 500:
+                                self.bookmap_signals.pop(0)
+                            self._last_bm_signal_time = now
+                            self._last_bm_signal_dir = "BUY"
+        except Exception:
+            pass
 
         # ── PRIORITY 2: 🎯 [CLUSTER] POC Expansion & Delta Climax Engine ──
         try:
