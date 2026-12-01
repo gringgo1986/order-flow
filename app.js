@@ -908,14 +908,19 @@ class App {
       });
     }
 
-    // Step Selector ($1.00, $0.50, $2.00)
+    // Step Selector (Auto, $0.25, $0.50, $1.00, $2.00)
     document.querySelectorAll('.step-btn').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.step-btn').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
-        const step = parseFloat(btn.dataset.step) || 1.00;
-        this.footprint.setClusterStep(step, true);
-        this.showToast(`Footprint diubah ke blok $${step.toFixed(2)}`);
+        if (btn.dataset.step === 'auto') {
+          this.footprint.setClusterStep(0.25, false);
+          this.showToast('Footprint diubah ke mod blok AUTO');
+        } else {
+          const step = parseFloat(btn.dataset.step) || 0.25;
+          this.footprint.setClusterStep(step, true);
+          this.showToast(`Footprint diubah ke blok $${step.toFixed(2)}`);
+        }
       });
     });
 
