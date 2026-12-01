@@ -270,7 +270,7 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                                 parts = member.filename.split("/")[1:]
                                 if not parts or not parts[0]:
                                     continue
-                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "autotrade_config.json"]:
+                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "autotrade_config.json", "payment_config.json", "payment_orders.json"]:
                                     continue
                                 tpath = bdir.joinpath(*parts)
                                 if member.is_dir():
@@ -452,6 +452,368 @@ def api_me(request: Request):
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")
     return {"status": "success", "user": user}
+
+
+# ─── v108.0: Online Subscription & Payment Gateway Engine (ToyyibPay FPX / Billplz / Stripe / DuitNow) ───
+SUBSCRIPTION_PLANS = {
+    "1m": {"id": "1m", "title": "Langganan 1 Bulan (30 Hari)", "days": 30,  "price_rm": 30,  "badge": "STARTER"},
+    "3m": {"id": "3m", "title": "Langganan 3 Bulan (90 Hari)", "days": 90,  "price_rm": 80,  "badge": "POPULAR 🔥 (Jimat RM10)"},
+    "6m": {"id": "6m", "title": "Langganan 6 Bulan (180 Hari)", "days": 180, "price_rm": 150, "badge": "PRO TRADER (Jimat RM30)"},
+    "1y": {"id": "1y", "title": "Langganan 1 Tahun (365 Hari)", "days": 365, "price_rm": 210, "badge": "VIP VALUE 👑 (Jimat RM150)"},
+}
+
+PAYMENT_CONFIG_FILE = Path(__file__).parent / "payment_config.json"
+PAYMENT_ORDERS_FILE = Path(__file__).parent / "payment_orders.json"
+
+_payment_config: Dict[str, Any] = {
+    "toyyibpay_enabled": False,
+    "toyyibpay_secret_key": "",
+    "toyyibpay_category_code": "",
+    "toyyibpay_sandbox": False,
+    "billplz_enabled": False,
+    "billplz_api_key": "",
+    "billplz_collection_id": "",
+    "stripe_link_1m": "",
+    "stripe_link_3m": "",
+    "stripe_link_6m": "",
+    "stripe_link_1y": "",
+    "bank_name": "Maybank / DuitNow Instant Transfer",
+    "bank_account_no": "Sila Hubungi Admin / Scan QR",
+    "bank_account_holder": "GRINGGO ORDERFLOW ENTERPRISE",
+    "duitnow_qr_url": "",
+    "admin_whatsapp": "60123456789"
+}
+_payment_orders: List[Dict[str, Any]] = []
+
+def _load_payment_state():
+    global _payment_config, _payment_orders
+    try:
+        if PAYMENT_CONFIG_FILE.exists():
+            with open(PAYMENT_CONFIG_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, dict):
+                    _payment_config.update(d)
+    except Exception:
+        pass
+    try:
+        if PAYMENT_ORDERS_FILE.exists():
+            with open(PAYMENT_ORDERS_FILE, "r", encoding="utf-8") as f:
+                d = json.load(f)
+                if isinstance(d, list):
+                    _payment_orders = d[-500:]
+    except Exception:
+        pass
+
+def _save_payment_state():
+    try:
+        with open(PAYMENT_CONFIG_FILE, "w", encoding="utf-8") as f:
+            json.dump(_payment_config, f, indent=2)
+    except Exception:
+        pass
+    try:
+        with open(PAYMENT_ORDERS_FILE, "w", encoding="utf-8") as f:
+            json.dump(_payment_orders[-500:], f, indent=2)
+    except Exception:
+        pass
+
+_load_payment_state()
+
+class CheckoutCreateRequest(BaseModel):
+    plan_id: str
+    username: str
+    password: str
+    full_name: str
+    phone: str
+    payment_method: str = "fpx"  # "fpx" | "billplz" | "stripe" | "manual"
+    reference_note: str = ""
+
+class PaymentConfigUpdateRequest(BaseModel):
+    toyyibpay_enabled: Optional[bool] = None
+    toyyibpay_secret_key: Optional[str] = None
+    toyyibpay_category_code: Optional[str] = None
+    toyyibpay_sandbox: Optional[bool] = None
+    billplz_enabled: Optional[bool] = None
+    billplz_api_key: Optional[str] = None
+    billplz_collection_id: Optional[str] = None
+    stripe_link_1m: Optional[str] = None
+    stripe_link_3m: Optional[str] = None
+    stripe_link_6m: Optional[str] = None
+    stripe_link_1y: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_account_no: Optional[str] = None
+    bank_account_holder: Optional[str] = None
+    duitnow_qr_url: Optional[str] = None
+    admin_whatsapp: Optional[str] = None
+
+@app.get("/api/payment/plans")
+def get_public_payment_plans():
+    """Returns subscription plans & available online payment methods for login.html"""
+    has_toyyib = bool(_payment_config.get("toyyibpay_enabled") and _payment_config.get("toyyibpay_secret_key") and _payment_config.get("toyyibpay_category_code"))
+    has_billplz = bool(_payment_config.get("billplz_enabled") and _payment_config.get("billplz_api_key") and _payment_config.get("billplz_collection_id"))
+    has_stripe = any(_payment_config.get(k) for k in ("stripe_link_1m", "stripe_link_3m", "stripe_link_6m", "stripe_link_1y"))
+    return {
+        "status": "success",
+        "plans": list(SUBSCRIPTION_PLANS.values()),
+        "methods": {
+            "toyyibpay_fpx": has_toyyib,
+            "billplz_fpx": has_billplz,
+            "stripe": has_stripe,
+            "duitnow_manual": True
+        },
+        "bank_info": {
+            "bank_name": _payment_config.get("bank_name", ""),
+            "bank_account_no": _payment_config.get("bank_account_no", ""),
+            "bank_account_holder": _payment_config.get("bank_account_holder", ""),
+            "duitnow_qr_url": _payment_config.get("duitnow_qr_url", ""),
+            "admin_whatsapp": _payment_config.get("admin_whatsapp", "")
+        }
+    }
+
+@app.post("/api/payment/create_checkout")
+def create_online_checkout(req: CheckoutCreateRequest, request: Request):
+    import urllib.parse
+    import urllib.request
+    import base64
+
+    plan = SUBSCRIPTION_PLANS.get(req.plan_id)
+    if not plan:
+        raise HTTPException(status_code=400, detail="Pakej langganan tidak sah.")
+
+    uname = req.username.strip()
+    pwd = req.password.strip()
+    if len(uname) < 3:
+        raise HTTPException(status_code=400, detail="ID Pengguna mestilah sekurang-kurangnya 3 aksara.")
+    if len(pwd) < 4:
+        raise HTTPException(status_code=400, detail="Kata laluan mestilah sekurang-kurangnya 4 aksara.")
+
+    order_id = f"ORD-{int(time.time())}-{uname[:6].upper()}"
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme or "https"
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or "gringgo-orderflow.enzonic.dev"
+    base_url = f"{proto}://{host}".rstrip("/")
+
+    order_record = {
+        "order_id": order_id,
+        "created_at": datetime.now().strftime("%d/%m/%Y %I:%M %p"),
+        "timestamp": int(time.time()),
+        "username": uname,
+        "password": pwd,
+        "full_name": req.full_name.strip() or uname,
+        "phone": req.phone.strip(),
+        "plan_id": plan["id"],
+        "plan_title": plan["title"],
+        "duration_days": plan["days"],
+        "amount_rm": plan["price_rm"],
+        "payment_method": req.payment_method,
+        "reference_note": req.reference_note.strip(),
+        "status": "PENDING",
+        "bill_code": ""
+    }
+
+    # 1. TOYYIBPAY FPX DIRECT ONLINE BANKING
+    if req.payment_method == "fpx" and _payment_config.get("toyyibpay_secret_key") and _payment_config.get("toyyibpay_category_code"):
+        ty_base = "https://dev.toyyibpay.com" if _payment_config.get("toyyibpay_sandbox") else "https://toyyibpay.com"
+        clean_phone = "".join(ch for ch in req.phone if ch.isdigit()) or "0123456789"
+        form_data = {
+            "userSecretKey": _payment_config["toyyibpay_secret_key"].strip(),
+            "categoryCode": _payment_config["toyyibpay_category_code"].strip(),
+            "billName": f"Gringgo OrderFlow {plan['id'].upper()}"[:30],
+            "billDescription": f"{plan['title']} - ID: {uname}"[:100],
+            "billPriceSetting": 1,
+            "billPayorInfo": 1,
+            "billAmount": int(plan["price_rm"] * 100),  # in sen (RM30 = 3000)
+            "billReturnUrl": f"{base_url}/api/payment/toyyibpay_return?order_id={order_id}",
+            "billCallbackUrl": f"{base_url}/api/payment/toyyibpay_callback?order_id={order_id}",
+            "billExternalReferenceNo": order_id,
+            "billTo": (req.full_name.strip() or uname)[:30],
+            "billEmail": f"{uname}@gringgo-orderflow.com",
+            "billPhone": clean_phone,
+            "billPaymentChannel": "0"  # FPX + Credit Card
+        }
+        try:
+            encoded = urllib.parse.urlencode(form_data).encode("utf-8")
+            ty_req = urllib.request.Request(f"{ty_base}/index.php/api/createBill", data=encoded, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(ty_req, timeout=10) as resp:
+                ty_res = json.loads(resp.read().decode("utf-8"))
+                if isinstance(ty_res, list) and len(ty_res) > 0 and ty_res[0].get("BillCode"):
+                    bill_code = ty_res[0]["BillCode"]
+                    order_record["bill_code"] = bill_code
+                    _payment_orders.append(order_record)
+                    _save_payment_state()
+                    return {
+                        "status": "redirect",
+                        "order_id": order_id,
+                        "payment_url": f"{ty_base}/{bill_code}",
+                        "message": "Membuka gerbang FPX Online Banking..."
+                    }
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Gagal menyambung ke ToyyibPay FPX: {e}")
+
+    # 2. BILLPLZ FPX DIRECT ONLINE BANKING
+    if req.payment_method == "billplz" and _payment_config.get("billplz_api_key") and _payment_config.get("billplz_collection_id"):
+        bp_key = _payment_config["billplz_api_key"].strip()
+        bp_col = _payment_config["billplz_collection_id"].strip()
+        auth_hdr = base64.b64encode(f"{bp_key}:".encode("utf-8")).decode("utf-8")
+        form_data = {
+            "collection_id": bp_col,
+            "email": f"{uname}@gringgo-orderflow.com",
+            "mobile": "".join(ch for ch in req.phone if ch.isdigit()),
+            "name": (req.full_name.strip() or uname)[:30],
+            "amount": int(plan["price_rm"] * 100),
+            "callback_url": f"{base_url}/api/payment/toyyibpay_callback?order_id={order_id}",
+            "redirect_url": f"{base_url}/api/payment/toyyibpay_return?order_id={order_id}",
+            "description": f"{plan['title']} (ID: {uname})"
+        }
+        try:
+            encoded = urllib.parse.urlencode(form_data).encode("utf-8")
+            bp_req = urllib.request.Request(
+                "https://www.billplz.com/api/v3/bills",
+                data=encoded,
+                headers={"Authorization": f"Basic {auth_hdr}", "User-Agent": "Mozilla/5.0"}
+            )
+            with urllib.request.urlopen(bp_req, timeout=10) as resp:
+                bp_res = json.loads(resp.read().decode("utf-8"))
+                if bp_res.get("url"):
+                    order_record["bill_code"] = bp_res.get("id", "")
+                    _payment_orders.append(order_record)
+                    _save_payment_state()
+                    return {
+                        "status": "redirect",
+                        "order_id": order_id,
+                        "payment_url": bp_res["url"],
+                        "message": "Membuka gerbang FPX Billplz..."
+                    }
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Gagal menyambung ke Billplz FPX: {e}")
+
+    # 3. STRIPE PAYMENT LINK
+    if req.payment_method == "stripe":
+        s_link = _payment_config.get(f"stripe_link_{plan['id']}", "").strip()
+        if s_link:
+            _payment_orders.append(order_record)
+            _save_payment_state()
+            sep = "&" if "?" in s_link else "?"
+            return {
+                "status": "redirect",
+                "order_id": order_id,
+                "payment_url": f"{s_link}{sep}client_reference_id={order_id}",
+                "message": "Membuka gerbang Kad / Stripe..."
+            }
+
+    # 4. DUITNOW QR / DIRECT TRANSFER (Instant Self-Service Submission + 1-Click Admin Approval)
+    _payment_orders.append(order_record)
+    _save_payment_state()
+    wa_num = "".join(ch for ch in _payment_config.get("admin_whatsapp", "") if ch.isdigit())
+    wa_text = (
+        f"Salam Admin Gringgo OrderFlow,\n"
+        f"Saya telah membuat bayaran langganan online:\n\n"
+        f"🧾 No. Pesanan: {order_id}\n"
+        f"💎 Pakej: {plan['title']} (RM {plan['price_rm']})\n"
+        f"👤 ID Pilihan: {uname}\n"
+        f"📱 WhatsApp: {req.phone}\n"
+        f"📝 Rujukan Resit: {req.reference_note or 'Bayaran Online'}\n\n"
+        f"Mohon aktifkan ID saya. Terima kasih!"
+    )
+    import urllib.parse as _up
+    wa_url = f"https://wa.me/{wa_num}?text={_up.quote(wa_text)}" if wa_num else f"https://wa.me/?text={_up.quote(wa_text)}"
+    return {
+        "status": "manual_submitted",
+        "order_id": order_id,
+        "whatsapp_url": wa_url,
+        "message": f"✅ Permohonan langganan #{order_id} (RM {plan['price_rm']}) telah direkodkan! ID '{uname}' akan diaktifkan serta-merta."
+    }
+
+def _activate_paid_order(order_id: str) -> Tuple[bool, str]:
+    for o in _payment_orders:
+        if o.get("order_id") == order_id:
+            if o.get("status") == "PAID":
+                return True, f"Pesanan {order_id} sudah pun aktif."
+            ok, uid, msg = auth_db.create_or_extend_subscription(
+                username=o["username"],
+                password=o["password"],
+                full_name=f"{o['full_name']} ({o['phone']})",
+                plan_title=f"{o['plan_title']} [RM{o['amount_rm']}]",
+                duration_days=int(o["duration_days"]),
+                notes=f"Online {o['payment_method'].upper()} #{order_id}"
+            )
+            if ok:
+                o["status"] = "PAID"
+                o["paid_at"] = datetime.now().strftime("%d/%m/%Y %I:%M %p")
+                _save_payment_state()
+                return True, msg
+            return False, msg
+    return False, "Pesanan tidak ditemui."
+
+@app.api_route("/api/payment/toyyibpay_callback", methods=["GET", "POST"])
+async def toyyibpay_webhook_callback(request: Request, order_id: str = "", status_id: str = "", billcode: str = "", paid: str = ""):
+    """Instant Webhook Callback for ToyyibPay & Billplz FPX Auto-Activation"""
+    params = dict(request.query_params)
+    try:
+        form = await request.form()
+        params.update(dict(form))
+    except Exception:
+        pass
+
+    oid = order_id or params.get("order_id") or params.get("order_id") or params.get("refno") or ""
+    st_id = str(status_id or params.get("status_id") or params.get("status") or "")
+    is_billplz_paid = str(paid or params.get("paid") or "").lower() == "true"
+
+    # ToyyibPay status_id == "1" means SUCCESSFUL PAYMENT; Billplz paid == "true" means SUCCESSFUL PAYMENT
+    if oid and (st_id == "1" or is_billplz_paid):
+        ok, msg = _activate_paid_order(oid)
+        return {"status": "success" if ok else "error", "message": msg}
+    return {"status": "ignored", "order_id": oid, "status_id": st_id}
+
+@app.get("/api/payment/toyyibpay_return")
+def toyyibpay_browser_return(order_id: str = "", status_id: str = "", billcode: str = "", billplz: str = ""):
+    """Browser Return Redirect after customer completes FPX payment"""
+    if order_id and status_id == "1":
+        _activate_paid_order(order_id)
+        return RedirectResponse(url=f"/login?paid=1&order_id={order_id}")
+    elif order_id and status_id in ("2", "3"):
+        return RedirectResponse(url=f"/login?paid=0&order_id={order_id}")
+    return RedirectResponse(url=f"/login?paid=1&order_id={order_id}")
+
+@app.get("/api/admin/payment_config")
+def admin_get_payment_config(request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    return {
+        "status": "success",
+        "config": _payment_config,
+        "orders": list(reversed(_payment_orders[-100:]))
+    }
+
+@app.post("/api/admin/payment_config")
+def admin_update_payment_config(req: PaymentConfigUpdateRequest, request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    for k, v in req.dict().items():
+        if v is not None:
+            _payment_config[k] = v
+    _save_payment_state()
+    return {"status": "success", "config": _payment_config, "message": "✅ Tetapan Gerbang Bayaran Online berjaya disimpan!"}
+
+@app.post("/api/admin/payment_orders/{order_id}/approve")
+def admin_approve_payment_order(order_id: str, request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    ok, msg = _activate_paid_order(order_id)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"status": "success", "message": f"✅ {msg}"}
+
+@app.delete("/api/admin/payment_orders/{order_id}")
+def admin_delete_payment_order(order_id: str, request: Request):
+    global _payment_orders
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    _payment_orders = [o for o in _payment_orders if o.get("order_id") != order_id]
+    _save_payment_state()
+    return {"status": "success", "message": f"Pesanan {order_id} dipadam."}
 
 # --- Admin Panel Endpoints (Restricted to Admin Only) ---
 
