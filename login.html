@@ -531,7 +531,7 @@
       <p class="card-desc">Pilih pakej langganan, cipta ID & Kata Laluan pilihan anda, dan buat bayaran secara online (FPX / DuitNow / Kad).</p>
 
       <!-- 4 Official Subscription Pricing Cards (RM30, RM80, RM150, RM210) -->
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; font-family:var(--font-mono);">
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; font-family:var(--font-sans);">
         <div class="plan-card-opt" id="planCard_1m" onclick="selectSubPlan('1m', 30, '1 Bulan (30 Hari)')" style="background:rgba(15,23,42,0.9); border:1.5px solid #334155; border-radius:8px; padding:10px; cursor:pointer; position:relative; transition:all 0.2s;">
           <div style="font-size:9px; color:#94a3b8; font-weight:800;">PAKEJ 1 BULAN</div>
           <div style="font-size:20px; font-weight:900; color:#ffffff; margin:2px 0;">RM 30</div>
@@ -595,11 +595,12 @@
         </div>
 
         <!-- DuitNow / Bank Transfer Info Box (Shown when DuitNow/Manual is selected or as instant fallback) -->
-        <div id="subManualBankBox" style="display:none; background:rgba(15,23,42,0.95); border:1px solid #38bdf8; border-radius:8px; padding:10px; margin-bottom:12px; font-family:var(--font-mono); font-size:11px;">
-          <div style="color:#38bdf8; font-weight:800; margin-bottom:4px;">🏦 MAKLUMAT BAYARAN TERUS / DUITNOW:</div>
-          <div style="color:#e2e8f0; line-height:1.5;">
+        <div id="subManualBankBox" style="display:none; background:rgba(15,23,42,0.95); border:1px solid #38bdf8; border-radius:8px; padding:11px; margin-bottom:12px; font-family:var(--font-sans); font-size:12px;">
+          <div style="color:#38bdf8; font-weight:800; margin-bottom:6px; font-size:11px; letter-spacing:0.3px;">🏦 MAKLUMAT BAYARAN TERUS / DUITNOW:</div>
+          <div style="color:#e2e8f0; line-height:1.65;">
             • Bank: <b id="lblPublicBankName" style="color:#ffd60a;">Maybank (DuitNow / Instant Transfer)</b><br>
-            • No. Akaun: <b id="lblPublicBankAcc" style="color:#00e676; font-size:12.5px;">157308003914</b><br>
+            • No. Akaun: <b id="lblPublicBankAcc" style="color:#00e676; font-size:14.5px; letter-spacing:0.8px; font-variant-numeric:tabular-nums;">157308003914</b>
+            <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('lblPublicBankAcc').textContent.trim()).then(()=>alert('✅ No. Akaun Maybank 157308003914 berjaya disalin!'))" style="margin-left:6px; background:rgba(0,230,118,0.18); border:1px solid #00e676; color:#00e676; font-size:10px; font-weight:800; padding:2px 7px; border-radius:4px; cursor:pointer; vertical-align:middle;">📋 Salin</button><br>
             • Penama: <b id="lblPublicBankHolder" style="color:#ffffff;">HIBAITULLAH BIN PARAHATULLAH</b>
           </div>
           <div id="wrapPublicQrImg" style="display:none; text-align:center; margin-top:8px;">
@@ -611,7 +612,7 @@
           </div>
         </div>
 
-        <button type="submit" class="btn-submit" id="btnSubCheckoutSubmit" style="background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-weight:900;">
+        <button type="submit" class="btn-submit" id="btnSubCheckoutSubmit" style="background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-weight:900; font-family:var(--font-sans); letter-spacing:0.3px;">
           <span>💳 BAYAR SEKARANG — RM 80 (3 BULAN)</span>
         </button>
       </form>
