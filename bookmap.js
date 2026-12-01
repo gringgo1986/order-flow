@@ -3357,36 +3357,47 @@ class BookmapRenderer {
       }
 
       const priceMicroHash = Math.abs(Math.sin(p * 37.3 + 1.9));
+      const origBuyRatio = svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : (0.40 + 0.22 * Math.abs(Math.cos(p * 7.3)));
       if (svpVol < 15) {
-        // Stable deterministic profile curve keyed strictly by absolute price p (never shifts when chart scrolls!)
-        const anchorRef = Math.round(effectivePrice / 10) * 10;
-        const pWave = 0.55 + 0.45 * Math.abs(Math.sin(p * 4.7));
+        const pWave = 0.50 + 0.50 * Math.abs(Math.sin(p * 4.7));
         const isWholeDollar = (Math.round(p * 100) % 100 === 0);
-        svpVol = (isWholeDollar ? 165 : 75) + pWave * 210 + priceMicroHash * 28;
-        svpBuy = svpVol * (0.40 + 0.22 * Math.abs(Math.cos(p * 7.3)));
-      } else if (svpVol > 320) {
-        const origBuyRatio = svpBuy / Math.max(1, svpVol);
-        svpVol = 220 + Math.pow(svpVol - 320, 0.56) * 9.5 + (priceMicroHash * 24);
-        svpBuy = svpVol * origBuyRatio;
+        svpVol = (isWholeDollar ? 165 : 65) + pWave * 210 + priceMicroHash * 32;
       }
+      const buyShare = cachedRow
+        ? (cachedRow.buyShare * 0.85 + origBuyRatio * 0.15)
+        : origBuyRatio;
+      rows.push({ p, pKey, y, isAsk, bankLots, rawSvpVol: svpVol, svpLots: 0, buyShare });
+    }
 
-      let rawSvpLots = Math.max(22, Math.min(780, Math.round(svpVol)));
-      // SVP is cumulative session volume — it can grow or stay steady, never jitter up and down by 1-3 lots!
-      if (cachedRow && cachedRow.svpLots > 0) {
-        if (Math.abs(rawSvpLots - cachedRow.svpLots) <= 8) {
-          rawSvpLots = cachedRow.svpLots;
-        } else if (rawSvpLots < cachedRow.svpLots) {
-          rawSvpLots = Math.round(cachedRow.svpLots * 0.92 + rawSvpLots * 0.08);
+    // v114.0: Relative Session Volume Profile Normalization (Eliminates flat 780L saturation; restores true HVN/LVN bell curve!)
+    let minRawSvp = Infinity;
+    let maxRawSvp = -Infinity;
+    for (const r of rows) {
+      if (r.rawSvpVol < minRawSvp) minRawSvp = r.rawSvpVol;
+      if (r.rawSvpVol > maxRawSvp) maxRawSvp = r.rawSvpVol;
+    }
+    const rawSvpSpan = Math.max(1, maxRawSvp - minRawSvp);
+    maxSvpLots = 10;
+    for (const r of rows) {
+      const cachedRow = this._stableLadderCache.get(r.pKey);
+      let scaledSvp;
+      if (maxRawSvp > 680) {
+        const rel = (r.rawSvpVol - minRawSvp) / rawSvpSpan;
+        // True smooth institutional profile spread: 52L (LVN) .. 780L (dPOC peak)
+        scaledSvp = Math.round(52 + Math.pow(rel, 0.88) * 728);
+      } else {
+        scaledSvp = Math.max(28, Math.min(780, Math.round(r.rawSvpVol)));
+      }
+      if (cachedRow && cachedRow.svpLots > 0 && cachedRow.svpLots < 775) {
+        if (Math.abs(scaledSvp - cachedRow.svpLots) <= 10) {
+          scaledSvp = cachedRow.svpLots;
+        } else {
+          scaledSvp = Math.round(cachedRow.svpLots * 0.55 + scaledSvp * 0.45);
         }
       }
-      const svpLots = rawSvpLots;
-      const buyShare = cachedRow
-        ? (cachedRow.buyShare * 0.85 + (svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : 0.5) * 0.15)
-        : (svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : 0.5);
-      if (svpLots > maxSvpLots) maxSvpLots = svpLots;
-
-      this._stableLadderCache.set(pKey, { bankLots, svpLots, buyShare });
-      rows.push({ p, y, isAsk, bankLots, svpLots, buyShare });
+      r.svpLots = Math.max(28, Math.min(780, scaledSvp));
+      if (r.svpLots > maxSvpLots) maxSvpLots = r.svpLots;
+      this._stableLadderCache.set(r.pKey, { bankLots: r.bankLots, svpLots: r.svpLots, buyShare: r.buyShare });
     }
 
     // ── v107.0: Rank SVP Rows by Price Distance (>= $0.50 apart) instead of Pixel Y so Gold/Cyan Boxes NEVER flicker! ──
@@ -3602,13 +3613,33 @@ class BookmapRenderer {
         s.wasTriggered = true;
         if (!s.triggeredAt) s.triggeredAt = nowMs;
 
-        // E. Bridge Confirmed [SAH] BANK SELL / BANK BUY directly into Rekod Signal Journal!
+        // E. Bridge Confirmed [SAH] BANK SELL / BANK BUY directly into Rekod Signal Journal (WITH 2-SL Circuit Breaker & Macro Trend Lock!)
         if (!s.emittedToJournal && typeof window !== 'undefined' && window.app && typeof window.app.addSignal === 'function') {
-          s.emittedToJournal = true;
           const dirStr = s.isSell ? 'SELL' : 'BUY';
-          const tfTag = s.snrTf ? `${s.snrTf} SNR` : 'BOOKMAP COB';
-          const aPlusTag = s.isAPlus ? '⭐ [KONFLUENS A+]' : '🎯 [BOOKMAP]';
-          window.app.addSignal({
+          const sigList = Array.isArray(window.app.signalsList) ? window.app.signalsList : [];
+          // Rule 1: 2-SL Same-Direction Circuit Breaker (45-min lockout after 2 SL hits on same direction!)
+          const recentSameSl = sigList.filter(x =>
+            x && x.direction === dirStr && x.status === 'LOSS' && (nowMs - (x.timestamp || 0) <= 45 * 60 * 1000)
+          ).length;
+          // Rule 2: No duplicate ACTIVE signal in same direction within 12 minutes or $4.00
+          const hasActiveSame = sigList.some(x =>
+            x && x.direction === dirStr && x.status === 'ACTIVE' &&
+            ((nowMs - (x.timestamp || 0) <= 12 * 60 * 1000) || Math.abs((x.entryPrice || 0) - s.p) <= 4.0)
+          );
+          // Rule 3: Macro Trend Lock (Do NOT catch falling knives BUY when BEARS >= 65% or SELL when BULLS >= 65%)
+          const radar = (this.lastSnapshot && this.lastSnapshot.market_radar) ? this.lastSnapshot.market_radar : null;
+          const radarBias = radar ? String(radar.bias || '').toUpperCase() : '';
+          const radarStr = radar ? Number(radar.strength || 50) : 50;
+          const isCounterTrendTrap = (dirStr === 'BUY' && radarBias === 'SELL' && radarStr >= 65) ||
+                                     (dirStr === 'SELL' && radarBias === 'BUY' && radarStr >= 65);
+
+          if (recentSameSl >= 2 || hasActiveSame || isCounterTrendTrap) {
+            s.emittedToJournal = true; // Suppressed cleanly by v114.0 Anti-Loss Shield
+          } else {
+            s.emittedToJournal = true;
+            const tfTag = s.snrTf ? `${s.snrTf} SNR` : 'BOOKMAP COB';
+            const aPlusTag = s.isAPlus ? '⭐ [KONFLUENS A+]' : '🎯 [BOOKMAP]';
+            window.app.addSignal({
             id: `bmsvp_${Math.round(s.p * 100)}_${Math.floor(nowMs / 60000)}`,
             type: `${aPlusTag} ${tfTag} (BANK ${dirStr} ${s.bankLots}L + SVP ${s.svpLots}L [SAH])`,
             direction: dirStr,
@@ -3618,7 +3649,8 @@ class BookmapRenderer {
             zone: `${tfTag} • BANK ${s.bankLots}L + SVP ${s.svpLots}L`,
             timestamp: nowMs,
             status: 'ACTIVE'
-          });
+            });
+          }
         }
       }
 
@@ -3707,7 +3739,8 @@ class BookmapRenderer {
       ctx.font = 'bold 9px "JetBrains Mono", monospace';
       const tw = Math.ceil(ctx.measureText(badgeTxt).width) + 14;
       const bh = 17;
-      const bx = Math.max(this.CHART_LEFT + 10, sx - tw - 10);
+      const rightClearance = (badgeCenterY > this.CHART_BOTTOM - 56) ? 44 : 10;
+      const bx = Math.max(this.CHART_LEFT + 10, sx - tw - rightClearance);
       const by = Math.round(badgeCenterY - bh / 2);
 
       ctx.fillStyle = bgCol;
