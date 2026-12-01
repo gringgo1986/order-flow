@@ -7,8 +7,9 @@ import os
 import time
 import json
 import asyncio
+from datetime import datetime
 from pathlib import Path
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Request, Response, HTTPException, Depends
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
@@ -282,17 +283,21 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                         print(f"[Hot-Reload] Berjaya menyelaraskan fail terkini dari GitHub ({latest_sha[:7]})!")
                         # Live-patch newly added methods from mt5_engine.py into running engine instance without dropping state!
                         try:
+                            import gc
                             import importlib
                             import mt5_engine as _mt5_mod
                             importlib.reload(_mt5_mod)
-                            for _attr_name in dir(_mt5_mod.MT5OrderFlowEngine):
-                                if not _attr_name.startswith("__"):
-                                    setattr(engine.__class__, _attr_name, getattr(_mt5_mod.MT5OrderFlowEngine, _attr_name))
+                            _cls_ref = getattr(_mt5_mod, "OrderFlowEngine", None)
+                            if _cls_ref is not None:
+                                for _attr_name in dir(_cls_ref):
+                                    if not _attr_name.startswith("__"):
+                                        setattr(engine.__class__, _attr_name, getattr(_cls_ref, _attr_name))
                             if not hasattr(engine, "user_autotrade_configs"):
                                 engine.user_autotrade_configs = {}
                             if not hasattr(engine, "user_ea_acked_ids"):
                                 engine.user_ea_acked_ids = {}
-                            print("[Hot-Reload] Enjin MT5OrderFlowEngine dalam RAM berjaya dikemas kini secara langsung!")
+                            gc.collect()
+                            print("[Hot-Reload] Enjin OrderFlowEngine dalam RAM berjaya dikemas kini secara langsung!")
                         except Exception as _re_err:
                             print(f"[Hot-Reload Engine Patch] {_re_err}")
                     _last_github_commit_sha = latest_sha
