@@ -331,20 +331,24 @@ async def keep_alive_cloud_pinger():
 
 
 async def background_tick_stream():
-    """Background loop polling MT5 or simulator and broadcasting snapshots"""
+    """Background loop polling MT5 or simulator and broadcasting snapshots (v109.1 Low-CPU Fast-HTTP Optimized)"""
+    _last_sig_eval_ts = 0.0
     while True:
         try:
             engine.poll_feed()
-            # 24/7 Autonomous Master Engine: Evaluates order flow & signals continuously without needing any active clients!
-            try:
-                engine._evaluate_bookmap_signals()
-            except Exception:
-                pass
+            # 24/7 Autonomous Master Engine: Evaluate signals once every 1.0s (saves 75% CPU on 50%-vCPU Enzonic so /login is instant!)
+            now_loop_ts = time.time()
+            if now_loop_ts - _last_sig_eval_ts >= 1.0:
+                _last_sig_eval_ts = now_loop_ts
+                try:
+                    engine._evaluate_bookmap_signals()
+                except Exception:
+                    pass
 
             if connected_clients:
                 global _last_session_audit_ts
                 now_ts = time.time()
-                do_audit = (now_ts - _last_session_audit_ts >= 3.0)
+                do_audit = (now_ts - _last_session_audit_ts >= 5.0)
                 if do_audit:
                     _last_session_audit_ts = now_ts
 
@@ -374,7 +378,7 @@ async def background_tick_stream():
         except Exception as e:
             print(f"[Loop Error] {e}")
             
-        await asyncio.sleep(0.22) # ~4.5 updates per second - Ultra-Turbo real-time institutional stream
+        await asyncio.sleep(0.32) # Smooth real-time stream while keeping CPU headroom free for instant HTTP /login & API responses!
 
 # --- Authentication & Membership SaaS Endpoints ---
 
