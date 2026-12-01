@@ -25,7 +25,7 @@ class App {
   constructor() {
     this.ws = null;
     this.currentView = 'bookmap'; // 'bookmap', 'footprint', 'split'
-    this.activeDockTab = 'insights'; // 'insights', 'tape'
+    this.activeDockTab = 'signals'; // 'signals', 'tape'
     
     // Trading state
     this.selectedLot = 0.01;
@@ -211,6 +211,11 @@ class App {
         if (elIns) elIns.style.display = this.activeDockTab === 'insights' ? 'block' : 'none';
         if (elSig) elSig.style.display = this.activeDockTab === 'signals' ? 'block' : 'none';
         if (tapeFilterGroup) tapeFilterGroup.style.display = this.activeDockTab === 'tape' ? 'inline-flex' : 'none';
+        if (this.activeDockTab === 'tape' && this.latestSnapshot) {
+          this._renderTape(this.latestSnapshot.trades || []);
+        } else if (this.activeDockTab === 'signals' && this._renderSignalsJournal) {
+          this._renderSignalsJournal(true);
+        }
       });
     });
 
@@ -1308,7 +1313,7 @@ class App {
       if (e.key === '2') { e.preventDefault(); this.setView('clusterdelta'); this.showToast('Mod Paparan: ClusterDelta (Kekunci [2])'); return; }
       if (e.key === '3') { e.preventDefault(); this.setView('footprint'); this.showToast('Mod Paparan: Footprint (Kekunci [3])'); return; }
       if (e.key === '4') { e.preventDefault(); this.setView('candlestick'); this.showToast('Mod Paparan: Carta Candle (Kekunci [4])'); return; }
-      if (e.key === '5') { e.preventDefault(); this.setView('split'); this.showToast('Mod Paparan: Split View (Kekunci [5])'); return; }
+      if (e.key === '5') { e.preventDefault(); this.setView('bookmap'); this.showToast('Mod Paparan: Split View (Kekunci [5])'); return; }
 
       // B: Quick Buy Market
       if (e.code === 'KeyB') {
@@ -1558,7 +1563,7 @@ class App {
           b.classList.toggle('active', b.dataset.mode === 'delta');
         });
         document.querySelectorAll('.step-btn').forEach(b => {
-          b.classList.toggle('active', b.dataset.step === '0.25');
+          b.classList.toggle('active', b.dataset.step === 'auto');
         });
         if (this.latestSnapshot) {
           this.footprint.render(this.latestSnapshot);
@@ -2594,6 +2599,7 @@ class App {
         this._tapeHistoryBuffer = this._tapeHistoryBuffer.slice(-80);
       }
     }
+    if (this.activeDockTab !== 'tape' || this.isDockCollapsed) return;
     const effectiveTrades = (this._tapeHistoryBuffer && this._tapeHistoryBuffer.length > 0)
       ? this._tapeHistoryBuffer
       : (trades || []);
@@ -2642,8 +2648,7 @@ class App {
   }
 
   _detectInsights(s) {
-    const list = this.insightsList;
-    if (!list) return;
+    return; // Removed redundant Insights tab in v113.0
 
     const trades = s.trades || [];
     const whales = trades.filter(t => t.is_large);
@@ -2827,7 +2832,7 @@ class App {
       const btnGoSplit = document.getElementById('btnSopGoSplit');
       if (btnGoSplit) {
         btnGoSplit.addEventListener('click', () => {
-          this.setView('split');
+          this.setView('bookmap');
           if (modal) modal.style.display = 'none';
           this.showToast('Langkah 3: Mod Paparan Berkembar (Split View) diaktifkan!');
         });
