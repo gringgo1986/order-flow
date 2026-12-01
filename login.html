@@ -127,7 +127,7 @@
     /* Dual-Mode Navigation Tabs */
     .portal-tabs {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: 1fr 1.15fr 1fr;
       gap: 6px;
       background: rgba(10, 16, 28, 0.85);
       border: 1px solid #1e293b;
@@ -463,13 +463,16 @@
       <div class="brand-subtitle" style="font-size:11px; color:#94a3b8; letter-spacing:1px; margin-top:2px;">PORTAL LOG MASUK & PENGURUSAN SISTEM PRO</div>
     </div>
 
-    <!-- Dual Navigation Switcher Tabs -->
+    <!-- Triple Navigation Switcher Tabs (v108.0: Member Login | Online Subscription | Admin Portal) -->
     <div class="portal-tabs" id="portalTabs">
       <button class="portal-tab-btn active member-tab" id="tabMember" onclick="switchPortalTab('member')">
-        <span>👤</span> LOG MASUK AHLI
+        <span>👤</span> LOG MASUK
+      </button>
+      <button class="portal-tab-btn" id="tabSubscribe" onclick="switchPortalTab('subscribe')" style="color:#ffd60a; font-weight:800;">
+        <span>💎</span> LANGGAN ONLINE
       </button>
       <button class="portal-tab-btn admin-tab" id="tabAdmin" onclick="switchPortalTab('admin')">
-        <span>👑</span> PORTAL ADMIN
+        <span>👑</span> ADMIN
       </button>
     </div>
 
@@ -512,10 +515,106 @@
         </button>
       </div>
 
-      <div style="margin-top:18px; padding-top:14px; border-top:1px solid #1e293b; text-align:center;">
-        <span style="font-size:11px; color:#94a3b8; font-family:var(--font-mono);">Belum mempunyai ID akses? </span>
-        <a href="https://wa.me/?text=Salam%20Admin,%20saya%20berminat%20untuk%20melanggan%20ID%20Terminal%20Gringgo Orderflow%20PRO." target="_blank" style="color:#38bdf8; font-size:11px; font-weight:700; text-decoration:none; font-family:var(--font-mono);">Hubungi Admin WhatsApp</a>
+      <div style="margin-top:18px; padding-top:14px; border-top:1px solid #1e293b; text-align:center; display:flex; flex-direction:column; gap:8px;">
+        <button type="button" onclick="switchPortalTab('subscribe')" style="width:100%; background:linear-gradient(135deg, rgba(245,158,11,0.18), rgba(234,88,12,0.22)); border:1px solid #f59e0b; color:#ffd60a; font-family:var(--font-mono); font-size:11.5px; font-weight:800; padding:9px; border-radius:7px; cursor:pointer;">
+          💎 BELI / PERBAHARUI LANGGANAN ONLINE (DARI RM30)
+        </button>
       </div>
+    </div>
+
+    <!-- ==================== VIEW 1B: SELF-SERVICE ONLINE SUBSCRIPTION CHECKOUT (v108.0) ==================== -->
+    <div class="portal-card" id="subscribeOnlineView" style="display:none; border-color:rgba(245,158,11,0.45);">
+      <div class="card-top-tag" style="background:rgba(245,158,11,0.15); color:#fbbf24; border:1px solid rgba(245,158,11,0.35);">
+        <span>💎</span> PENGAKTIFAN AUTOMATIK 24/7
+      </div>
+      <h2 class="card-title" style="color:#ffd60a;">Langgan Akses Terminal PRO</h2>
+      <p class="card-desc">Pilih pakej langganan, cipta ID & Kata Laluan pilihan anda, dan buat bayaran secara online (FPX / DuitNow / Kad).</p>
+
+      <!-- 4 Official Subscription Pricing Cards (RM30, RM80, RM150, RM210) -->
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; font-family:var(--font-mono);">
+        <div class="plan-card-opt" id="planCard_1m" onclick="selectSubPlan('1m', 30, '1 Bulan (30 Hari)')" style="background:rgba(15,23,42,0.9); border:1.5px solid #334155; border-radius:8px; padding:10px; cursor:pointer; position:relative; transition:all 0.2s;">
+          <div style="font-size:9px; color:#94a3b8; font-weight:800;">PAKEJ 1 BULAN</div>
+          <div style="font-size:20px; font-weight:900; color:#ffffff; margin:2px 0;">RM 30</div>
+          <div style="font-size:9px; color:#38bdf8;">30 Hari Akses Penuh</div>
+        </div>
+
+        <div class="plan-card-opt" id="planCard_3m" onclick="selectSubPlan('3m', 80, '3 Bulan (90 Hari)')" style="background:linear-gradient(135deg, rgba(245,158,11,0.16), rgba(15,23,42,0.95)); border:2px solid #f59e0b; border-radius:8px; padding:10px; cursor:pointer; position:relative; box-shadow:0 0 15px rgba(245,158,11,0.25); transition:all 0.2s;">
+          <span style="position:absolute; top:-8px; right:8px; background:#f59e0b; color:#000; font-size:8px; font-weight:900; padding:1px 6px; border-radius:3px;">POPULAR 🔥</span>
+          <div style="font-size:9px; color:#fde047; font-weight:800;">PAKEJ 3 BULAN</div>
+          <div style="font-size:20px; font-weight:900; color:#ffd60a; margin:2px 0;">RM 80</div>
+          <div style="font-size:9px; color:#34d399; font-weight:700;">90 Hari • Jimat RM 10</div>
+        </div>
+
+        <div class="plan-card-opt" id="planCard_6m" onclick="selectSubPlan('6m', 150, '6 Bulan (180 Hari)')" style="background:rgba(15,23,42,0.9); border:1.5px solid #334155; border-radius:8px; padding:10px; cursor:pointer; position:relative; transition:all 0.2s;">
+          <span style="position:absolute; top:-8px; right:8px; background:#0284c7; color:#fff; font-size:8px; font-weight:900; padding:1px 6px; border-radius:3px;">PERCUMA 1 BLN</span>
+          <div style="font-size:9px; color:#94a3b8; font-weight:800;">PAKEJ 6 BULAN</div>
+          <div style="font-size:20px; font-weight:900; color:#ffffff; margin:2px 0;">RM 150</div>
+          <div style="font-size:9px; color:#38bdf8; font-weight:700;">180 Hari • Jimat RM 30</div>
+        </div>
+
+        <div class="plan-card-opt" id="planCard_1y" onclick="selectSubPlan('1y', 210, '1 Tahun (365 Hari)')" style="background:rgba(15,23,42,0.9); border:1.5px solid #334155; border-radius:8px; padding:10px; cursor:pointer; position:relative; transition:all 0.2s;">
+          <span style="position:absolute; top:-8px; right:8px; background:#10b981; color:#000; font-size:8px; font-weight:900; padding:1px 6px; border-radius:3px;">VIP JIMAT RM150 👑</span>
+          <div style="font-size:9px; color:#94a3b8; font-weight:800;">PAKEJ 1 TAHUN</div>
+          <div style="font-size:20px; font-weight:900; color:#34d399; margin:2px 0;">RM 210</div>
+          <div style="font-size:9px; color:#a7f3d0; font-weight:700;">365 Hari (RM17.50/bln)</div>
+        </div>
+      </div>
+
+      <div class="error-alert" id="subErrorAlert"></div>
+
+      <form id="subscribeCheckoutForm">
+        <input type="hidden" id="subSelectedPlanId" value="3m">
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label">CIPTA ID PENGGUNA (USERNAME)</label>
+            <input type="text" id="subUsername" class="form-input" placeholder="cth: din_gold88" required style="padding:9px 10px;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">TETAPKAN KATA LALUAN</label>
+            <input type="text" id="subPassword" class="form-input" placeholder="Min 4 aksara" required style="padding:9px 10px;">
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div class="form-group">
+            <label class="form-label">NAMA PENUH ANDA</label>
+            <input type="text" id="subFullName" class="form-input" placeholder="cth: Ahmad Din" required style="padding:9px 10px;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">NO. WHATSAPPAKTIF</label>
+            <input type="text" id="subPhone" class="form-input" placeholder="cth: 0123456789" required style="padding:9px 10px;">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label">PILIH KAEDAH BAYARAN ONLINE</label>
+          <select id="subPaymentMethod" class="form-input" onchange="onSubPaymentMethodChange()" style="padding:9px 10px; color:#ffd60a; font-weight:700; cursor:pointer;">
+            <option value="fpx">🏦 FPX Online Banking (Maybank2u / CIMB / Bank Islam / RHB)</option>
+            <option value="manual">📲 DuitNow Instant Transfer / QR (Pengesahan Pantas)</option>
+          </select>
+        </div>
+
+        <!-- DuitNow / Bank Transfer Info Box (Shown when DuitNow/Manual is selected or as instant fallback) -->
+        <div id="subManualBankBox" style="display:none; background:rgba(15,23,42,0.95); border:1px solid #38bdf8; border-radius:8px; padding:10px; margin-bottom:12px; font-family:var(--font-mono); font-size:11px;">
+          <div style="color:#38bdf8; font-weight:800; margin-bottom:4px;">🏦 MAKLUMAT BAYARAN TERUS / DUITNOW:</div>
+          <div style="color:#e2e8f0; line-height:1.5;">
+            • Bank: <b id="lblPublicBankName" style="color:#ffd60a;">Maybank / DuitNow</b><br>
+            • No. Akaun: <b id="lblPublicBankAcc" style="color:#00e676; font-size:12.5px;">-</b><br>
+            • Penama: <b id="lblPublicBankHolder" style="color:#ffffff;">GRINGGO ORDERFLOW</b>
+          </div>
+          <div id="wrapPublicQrImg" style="display:none; text-align:center; margin-top:8px;">
+            <img id="imgPublicDuitNowQr" src="" alt="DuitNow QR" style="max-width:170px; border-radius:6px; border:2px solid #ffd60a;">
+          </div>
+          <div style="margin-top:8px;">
+            <label class="form-label">NO. RUJUKAN RESIT / MASA BAYARAN:</label>
+            <input type="text" id="subRefNote" class="form-input" placeholder="cth: Maybank Ref 882910 / 2:30PM" style="padding:7px 10px;">
+          </div>
+        </div>
+
+        <button type="submit" class="btn-submit" id="btnSubCheckoutSubmit" style="background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-weight:900;">
+          <span>💳 BAYAR SEKARANG — RM 80 (3 BULAN)</span>
+        </button>
+      </form>
     </div>
 
     <!-- ==================== VIEW 2: ADMIN LOGIN (Pre-Auth) ==================== -->
@@ -621,9 +720,10 @@
             <label class="form-label">PAKEJ & TEMPOH:</label>
             <select id="genPlanDuration" class="form-input" style="padding:8px 10px; color:#ffd60a; cursor:pointer;">
               <option value="1|Trial 1 Hari (24 Jam)">Trial 1 Hari (24 Jam)</option>
-              <option value="30|Bulanan 30 Hari" selected>Bulanan 30 Hari (Standard)</option>
-              <option value="90|Suku Tahun 90 Hari">Suku Tahun 90 Hari</option>
-              <option value="365|Tahunan 365 Hari">Tahunan 365 Hari</option>
+              <option value="30|1 Bulan (RM30 • 30 Hari)" selected>1 Bulan — RM 30 (30 Hari)</option>
+              <option value="90|3 Bulan (RM80 • 90 Hari)">3 Bulan — RM 80 (90 Hari)</option>
+              <option value="180|6 Bulan (RM150 • 180 Hari)">6 Bulan — RM 150 (180 Hari)</option>
+              <option value="365|1 Tahun (RM210 • 365 Hari)">1 Tahun — RM 210 (365 Hari)</option>
               <option value="-1|VIP Lifetime (Seumur Hidup)">VIP Lifetime (Seumur Hidup)</option>
             </select>
           </div>
@@ -679,6 +779,74 @@
         </div>
       </div>
 
+      <!-- v108.0 Section: Online Payment Gateway & Incoming Subscription Orders -->
+      <div class="admin-section-box" style="border-color:rgba(245,158,11,0.45);">
+        <div class="admin-section-title">
+          <span>💳 TETAPAN GERBANG BAYARAN ONLINE (TOYYIBPAY FPX / DUITNOW) & PESANAN MASUK</span>
+          <span style="font-size:10px; color:#34d399;">Harga Rasmi: 1B=RM30 | 3B=RM80 | 6B=RM150 | 1T=RM210</span>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:10px; margin-bottom:12px;">
+          <div>
+            <label class="form-label">TOYYIBPAY USER SECRET KEY (FPX AUTO):</label>
+            <input type="text" id="cfgToyyibSecret" class="form-input" placeholder="cth: 8a7b6c5d-xxxx-xxxx" style="padding:7px 9px; font-size:11px;">
+          </div>
+          <div>
+            <label class="form-label">TOYYIBPAY CATEGORY CODE:</label>
+            <input type="text" id="cfgToyyibCat" class="form-input" placeholder="cth: j8k2m9p1" style="padding:7px 9px; font-size:11px;">
+          </div>
+          <div>
+            <label class="form-label">NAMA BANK (UNTUK BAYARAN TERUS):</label>
+            <input type="text" id="cfgBankName" class="form-input" placeholder="cth: Maybank / CIMB" style="padding:7px 9px; font-size:11px;">
+          </div>
+          <div>
+            <label class="form-label">NO. AKAUN BANK ANDA:</label>
+            <input type="text" id="cfgBankAcc" class="form-input" placeholder="cth: 1620-xxxx-xxxx" style="padding:7px 9px; font-size:11px;">
+          </div>
+          <div>
+            <label class="form-label">NAMA PEMEGANG AKAUN:</label>
+            <input type="text" id="cfgBankHolder" class="form-input" placeholder="cth: GRINGGO ENTERPRISE" style="padding:7px 9px; font-size:11px;">
+          </div>
+          <div>
+            <label class="form-label">NO. WHATSAPP ADMIN (cth: 60123456789):</label>
+            <input type="text" id="cfgAdminWa" class="form-input" placeholder="cth: 60123456789" style="padding:7px 9px; font-size:11px;">
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:14px;">
+          <label style="display:inline-flex; align-items:center; gap:6px; font-family:var(--font-mono); font-size:11px; color:#34d399; font-weight:700; cursor:pointer;">
+            <input type="checkbox" id="cfgToyyibEnabled" style="accent-color:#10b981;">
+            ✅ Aktifkan Bayaran Terus FPX ToyyibPay (Auto-Create ID Pelanggan Selepas Bayar)
+          </label>
+          <button type="button" onclick="saveAdminPaymentConfig()" style="background:linear-gradient(135deg, #f59e0b, #d97706); border:1px solid #fbbf24; color:#000; font-family:var(--font-mono); font-weight:900; font-size:11px; padding:7px 16px; border-radius:6px; cursor:pointer;">
+            💾 SIMPAN TETAPAN BAYARAN ONLINE
+          </button>
+        </div>
+
+        <!-- Incoming Online Subscription Orders Table -->
+        <div style="font-family:var(--font-mono); font-size:11px; font-weight:800; color:#38bdf8; margin-bottom:6px;">
+          🔔 SENARAI TEMPAHAN & BAYARAN LANGGANAN ONLINE TERKINI:
+        </div>
+        <div class="user-table-wrap" style="max-height:220px;">
+          <table class="user-table">
+            <thead>
+              <tr>
+                <th>NO. PESANAN</th>
+                <th>MASA</th>
+                <th>ID & WHATSAPP</th>
+                <th>PAKEJ (HARGA)</th>
+                <th>KAEDAH / RUJUKAN</th>
+                <th>STATUS</th>
+                <th style="text-align:right;">TINDAKAN</th>
+              </tr>
+            </thead>
+            <tbody id="dashPaymentOrdersBody">
+              <tr><td colspan="7" style="text-align:center; padding:12px; color:#94a3b8;">Tiada pesanan bayaran online buat masa ini.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       <!-- Section: Persistence & Backup Hub -->
       <div class="admin-section-box" style="margin-bottom:0;">
         <div class="admin-section-title">
@@ -722,29 +890,94 @@
       }
     }
 
-    // Switch between Member Portal & Admin Portal Tabs
+    let publicPaymentConfig = null;
+    let currentSubPlan = { id: '3m', price: 80, label: '3 BULAN' };
+
+    // Switch between Member Login, Online Subscription, & Admin Portal Tabs
     function switchPortalTab(tab) {
       const btnMember = document.getElementById('tabMember');
+      const btnSub = document.getElementById('tabSubscribe');
       const btnAdmin = document.getElementById('tabAdmin');
       const viewMember = document.getElementById('memberLoginView');
+      const viewSub = document.getElementById('subscribeOnlineView');
       const viewAdmin = document.getElementById('adminLoginView');
       const viewDash = document.getElementById('adminDashboardView');
       const container = document.getElementById('portalContainer');
 
-      if (tab === 'member') {
-        btnMember.classList.add('active');
-        btnAdmin.classList.remove('active');
-        viewMember.style.display = 'block';
-        viewAdmin.style.display = 'none';
-        viewDash.style.display = 'none';
-        container.classList.remove('admin-expanded');
-      } else {
-        btnMember.classList.remove('active');
-        btnAdmin.classList.add('active');
-        viewMember.style.display = 'none';
+      if (btnMember) btnMember.classList.remove('active');
+      if (btnSub) btnSub.classList.remove('active');
+      if (btnAdmin) btnAdmin.classList.remove('active');
+      if (viewMember) viewMember.style.display = 'none';
+      if (viewSub) viewSub.style.display = 'none';
+      if (viewAdmin) viewAdmin.style.display = 'none';
+      if (viewDash) viewDash.style.display = 'none';
+      container.classList.remove('admin-expanded');
 
-        // Check if admin is already logged in
+      if (tab === 'member') {
+        if (btnMember) btnMember.classList.add('active');
+        if (viewMember) viewMember.style.display = 'block';
+      } else if (tab === 'subscribe') {
+        if (btnSub) btnSub.classList.add('active');
+        if (viewSub) viewSub.style.display = 'block';
+        loadPublicPaymentPlans();
+      } else {
+        if (btnAdmin) btnAdmin.classList.add('active');
         checkAdminSession();
+      }
+    }
+
+    function selectSubPlan(planId, priceRm, labelStr) {
+      currentSubPlan = { id: planId, price: priceRm, label: labelStr.toUpperCase() };
+      document.getElementById('subSelectedPlanId').value = planId;
+      ['1m', '3m', '6m', '1y'].forEach(id => {
+        const card = document.getElementById('planCard_' + id);
+        if (!card) return;
+        if (id === planId) {
+          card.style.border = '2px solid #f59e0b';
+          card.style.background = 'linear-gradient(135deg, rgba(245,158,11,0.18), rgba(15,23,42,0.95))';
+          card.style.boxShadow = '0 0 15px rgba(245,158,11,0.28)';
+        } else {
+          card.style.border = '1.5px solid #334155';
+          card.style.background = 'rgba(15,23,42,0.9)';
+          card.style.boxShadow = 'none';
+        }
+      });
+      const btn = document.getElementById('btnSubCheckoutSubmit');
+      if (btn) {
+        btn.innerHTML = `<span>💳 BAYAR SEKARANG — RM ${priceRm} (${currentSubPlan.label})</span>`;
+      }
+    }
+
+    async function loadPublicPaymentPlans() {
+      try {
+        const res = await fetch('/api/payment/plans');
+        if (!res.ok) return;
+        const data = await res.json();
+        publicPaymentConfig = data;
+        const b = data.bank_info || {};
+        if (document.getElementById('lblPublicBankName')) document.getElementById('lblPublicBankName').textContent = b.bank_name || 'Maybank / DuitNow';
+        if (document.getElementById('lblPublicBankAcc')) document.getElementById('lblPublicBankAcc').textContent = b.bank_account_no || 'Hubungi Admin';
+        if (document.getElementById('lblPublicBankHolder')) document.getElementById('lblPublicBankHolder').textContent = b.bank_account_holder || 'GRINGGO ORDERFLOW';
+
+        const sel = document.getElementById('subPaymentMethod');
+        if (sel && data.methods) {
+          if (!data.methods.toyyibpay_fpx && !data.methods.billplz_fpx) {
+            sel.value = 'manual';
+          }
+        }
+        onSubPaymentMethodChange();
+      } catch (e) {}
+    }
+
+    function onSubPaymentMethodChange() {
+      const sel = document.getElementById('subPaymentMethod');
+      const box = document.getElementById('subManualBankBox');
+      if (!sel || !box) return;
+      const isFpxConfigured = publicPaymentConfig && publicPaymentConfig.methods && (publicPaymentConfig.methods.toyyibpay_fpx || publicPaymentConfig.methods.billplz_fpx);
+      if (sel.value === 'manual' || !isFpxConfigured) {
+        box.style.display = 'block';
+      } else {
+        box.style.display = 'none';
       }
     }
 
@@ -784,6 +1017,68 @@
 
       if (isPathAdmin || urlParams.get('tab') === 'admin' || urlParams.get('admin') === '1') {
         switchPortalTab('admin');
+      } else if (urlParams.get('tab') === 'subscribe') {
+        switchPortalTab('subscribe');
+      }
+
+      if (urlParams.get('paid') === '1') {
+        showMemberError('🎉 Bayaran FPX Berjaya! ID Langganan anda telah diaktifkan secara automatik. Sila log masuk sekarang.');
+        document.getElementById('memberErrorAlert').style.borderColor = '#10b981';
+        document.getElementById('memberErrorAlert').style.color = '#34d399';
+        document.getElementById('memberErrorAlert').style.background = 'rgba(16,185,129,0.15)';
+      }
+
+      const subForm = document.getElementById('subscribeCheckoutForm');
+      if (subForm) {
+        subForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const errEl = document.getElementById('subErrorAlert');
+          errEl.style.display = 'none';
+          const btn = document.getElementById('btnSubCheckoutSubmit');
+          btn.disabled = true;
+          btn.innerHTML = '<span>⏳ Memproses Pesanan Langganan...</span>';
+
+          try {
+            const payload = {
+              plan_id: document.getElementById('subSelectedPlanId').value || '3m',
+              username: document.getElementById('subUsername').value.trim(),
+              password: document.getElementById('subPassword').value.trim(),
+              full_name: document.getElementById('subFullName').value.trim(),
+              phone: document.getElementById('subPhone').value.trim(),
+              payment_method: document.getElementById('subPaymentMethod').value,
+              reference_note: (document.getElementById('subRefNote') ? document.getElementById('subRefNote').value.trim() : '')
+            };
+            const res = await fetch('/api/payment/create_checkout', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (res.ok && data.status === 'redirect' && data.payment_url) {
+              window.location.href = data.payment_url;
+              return;
+            } else if (res.ok && data.status === 'manual_submitted') {
+              alert(data.message);
+              if (data.whatsapp_url) {
+                window.open(data.whatsapp_url, '_blank');
+              }
+              switchPortalTab('member');
+              document.getElementById('memberUsername').value = payload.username;
+              showMemberError(data.message);
+              document.getElementById('memberErrorAlert').style.borderColor = '#10b981';
+              document.getElementById('memberErrorAlert').style.color = '#34d399';
+            } else {
+              errEl.textContent = data.detail || data.message || 'Gagal memproses pesanan.';
+              errEl.style.display = 'block';
+            }
+          } catch (err) {
+            errEl.textContent = 'Ralat sambungan pelayan.';
+            errEl.style.display = 'block';
+          } finally {
+            btn.disabled = false;
+            btn.innerHTML = `<span>💳 BAYAR SEKARANG — RM ${currentSubPlan.price} (${currentSubPlan.label})</span>`;
+          }
+        });
       }
 
       if (urlParams.get('msg') === 'logged_out') {
@@ -923,6 +1218,7 @@
         document.getElementById('kpiLifetimeUsers').textContent = lifetime;
 
         renderUserTable(allLoadedUsers);
+        loadAdminPaymentConfigAndOrders();
       } catch (e) {
         tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:18px; color:#ef4444;">Ralat memuatkan data.</td></tr>';
       }
@@ -1148,6 +1444,107 @@
         alert(`❌ Ralat membaca fail JSON: ${err.message}`);
         msgEl.textContent = '❌ Ralat membaca fail.';
       }
+    }
+
+
+    async function loadAdminPaymentConfigAndOrders() {
+      try {
+        const token = localStorage.getItem('session_id');
+        const headers = token ? { 'X-Session-ID': token } : {};
+        const res = await fetch('/api/admin/payment_config', { headers });
+        if (!res.ok) return;
+        const data = await res.json();
+        const cfg = data.config || {};
+        if (document.getElementById('cfgToyyibSecret')) document.getElementById('cfgToyyibSecret').value = cfg.toyyibpay_secret_key || '';
+        if (document.getElementById('cfgToyyibCat')) document.getElementById('cfgToyyibCat').value = cfg.toyyibpay_category_code || '';
+        if (document.getElementById('cfgBankName')) document.getElementById('cfgBankName').value = cfg.bank_name || '';
+        if (document.getElementById('cfgBankAcc')) document.getElementById('cfgBankAcc').value = cfg.bank_account_no || '';
+        if (document.getElementById('cfgBankHolder')) document.getElementById('cfgBankHolder').value = cfg.bank_account_holder || '';
+        if (document.getElementById('cfgAdminWa')) document.getElementById('cfgAdminWa').value = cfg.admin_whatsapp || '';
+        if (document.getElementById('cfgToyyibEnabled')) document.getElementById('cfgToyyibEnabled').checked = !!cfg.toyyibpay_enabled;
+
+        const tbody = document.getElementById('dashPaymentOrdersBody');
+        const orders = data.orders || [];
+        if (!tbody) return;
+        if (orders.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:12px; color:#94a3b8;">Tiada pesanan bayaran online buat masa ini.</td></tr>';
+          return;
+        }
+        tbody.innerHTML = orders.map(o => {
+          const isPaid = o.status === 'PAID';
+          const stCol = isPaid ? '#10b981' : '#f59e0b';
+          const stLbl = isPaid ? 'SELESAI (AKTIF) ✅' : 'MENUNGGU KELULUSAN ⏳';
+          return `
+            <tr>
+              <td style="color:#ffd60a; font-weight:700;">${o.order_id}</td>
+              <td style="color:#94a3b8; font-size:10px;">${o.created_at || ''}</td>
+              <td><b style="color:#fff;">👤 ${o.username}</b><br><span style="color:#38bdf8; font-size:9.5px;">📱 ${o.phone || '-'}</span></td>
+              <td><b style="color:#34d399;">RM ${o.amount_rm}</b><br><span style="color:#cbd5e1; font-size:9.5px;">${o.plan_title}</span></td>
+              <td style="color:#cbd5e1; font-size:10px;">${(o.payment_method || '').toUpperCase()}<br><span style="color:#94a3b8;">${o.reference_note || o.bill_code || '-'}</span></td>
+              <td><span style="color:${stCol}; font-weight:800; font-size:9.5px;">${stLbl}</span></td>
+              <td style="text-align:right;">
+                ${!isPaid ? `<button class="btn-action-sm" onclick="approvePaymentOrder('${o.order_id}')" style="background:#059669; color:#fff;">✅ Luluskan & Aktifkan</button>` : ''}
+                <button class="btn-action-sm" onclick="deletePaymentOrder('${o.order_id}')" style="background:#334155; color:#fca5a5; margin-left:4px;">🗑️</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      } catch (e) {}
+    }
+
+    async function saveAdminPaymentConfig() {
+      try {
+        const token = localStorage.getItem('session_id');
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, token ? { 'X-Session-ID': token } : {});
+        const payload = {
+          toyyibpay_enabled: document.getElementById('cfgToyyibEnabled').checked,
+          toyyibpay_secret_key: document.getElementById('cfgToyyibSecret').value.trim(),
+          toyyibpay_category_code: document.getElementById('cfgToyyibCat').value.trim(),
+          bank_name: document.getElementById('cfgBankName').value.trim(),
+          bank_account_no: document.getElementById('cfgBankAcc').value.trim(),
+          bank_account_holder: document.getElementById('cfgBankHolder').value.trim(),
+          admin_whatsapp: document.getElementById('cfgAdminWa').value.trim()
+        };
+        const res = await fetch('/api/admin/payment_config', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok) {
+          alert(data.message || '✅ Tetapan berjaya disimpan!');
+        } else {
+          alert('❌ Gagal menyimpan tetapan.');
+        }
+      } catch (e) {
+        alert('❌ Ralat pelayan.');
+      }
+    }
+
+    async function approvePaymentOrder(orderId) {
+      if (!confirm(`Luluskan bayaran dan aktifkan ID pelanggan untuk pesanan ${orderId}?`)) return;
+      try {
+        const token = localStorage.getItem('session_id');
+        const headers = token ? { 'X-Session-ID': token } : {};
+        const res = await fetch(`/api/admin/payment_orders/${orderId}/approve`, { method: 'POST', headers });
+        const data = await res.json();
+        if (res.ok) {
+          alert(data.message || '✅ ID Pelanggan telah diaktifkan!');
+          loadAdminDashboardData();
+        } else {
+          alert('❌ ' + (data.detail || 'Gagal meluluskan pesanan.'));
+        }
+      } catch (e) {}
+    }
+
+    async function deletePaymentOrder(orderId) {
+      if (!confirm(`Padam rekod pesanan ${orderId}?`)) return;
+      try {
+        const token = localStorage.getItem('session_id');
+        const headers = token ? { 'X-Session-ID': token } : {};
+        const res = await fetch(`/api/admin/payment_orders/${orderId}`, { method: 'DELETE', headers });
+        if (res.ok) loadAdminPaymentConfigAndOrders();
+      } catch (e) {}
     }
 
     // Logout
