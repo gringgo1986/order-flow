@@ -3862,6 +3862,179 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # ── PRIORITY 1C (v116.0): ⭐ [4-PILLAR A+] Volume Profile + Footprint + Delta Profile + Big Trades Engine ──
+        # Emits institutional-grade 4/4 confluence signals 24/7 (protected by all v109.0 anti-loss gates & Auto-Trade A+ eligible!)
+        try:
+            cur_c = self.current_candle or (self.candles[-1] if self.candles else None)
+            prev_c = self.candles[-1] if (self.current_candle and self.candles) else (self.candles[-2] if len(self.candles) >= 2 else None)
+            if cur_c and prev_c:
+                # 1. PILLAR 1 — VOLUME PROFILE (Location at dPOC / HVN / VAH / VAL or aligned SNR)
+                dpoc_p = float(svp.get("dpoc") or 0.0)
+                vah_p = float(svp.get("vah") or 0.0)
+                val_p = float(svp.get("val") or 0.0)
+                hvn_p = 0.0
+                svp_buckets = svp.get("buckets") or []
+                if svp_buckets:
+                    top_b = max(svp_buckets, key=lambda b: float(b.get("total", 0.0)))
+                    hvn_p = float(top_b.get("price") or 0.0)
+
+                vp_buy_lvl = None
+                vp_sell_lvl = None
+                if val_p > 0 and abs(p - val_p) <= 1.35:
+                    vp_buy_lvl = "VAL"
+                elif dpoc_p > 0 and abs(p - dpoc_p) <= 1.15:
+                    vp_buy_lvl = "dPOC"
+                    vp_sell_lvl = "dPOC"
+                elif hvn_p > 0 and abs(p - hvn_p) <= 1.25:
+                    vp_buy_lvl = "HVN"
+                    vp_sell_lvl = "HVN"
+                if vah_p > 0 and abs(p - vah_p) <= 1.35:
+                    vp_sell_lvl = "VAH"
+                if not vp_buy_lvl and active_demand:
+                    vp_buy_lvl = active_demand.get("name", "SNR SUP")
+                if not vp_sell_lvl and active_supply:
+                    vp_sell_lvl = active_supply.get("name", "SNR RES")
+
+                # 2. PILLAR 2 — BIG TRADES (Institutional prints >= 25L within last 120s near current price)
+                big_buy_vol = 0.0
+                big_sell_vol = 0.0
+                max_big_buy = 0.0
+                max_big_sell = 0.0
+                for tr in self.recent_trades[-160:]:
+                    tr_ts = float(tr.get("timestamp") or 0.0)
+                    tr_age_s = (now_ms - tr_ts) / 1000.0 if tr_ts > 1e11 else (now - tr_ts)
+                    if tr_age_s < -5.0 or tr_age_s > 120.0:
+                        continue
+                    tr_p = float(tr.get("price") or 0.0)
+                    if abs(tr_p - p) > 2.40:
+                        continue
+                    tr_v = float(tr.get("volume") or 0.0)
+                    if tr_v >= 20.0 or tr.get("is_large"):
+                        if str(tr.get("side", "")).lower() == "buy":
+                            big_buy_vol += tr_v
+                            if tr_v > max_big_buy:
+                                max_big_buy = tr_v
+                        else:
+                            big_sell_vol += tr_v
+                            if tr_v > max_big_sell:
+                                max_big_sell = tr_v
+
+                has_big_buy = (max_big_buy >= 30.0 or big_buy_vol >= 55.0)
+                has_big_sell = (max_big_sell >= 30.0 or big_sell_vol >= 55.0)
+
+                # 3. PILLAR 3 — FOOTPRINT CHART (Diagonal 300% Imbalances + Wick Absorption + POC Migration)
+                c_open = float(cur_c.get("open", p))
+                c_close = float(cur_c.get("close", p))
+                c_high = float(cur_c.get("high", p))
+                c_low = float(cur_c.get("low", p))
+                c_span = max(0.20, c_high - c_low)
+                c_poc = float(cur_c.get("poc") or ((c_open + c_close) * 0.5))
+                prev_poc = float(prev_c.get("poc") or ((float(prev_c.get("open", p)) + float(prev_c.get("close", p))) * 0.5))
+                low_reject = (c_close - c_low) / c_span
+                high_reject = (c_high - c_close) / c_span
+
+                buy_imb_cnt = 0
+                sell_imb_cnt = 0
+                raw_cl = cur_c.get("clusters") or {}
+                if isinstance(raw_cl, dict) and len(raw_cl) >= 2:
+                    cl_rows = sorted(
+                        [(float(k), float(v.get("bid", 0.0)), float(v.get("ask", 0.0))) for k, v in raw_cl.items() if isinstance(v, dict)],
+                        key=lambda x: x[0]
+                    )
+                    for idx_r in range(len(cl_rows) - 1):
+                        _, bid_low, _ = cl_rows[idx_r]
+                        _, _, ask_up = cl_rows[idx_r + 1]
+                        if (bid_low == 0 and ask_up >= 4.0) or (bid_low > 0 and (ask_up / bid_low) >= 2.8 and ask_up >= 5.0):
+                            buy_imb_cnt += 1
+                        if (ask_up == 0 and bid_low >= 4.0) or (ask_up > 0 and (bid_low / ask_up) >= 2.8 and bid_low >= 5.0):
+                            sell_imb_cnt += 1
+
+                # 4. PILLAR 4 — DELTA PROFILE (Bar Delta + 3-Bar CVD + Absorption Divergence)
+                bar_delta = float(cur_c.get("delta", 0.0))
+                recent_3 = self.candles[-2:] + [cur_c]
+                cvd_3 = sum(float(x.get("delta", 0.0)) for x in recent_3)
+                macro_4p = self._get_macro_trend_state(p)
+
+                # ── EVALUATE 4-PILLAR BUY (Trend Continuation OR Buying Absorption Reversal) ──
+                if vp_buy_lvl and (has_big_buy or has_big_sell):
+                    fp_buy_trend = (buy_imb_cnt >= 2 or (c_poc > prev_poc and c_close > c_open + 0.12)) and (c_close >= c_poc - 0.20)
+                    fp_buy_absorb = (low_reject >= 0.40 and c_close >= c_open and has_big_sell and (bar_delta <= -8.0 or c_close > prev_poc))
+                    delta_buy_trend = (bar_delta >= 7.0 and cvd_3 > 0 and has_big_buy and macro_4p["trend"] != "BEARISH")
+                    delta_buy_absorb = (fp_buy_absorb and (macro_4p["trend"] != "BEARISH" or low_reject >= 0.55))
+
+                    if (fp_buy_trend and delta_buy_trend) or delta_buy_absorb:
+                        mode_lbl = "ABSORPTION" if (delta_buy_absorb and not (fp_buy_trend and delta_buy_trend)) else "TREND"
+                        big_disp = round(max(max_big_buy, big_buy_vol if mode_lbl == "TREND" else big_sell_vol))
+                        fp_lbl = f"IMB {buy_imb_cnt}x" if buy_imb_cnt >= 2 else ("ABSORB" if mode_lbl == "ABSORPTION" else "POC UP")
+                        z_4p = f"4-PILLAR BUY ({vp_buy_lvl})"
+                        if self._can_emit_signal("BUY", p, z_4p, now):
+                            trig = f"VP {vp_buy_lvl} + FP {fp_lbl} + DELTA + BIG {big_disp}L"
+                            sig = {
+                                "id": f"fp4p_{now_ms}",
+                                "timestamp": int(now),
+                                "type": f"⭐ [KONFLUENS A+] 4-PILLAR {mode_lbl} ({trig})",
+                                "trigger": trig,
+                                "direction": "BUY",
+                                "price": round(p, 2),
+                                "sl": round(p - 5.00, 2),
+                                "initial_sl": round(p - 5.00, 2),
+                                "tp1": round(p + 5.00, 2),
+                                "tp2": round(p + 10.00, 2),
+                                "tp3": round(p + 15.00, 2),
+                                "tp4": round(p + 20.00, 2),
+                                "tp5": round(p + 25.00, 2),
+                                "zone": z_4p,
+                                "wall_lots": round(max(bid_wall, big_disp), 1),
+                                "badge": f"⭐ [4P BUY] {vp_buy_lvl}",
+                                "status": "ACTIVE"
+                            }
+                            self.bookmap_signals.append(sig)
+                            if len(self.bookmap_signals) > 500:
+                                self.bookmap_signals.pop(0)
+                            self._last_bm_signal_time = now
+                            self._last_bm_signal_dir = "BUY"
+
+                # ── EVALUATE 4-PILLAR SELL (Trend Continuation OR Selling Absorption Reversal) ──
+                if vp_sell_lvl and (has_big_sell or has_big_buy):
+                    fp_sell_trend = (sell_imb_cnt >= 2 or (c_poc < prev_poc and c_close < c_open - 0.12)) and (c_close <= c_poc + 0.20)
+                    fp_sell_absorb = (high_reject >= 0.40 and c_close <= c_open and has_big_buy and (bar_delta >= 8.0 or c_close < prev_poc))
+                    delta_sell_trend = (bar_delta <= -7.0 and cvd_3 < 0 and has_big_sell and macro_4p["trend"] != "BULLISH")
+                    delta_sell_absorb = (fp_sell_absorb and (macro_4p["trend"] != "BULLISH" or high_reject >= 0.55))
+
+                    if (fp_sell_trend and delta_sell_trend) or delta_sell_absorb:
+                        mode_lbl = "ABSORPTION" if (delta_sell_absorb and not (fp_sell_trend and delta_sell_trend)) else "TREND"
+                        big_disp = round(max(max_big_sell, big_sell_vol if mode_lbl == "TREND" else big_buy_vol))
+                        fp_lbl = f"IMB {sell_imb_cnt}x" if sell_imb_cnt >= 2 else ("ABSORB" if mode_lbl == "ABSORPTION" else "POC DN")
+                        z_4p = f"4-PILLAR SELL ({vp_sell_lvl})"
+                        if self._can_emit_signal("SELL", p, z_4p, now):
+                            trig = f"VP {vp_sell_lvl} + FP {fp_lbl} + DELTA + BIG {big_disp}L"
+                            sig = {
+                                "id": f"fp4p_{now_ms}",
+                                "timestamp": int(now),
+                                "type": f"⭐ [KONFLUENS A+] 4-PILLAR {mode_lbl} ({trig})",
+                                "trigger": trig,
+                                "direction": "SELL",
+                                "price": round(p, 2),
+                                "sl": round(p + 5.00, 2),
+                                "initial_sl": round(p + 5.00, 2),
+                                "tp1": round(p - 5.00, 2),
+                                "tp2": round(p - 10.00, 2),
+                                "tp3": round(p - 15.00, 2),
+                                "tp4": round(p - 20.00, 2),
+                                "tp5": round(p - 25.00, 2),
+                                "zone": z_4p,
+                                "wall_lots": round(max(ask_wall, big_disp), 1),
+                                "badge": f"⭐ [4P SELL] {vp_sell_lvl}",
+                                "status": "ACTIVE"
+                            }
+                            self.bookmap_signals.append(sig)
+                            if len(self.bookmap_signals) > 500:
+                                self.bookmap_signals.pop(0)
+                            self._last_bm_signal_time = now
+                            self._last_bm_signal_dir = "SELL"
+        except Exception:
+            pass
+
         # ── PRIORITY 2: 🎯 [CLUSTER] POC Expansion & Delta Climax Engine ──
         try:
             self._evaluate_cluster_signals(p, now, now_ms, active_demand, active_supply, bid_wall, ask_wall)
