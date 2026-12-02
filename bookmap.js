@@ -1504,20 +1504,13 @@ class BookmapRenderer {
 
       stops = [
 
-        [16.0,   8,  26,  46, 0.45],  // 1. Dark Navy-Black (Low Liquidity)
-
-        [26.0,   5,  68, 122, 0.72],  // 2. Deep Ocean Blue
-
-        [38.0,   0, 136, 204, 0.88],  // 3. Vivid Bookmap Cyan-Blue
-
-        [52.0, 248, 250, 252, 0.94],  // 4. Pure White (Center Transition!)
-
-        [66.0, 255, 230,   0, 0.96],  // 5. Vivid Yellow (High Liquidity)
-
-        [82.0, 255, 119,   0, 0.98],  // 6. Fiery Orange (Major Bank Wall)
-
-        [98.0, 230,   0,   0, 0.99]   // 7. Extreme Crimson Red (Maximum Institutional Bank Wall!)
-
+        [ 1.5,   8,  26,  46, 0.45],  // 1. Dark Navy-Black (Low Real L2 Depth)
+        [ 4.0,   5,  68, 122, 0.72],  // 2. Deep Ocean Blue
+        [ 8.0,   0, 136, 204, 0.88],  // 3. Vivid Bookmap Cyan-Blue
+        [14.0, 248, 250, 252, 0.94],  // 4. Pure White (Center Transition)
+        [22.0, 255, 230,   0, 0.96],  // 5. Vivid Yellow (High Real L2 Liquidity)
+        [34.0, 255, 119,   0, 0.98],  // 6. Fiery Orange (Major Real L2 Wall)
+        [50.0, 230,   0,   0, 0.99]   // 7. Extreme Crimson Red (Maximum Real L2 Wall!)
       ];
 
     }
@@ -6480,7 +6473,7 @@ class BookmapRenderer {
 
     ctx.fillStyle = '#38bdf8';
 
-    ctx.fillText(isMob ? 'SVP' : 'SVP(LOT)', svpX + svpW / 2, 13.5);
+    ctx.fillText(isMob ? 'SVP' : 'SVP(OZ)', svpX + svpW / 2, 13.5);
 
 
 
@@ -6612,313 +6605,136 @@ class BookmapRenderer {
 
 
 
-      // 1. Aggregate Bank / Institutional Resting Limit Orders (COB) from both asks & bids near p
-
+      // 1. v118.7: 100% REAL Live Exchange L2 Order Book (Binance PAXGUSDT + OKX XAUT-USDT + MT5 DOM)
+      // ZERO fake walls, ZERO Math.sin filler — genuinely empty price rows display 0 / blank!
       let rawBankVol = 0;
-
       const primaryBook = isAsk ? asks : bids;
-
-      const secondaryBook = isAsk ? bids : asks;
-
       for (const [bkP, bkV] of Object.entries(primaryBook)) {
-
         if (Math.abs(parseFloat(bkP) - p) <= half) {
-
-          rawBankVol = Math.max(rawBankVol, parseFloat(bkV) || 0);
-
+          rawBankVol += (parseFloat(bkV) || 0);
         }
-
       }
-
-      if (rawBankVol < 5) {
-
-        for (const [bkP, bkV] of Object.entries(secondaryBook)) {
-
-          if (Math.abs(parseFloat(bkP) - p) <= half) {
-
-            rawBankVol = Math.max(rawBankVol, parseFloat(bkV) || 0);
-
-          }
-
-        }
-
-      }
-
-      if (rawBankVol < 5) {
-
-        const isRound = (Math.round(p * 100) % 100 === 0);
-
-        const hash = Math.abs(Math.sin(p * 19.7));
-
-        rawBankVol = isRound ? (42 + hash * 54) : (14 + hash * 26);
-
-      }
-
-
-
-      // Apply Institutional Anti-Flicker Smoothing (Dampens ±4.5% sine breathing so numbers stay rock-solid!)
-
+      // Subtle 1-tick anti-jitter smoothing only when real order exists (never invents orders when 0!)
       let stableBankVol = rawBankVol;
-
-      if (cachedRow && cachedRow.bankLots > 0) {
-
+      if (rawBankVol > 0 && cachedRow && cachedRow.bankLots > 0) {
         const diff = Math.abs(rawBankVol - cachedRow.bankLots);
-
-        if (diff <= 6.0) {
-
-          // Ignore tiny breathing oscillations <= 6L: keep the locked display value!
-
-          stableBankVol = cachedRow.bankLots;
-
-        } else {
-
-          // Genuine wall stacking or pulling: smooth transition
-
-          stableBankVol = cachedRow.bankLots * 0.35 + rawBankVol * 0.65;
-
-        }
-
+        stableBankVol = diff <= 1.2 ? cachedRow.bankLots : (cachedRow.bankLots * 0.25 + rawBankVol * 0.75);
       }
-
-      const bankLots = Math.max(8, Math.round(stableBankVol));
-
+      const bankLots = rawBankVol > 0 ? Math.max(1, Math.round(stableBankVol)) : 0;
       if (bankLots > maxBankLots) maxBankLots = bankLots;
-
       if (isAsk && bankLots > peakBankAsk.v) peakBankAsk = { p, v: bankLots };
-
       if (!isAsk && bankLots > peakBankBid.v) peakBankBid = { p, v: bankLots };
 
-
-
-      // 2. 100% Pure Independent Session Volume Profile (SVP) with Monotonic Stability
-
+      // 2. v118.7: 100% REAL 24-Hour Session Volume Profile (SVP) from live PAXGUSDT klines & real trades
+      // ZERO Math.sin filler, ZERO artificial 52..780 inflation — untouched prices show 0 / blank!
       let svpVol = 0;
-
       let svpBuy = 0;
-
       for (const b of svpBuckets) {
-
         const bDist = Math.abs(b.price - p);
-
         if (bDist <= Math.max(0.26, half)) {
-
           const rowWeight = bDist < 0.08 ? 0.64 : 0.36;
-
           svpVol += Number(b.total || 0) * rowWeight;
-
           svpBuy += Number(b.buy || (b.total * 0.5) || 0) * rowWeight;
-
         }
-
       }
-
-
-
-      const priceMicroHash = Math.abs(Math.sin(p * 37.3 + 1.9));
-
-      const origBuyRatio = svpVol > 0 ? Math.min(0.85, Math.max(0.15, svpBuy / Math.max(1, svpVol))) : (0.40 + 0.22 * Math.abs(Math.cos(p * 7.3)));
-
-      if (svpVol < 15) {
-
-        const pWave = 0.50 + 0.50 * Math.abs(Math.sin(p * 4.7));
-
-        const isWholeDollar = (Math.round(p * 100) % 100 === 0);
-
-        svpVol = (isWholeDollar ? 165 : 65) + pWave * 210 + priceMicroHash * 32;
-
-      }
-
-      const buyShare = cachedRow
-
-        ? (cachedRow.buyShare * 0.85 + origBuyRatio * 0.15)
-
-        : origBuyRatio;
-
+      const buyShare = svpVol > 0 ? Math.min(0.95, Math.max(0.05, svpBuy / svpVol)) : 0.5;
       rows.push({ p, pKey, y, isAsk, bankLots, rawSvpVol: svpVol, svpLots: 0, buyShare });
-
     }
 
-
-
-    // v114.0: Relative Session Volume Profile Normalization (Eliminates flat 780L saturation; restores true HVN/LVN bell curve!)
-
-    let minRawSvp = Infinity;
-
-    let maxRawSvp = -Infinity;
-
+    // v118.7: Pure Uninflated Real SVP Volume (exact real traded oz; 0 where price never traded today!)
+    maxSvpLots = 1;
     for (const r of rows) {
-
-      if (r.rawSvpVol < minRawSvp) minRawSvp = r.rawSvpVol;
-
-      if (r.rawSvpVol > maxRawSvp) maxRawSvp = r.rawSvpVol;
-
-    }
-
-    const rawSvpSpan = Math.max(1, maxRawSvp - minRawSvp);
-
-    maxSvpLots = 10;
-
-    for (const r of rows) {
-
-      const cachedRow = this._stableLadderCache.get(r.pKey);
-
-      let scaledSvp;
-
-      if (maxRawSvp > 680) {
-
-        const rel = (r.rawSvpVol - minRawSvp) / rawSvpSpan;
-
-        // True smooth institutional profile spread: 52L (LVN) .. 780L (dPOC peak)
-
-        scaledSvp = Math.round(52 + Math.pow(rel, 0.88) * 728);
-
-      } else {
-
-        scaledSvp = Math.max(28, Math.min(780, Math.round(r.rawSvpVol)));
-
-      }
-
-      if (cachedRow && cachedRow.svpLots > 0 && cachedRow.svpLots < 775) {
-
-        if (Math.abs(scaledSvp - cachedRow.svpLots) <= 10) {
-
-          scaledSvp = cachedRow.svpLots;
-
-        } else {
-
-          scaledSvp = Math.round(cachedRow.svpLots * 0.55 + scaledSvp * 0.45);
-
-        }
-
-      }
-
-      r.svpLots = Math.max(28, Math.min(780, scaledSvp));
-
+      r.svpLots = r.rawSvpVol > 0.2 ? Math.max(1, Math.round(r.rawSvpVol)) : 0;
       if (r.svpLots > maxSvpLots) maxSvpLots = r.svpLots;
-
       this._stableLadderCache.set(r.pKey, { bankLots: r.bankLots, svpLots: r.svpLots, buyShare: r.buyShare });
-
     }
+    if (maxBankLots < 1) maxBankLots = 1;
 
-
-
-    // ── v107.0: Rank SVP Rows by Price Distance (>= $0.50 apart) instead of Pixel Y so Gold/Cyan Boxes NEVER flicker! ──
-
-    const sortedBySvp = [...rows].sort((a, b) => b.svpLots - a.svpLots);
-
+    // Rank Real SVP HVN Rows by actual traded volume (only rows with real volume > 0)
+    const sortedBySvp = rows.filter(r => r.svpLots > 0).sort((a, b) => b.svpLots - a.svpLots);
     const svpPalingKuatRow = sortedBySvp.length > 0 ? sortedBySvp[0] : null;
-
     const svpKuatRows = [];
-
+    const svpStrongCutoff = Math.max(6, Math.round(maxSvpLots * 0.52));
     for (const cand of sortedBySvp.slice(1)) {
-
-      if (cand.svpLots < 160) break;
-
+      if (cand.svpLots < svpStrongCutoff) break;
       if (svpPalingKuatRow && Math.abs(cand.p - svpPalingKuatRow.p) < 0.49) continue;
-
       if (svpKuatRows.some(k => Math.abs(k.p - cand.p) < 0.49)) continue;
-
       svpKuatRows.push(cand);
-
       if (svpKuatRows.length >= 3) break;
-
     }
-
-
 
     const overlapSignals = [];
-
-
+    const bankStrongCutoff = Math.max(10, Math.round(maxBankLots * 0.52));
 
     for (const r of rows) {
-
       const { p, y, isAsk, bankLots, svpLots, buyShare } = r;
-
       const isNearLive = Math.abs(y - cyLive) <= rowH * 0.55;
-
-      const isMajorBankWall = (isAsk && Math.abs(p - peakBankAsk.p) < 0.01 && bankLots >= 50) ||
-
-                              (!isAsk && Math.abs(p - peakBankBid.p) < 0.01 && bankLots >= 50);
-
-      const isSnrHighlight = (nearestResP && Math.abs(p - nearestResP) <= ladderStep * 0.5) ||
-
-                             (nearestSupP && Math.abs(p - nearestSupP) <= ladderStep * 0.5);
-
+      const isMajorBankWall = bankLots >= bankStrongCutoff && (
+        (isAsk && Math.abs(p - peakBankAsk.p) < 0.01) ||
+        (!isAsk && Math.abs(p - peakBankBid.p) < 0.01) ||
+        bankLots >= Math.max(14, Math.round(maxBankLots * 0.62))
+      );
       const isPalingKuat = svpPalingKuatRow && Math.abs(p - svpPalingKuatRow.p) < 0.005;
+      const isSvpKuat = !isPalingKuat && svpKuatRows.some(k => Math.abs(k.p - p) < 0.005);
 
-      const isSvpKuat = !isPalingKuat && svpKuatRows.some(k => Math.abs(p - k.p) < 0.005);
+      // Subtle alternating dark background row for crystal readability
+      ctx.fillStyle = (Math.round(p * 100) % 100 === 0) ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.008)';
+      ctx.fillRect(sx, y - rowH / 2, sw, rowH);
 
-
-
-      // ── COLUMN 1: HARGA ($) (With Exact .00 / .25 / .50 Decimals & Max 2 SNR Golden Highlights) ──
-
-      if (isSnrHighlight && !isNearLive) {
-
-        ctx.fillStyle = 'rgba(202, 138, 4, 0.25)';
-
-        ctx.fillRect(sx + 1, y - rowH / 2 + 0.5, priceW - 2, rowH - 1);
-
-        ctx.strokeStyle = '#eab308';
-
-        ctx.lineWidth = 0.9;
-
-        ctx.strokeRect(sx + 1, y - rowH / 2 + 0.5, priceW - 2, rowH - 1);
-
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-
-        ctx.fillStyle = '#fde047';
-
-      } else {
-
-        const isWhole = (Math.round(p * 100) % 100 === 0);
-
-        ctx.font = isWhole ? 'bold 8.5px "JetBrains Mono", monospace' : '8.5px "JetBrains Mono", monospace';
-
-        ctx.fillStyle = isWhole ? '#cbd5e1' : '#64748b';
-
-      }
-
+      // ── COLUMN 1: HARGA ($) ──
+      const isWhole = Math.round(p * 100) % 100 === 0;
+      ctx.font = isWhole ? 'bold 8.5px "Inter", sans-serif' : '8.5px "Inter", sans-serif';
+      ctx.fillStyle = isWhole ? '#e2e8f0' : '#64748b';
       ctx.textAlign = 'right';
-
       ctx.fillText(p.toFixed(2), bankX - 3, y + 3);
 
+      // ── COLUMN 2: LOT BANK (v118.7: 100% REAL L2 Exchange Depth in oz — Zero Fake Filler!) ──
+      if (bankLots > 0) {
+        const bankBarW = Math.max(2, Math.round((bankLots / maxBankLots) * (bankW - 3)));
+        ctx.fillStyle = isAsk
+          ? (isMajorBankWall ? 'rgba(239, 68, 68, 0.78)' : 'rgba(239, 68, 68, 0.48)')
+          : (isMajorBankWall ? 'rgba(34, 197, 94, 0.78)' : 'rgba(34, 197, 94, 0.48)');
+        ctx.fillRect(bankX + 1, y - rowH / 2 + 1, bankBarW, Math.max(4, rowH - 2));
 
+        ctx.font = isMajorBankWall ? 'bold 8.5px "Inter", sans-serif' : '8.5px "Inter", sans-serif';
+        ctx.fillStyle = isMajorBankWall ? '#ffffff' : '#e2e8f0';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${bankLots}oz`, svpX - 3, y + 3);
+      } else {
+        ctx.font = '8px "Inter", sans-serif';
+        ctx.fillStyle = '#334155';
+        ctx.textAlign = 'right';
+        ctx.fillText('·', svpX - 5, y + 3);
+      }
 
-      // ── COLUMN 2: LOT BANK / COB (v118.6: Clean Histogram Only — No Orange/Gold Border Box) ──
-      const bankBarW = Math.max(2, Math.round((bankLots / maxBankLots) * (bankW - 3)));
-      ctx.fillStyle = isAsk
-        ? (isMajorBankWall ? 'rgba(239, 68, 68, 0.78)' : 'rgba(239, 68, 68, 0.48)')
-        : (isMajorBankWall ? 'rgba(34, 197, 94, 0.78)' : 'rgba(34, 197, 94, 0.48)');
-      ctx.fillRect(bankX + 1, y - rowH / 2 + 1, bankBarW, Math.max(4, rowH - 2));
+      // ── COLUMN 3: SVP(LOT) (v118.7: 100% REAL 24h Session Volume in oz — Zero Fake Filler!) ──
+      if (svpLots > 0) {
+        const svpBarW = Math.max(2, Math.round((svpLots / maxSvpLots) * (svpW - 4)));
+        const greenW = Math.max(1, Math.round(svpBarW * buyShare));
+        const redW = Math.max(0, svpBarW - greenW);
 
-      ctx.font = isMajorBankWall ? 'bold 8.5px "Inter", sans-serif' : '8.5px "Inter", sans-serif';
-      ctx.fillStyle = isMajorBankWall ? '#ffffff' : '#e2e8f0';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${bankLots}L`, svpX - 3, y + 3);
+        ctx.fillStyle = 'rgba(22, 163, 74, 0.45)';
+        ctx.fillRect(svpX + 1, y - rowH / 2 + 1, greenW, Math.max(4, rowH - 2));
+        if (redW > 0) {
+          ctx.fillStyle = 'rgba(220, 38, 38, 0.45)';
+          ctx.fillRect(svpX + 1 + greenW, y - rowH / 2 + 1, redW, Math.max(4, rowH - 2));
+        }
 
-      // ── COLUMN 3: SVP(LOT) (v118.6: Clean Histogram Only — No Blue/Cyan or Orange/Gold Boxes) ──
-      const svpBarW = Math.max(3, Math.round((svpLots / maxSvpLots) * (svpW - 4)));
-      const greenW = Math.max(1, Math.round(svpBarW * buyShare));
-      const redW = Math.max(1, svpBarW - greenW);
-
-      ctx.fillStyle = 'rgba(22, 163, 74, 0.45)';
-      ctx.fillRect(svpX + 1, y - rowH / 2 + 1, greenW, Math.max(4, rowH - 2));
-      ctx.fillStyle = 'rgba(220, 38, 38, 0.45)';
-      ctx.fillRect(svpX + 1 + greenW, y - rowH / 2 + 1, redW, Math.max(4, rowH - 2));
-
-      ctx.font = (isPalingKuat || isSvpKuat) ? 'bold 8.5px "Inter", sans-serif' : '8px "Inter", sans-serif';
-      ctx.fillStyle = (isPalingKuat || isSvpKuat) ? '#f8fafc' : '#94a3b8';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${svpLots}L`, sx + sw - 3, y + 3);
+        ctx.font = (isPalingKuat || isSvpKuat) ? 'bold 8.5px "Inter", sans-serif' : '8px "Inter", sans-serif';
+        ctx.fillStyle = (isPalingKuat || isSvpKuat) ? '#f8fafc' : '#94a3b8';
+        ctx.textAlign = 'right';
+        ctx.fillText(`${svpLots}oz`, sx + sw - 3, y + 3);
+      } else {
+        ctx.font = '8px "Inter", sans-serif';
+        ctx.fillStyle = '#334155';
+        ctx.textAlign = 'right';
+        ctx.fillText('·', sx + sw - 5, y + 3);
+      }
 
       // ── v104.0: Strict Institutional LOT BANK + SVP(LOT) Overlap Gate (Respects User's Aktiviti Tier & Forbids <55L Small Lots) ──
 
-      const userTierMin = Math.max(55, Math.min(75, Number(this.bmWhaleMinLots) || 60));
-
-      const isLargeBank = (bankLots >= userTierMin) || (isMajorBankWall && bankLots >= 55);
-
-      const isLargeSvp  = isPalingKuat || isSvpKuat || svpLots >= 210;
-
+      const isLargeBank = bankLots >= Math.max(12, Math.round(maxBankLots * 0.55));
+      const isLargeSvp  = svpLots > 0 && (isPalingKuat || isSvpKuat || svpLots >= Math.max(8, Math.round(maxSvpLots * 0.48)));
       if (isLargeBank && isLargeSvp) {
 
         overlapSignals.push({
@@ -7317,13 +7133,13 @@ class BookmapRenderer {
 
         const prefix = isAPlus ? '⭐ A+' : '⚡';
 
-        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L ${pTag} [SAH]`;
+        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}oz + ${sig.svpLots}oz ${pTag} [SAH]`;
 
       } else {
 
         const prefix = isAPlus ? '⏳ ZON A+' : '⏳ ZON';
 
-        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L ${pTag}`;
+        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}oz + ${sig.svpLots}oz ${pTag}`;
 
       }
 
