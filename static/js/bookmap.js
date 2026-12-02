@@ -3633,7 +3633,9 @@ class BookmapRenderer {
           const isCounterTrendTrap = (dirStr === 'BUY' && radarBias === 'SELL' && radarStr >= 65) ||
                                      (dirStr === 'SELL' && radarBias === 'BUY' && radarStr >= 65);
 
-          if (recentSameSl >= 2 || hasActiveSame || isCounterTrendTrap) {
+          // Rule 0 (v118.0): High-Impact USD News Freeze (-5m before -> +10m after)
+          const isNewsFrozen = Boolean(this.lastSnapshot && this.lastSnapshot.news_shield && this.lastSnapshot.news_shield.is_blocked);
+          if (isNewsFrozen || recentSameSl >= 2 || hasActiveSame || isCounterTrendTrap) {
             s.emittedToJournal = true; // Suppressed cleanly by v114.0 Anti-Loss Shield
           } else {
             s.emittedToJournal = true;
