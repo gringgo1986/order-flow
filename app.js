@@ -2122,6 +2122,36 @@ class App {
         this.playInstitutionalChime('SWEEP');
       }
     }
+    // v118.0: Live High-Impact USD News Freeze (-5m before -> +10m after) Header Badge
+    const newsHdrBadge = document.getElementById('newsFreezeHeaderBadge');
+    const newsHdrTxt = document.getElementById('txtNewsFreezeHeader');
+    if (newsHdrBadge && newsHdrTxt && s.news_shield) {
+      const ns = s.news_shield;
+      if (ns.is_blocked) {
+        const rem = Number(ns.freeze_remaining_sec || 0);
+        const rm = Math.floor(rem / 60);
+        const rs = String(rem % 60).padStart(2, '0');
+        newsHdrBadge.style.display = 'inline-flex';
+        newsHdrBadge.style.background = 'rgba(239, 68, 68, 0.24)';
+        newsHdrBadge.style.borderColor = '#ef4444';
+        newsHdrBadge.style.color = '#fecaca';
+        newsHdrTxt.textContent = ns.is_news_freeze
+          ? `❄️ BEKU NEWS: ${ns.event_name || 'USD'} (${rm}m ${rs}s)`
+          : `🚨 BEKU VOLATILITI (Δ$${Number(ns.price_jump_10s || 0).toFixed(2)})`;
+        newsHdrBadge.title = ns.headline || 'Signal dibekukan (-5m sebelum / +10m selepas berita merah USD)';
+      } else if (ns.next_event_in_sec > 0 && ns.next_event_in_sec <= 3600) {
+        const um = Math.max(1, Math.floor(ns.next_event_in_sec / 60));
+        newsHdrBadge.style.display = 'inline-flex';
+        newsHdrBadge.style.background = 'rgba(245, 158, 11, 0.14)';
+        newsHdrBadge.style.borderColor = '#f59e0b';
+        newsHdrBadge.style.color = '#fde047';
+        newsHdrTxt.textContent = `📅 NEWS: ${ns.next_event_name || 'USD'} (${um}m lagi)`;
+        newsHdrBadge.title = ns.headline || 'Signal akan dibekukan automatik 5 minit sebelum berita merah USD';
+      } else {
+        newsHdrBadge.style.display = 'none';
+      }
+    }
+
     if (this.btnToggleNewsShield && s.news_shield) {
       const ns = s.news_shield;
       if (!ns.enabled) {
