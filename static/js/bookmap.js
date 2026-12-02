@@ -6473,7 +6473,7 @@ class BookmapRenderer {
 
     ctx.fillStyle = '#38bdf8';
 
-    ctx.fillText(isMob ? 'SVP' : 'SVP(OZ)', svpX + svpW / 2, 13.5);
+    ctx.fillText('SVP', svpX + svpW / 2, 13.5);
 
 
 
@@ -6699,7 +6699,7 @@ class BookmapRenderer {
         ctx.font = isMajorBankWall ? 'bold 8.5px "Inter", sans-serif' : '8.5px "Inter", sans-serif';
         ctx.fillStyle = isMajorBankWall ? '#ffffff' : '#e2e8f0';
         ctx.textAlign = 'right';
-        ctx.fillText(`${bankLots}oz`, svpX - 3, y + 3);
+        ctx.fillText(`${bankLots}`, svpX - 3, y + 3);
       } else {
         ctx.font = '8px "Inter", sans-serif';
         ctx.fillStyle = '#334155';
@@ -6723,7 +6723,7 @@ class BookmapRenderer {
         ctx.font = (isPalingKuat || isSvpKuat) ? 'bold 8.5px "Inter", sans-serif' : '8px "Inter", sans-serif';
         ctx.fillStyle = (isPalingKuat || isSvpKuat) ? '#f8fafc' : '#94a3b8';
         ctx.textAlign = 'right';
-        ctx.fillText(`${svpLots}oz`, sx + sw - 3, y + 3);
+        ctx.fillText(`${svpLots}`, sx + sw - 3, y + 3);
       } else {
         ctx.font = '8px "Inter", sans-serif';
         ctx.fillStyle = '#334155';
@@ -7133,13 +7133,13 @@ class BookmapRenderer {
 
         const prefix = isAPlus ? '⭐ A+' : '⚡';
 
-        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}oz + ${sig.svpLots}oz ${pTag} [SAH]`;
+        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots} + ${sig.svpLots} ${pTag} [SAH]`;
 
       } else {
 
         const prefix = isAPlus ? '⏳ ZON A+' : '⏳ ZON';
 
-        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}oz + ${sig.svpLots}oz ${pTag}`;
+        badgeTxt = `${prefix} ${dirWord} ${sig.bankLots} + ${sig.svpLots} ${pTag}`;
 
       }
 
