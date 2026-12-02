@@ -40,8 +40,48 @@ connected_clients = set()
 client_sessions: Dict[Any, Dict[str, Any]] = {}
 _last_session_audit_ts = 0.0
 _local_state_updated_at = 0.0
-_local_signals_reset_ts = 0.0
+_local_signals_reset_ts = float(getattr(engine, "signals_reset_ts", 0.0))
 _last_github_commit_sha = ""
+
+ACTIVE_RESET_PEER_ENDPOINTS = [
+    "https://gringgorderflow.hostless.app/api/reset_signals",
+    "https://gringgo-orderflow.enzonic.dev/api/reset_signals",
+    "https://gringgo-gringgo-orderflow.hf.space/gradio_api/gof/reset_signals",
+]
+
+def _broadcast_signal_reset_to_peers(reset_ts: float, self_host: str = ""):
+    """v118.2: Immediately push signal reset event to all other active servers + Supabase"""
+    import urllib.request
+    import threading
+    try:
+        from supabase_client import supabase
+        if supabase.is_connected:
+            supabase.save_signals_reset_ts(reset_ts)
+    except Exception:
+        pass
+
+    def _hit_peer(ep_url: str):
+        try:
+            full_url = f"{ep_url}?propagate=0&reset_ts={reset_ts:.3f}"
+            req = urllib.request.Request(
+                full_url,
+                data=b"{}",
+                headers={
+                    "User-Agent": "GringgoResetSync/118.2",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5.0) as resp:
+                resp.read()
+        except Exception:
+            pass
+
+    clean_self = (self_host or "").lower().strip()
+    for ep in ACTIVE_RESET_PEER_ENDPOINTS:
+        if clean_self and clean_self in ep.lower():
+            continue
+        threading.Thread(target=_hit_peer, args=(ep,), daemon=True).start()
 
 
 # Models
@@ -131,6 +171,11 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                     if not isinstance(data, dict) or data.get("status") != "success":
                         continue
 
+                    master_reset_ts = float(data.get("signals_reset_ts") or 0.0)
+                    if master_reset_ts > _local_signals_reset_ts + 0.5:
+                        _local_signals_reset_ts = master_reset_ts
+                        engine.reset_all_signals(reset_ts=master_reset_ts)
+
                     if data.get("last_price"):
                         engine.last_price = float(data["last_price"])
                         engine.current_bid = float(data.get("bid") or engine.last_price)
@@ -202,9 +247,9 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                         continue
 
                     peer_reset_ts = float(data.get("signals_reset_ts") or 0.0)
-                    if peer_reset_ts > _local_signals_reset_ts + 1.0:
+                    if peer_reset_ts > _local_signals_reset_ts + 0.5:
                         _local_signals_reset_ts = peer_reset_ts
-                        engine.reset_all_signals()
+                        engine.reset_all_signals(reset_ts=peer_reset_ts)
 
                     peer_upd_ts = float(data.get("state_updated_at") or 0.0)
                     if peer_upd_ts > _local_state_updated_at + 1.0:
@@ -223,7 +268,7 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                             ps_ts = float(ps.get("timestamp") or 0.0)
                             ps_price = float(ps.get("price") or 0.0)
                             ps_dir = ps.get("direction")
-                            if ps_ts <= _local_signals_reset_ts:
+                            if ps_ts <= max(_local_signals_reset_ts, float(getattr(engine, "signals_reset_ts", 0.0))):
                                 continue
                             # Block triplicate signals generated 1-180s apart across the 4 servers at the same price zone (±$3.50)
                             is_cross_server_dup = any(
@@ -252,6 +297,15 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                 auth_db.restore_from_dict_list(sb_users)
         except Exception:
             pass
+        try:
+            from supabase_client import supabase
+            if supabase.is_connected:
+                sb_reset_ts = supabase.load_signals_reset_ts()
+                if sb_reset_ts > _local_signals_reset_ts + 0.5:
+                    _local_signals_reset_ts = sb_reset_ts
+                    engine.reset_all_signals(reset_ts=sb_reset_ts)
+        except Exception:
+            pass
 
         if os.access(str(Path(__file__).parent), os.W_OK):
             try:
@@ -273,7 +327,7 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                                 parts = member.filename.split("/")[1:]
                                 if not parts or not parts[0]:
                                     continue
-                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "autotrade_config.json", "payment_config.json", "payment_orders.json"]:
+                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "signals_reset_ts.json", "autotrade_config.json", "payment_config.json", "payment_orders.json"]:
                                     continue
                                 tpath = bdir.joinpath(*parts)
                                 if member.is_dir():
@@ -314,11 +368,9 @@ async def keep_alive_cloud_pinger():
     )
     master_urls = [
         "https://gringgorderflow.hostless.app/api/peer_state",
-        "https://order-flow-whfl.onrender.com/api/peer_state",
     ]
     all_peers = [
         "https://gringgorderflow.hostless.app/api/peer_state",
-        "https://order-flow-whfl.onrender.com/api/peer_state",
         "https://gringgo-orderflow.enzonic.dev/api/peer_state",
         "https://gringgo-gringgo-orderflow.hf.space/gradio_api/gof/peer_state"
     ]
@@ -1196,26 +1248,55 @@ def download_mt5_ea_endpoint(request: Request, username: str = ""):
 
 @app.get("/api/signals")
 def get_all_signals_endpoint(request: Request):
-    """Returns all 24/7 autonomous signals recorded by the server engine + logged-in user's Auto-Trade config"""
+    """Returns all 24/7 autonomous signals recorded by the server engine + logged-in user's Auto-Trade config + signals_reset_ts"""
     uname = _resolve_request_username(request)
-    return {"status": "success", "username": uname, "signals": engine.bookmap_signals, "auto_trade": engine.get_auto_trade_status(uname)}
+    eff_reset_ts = max(_local_signals_reset_ts, float(getattr(engine, "signals_reset_ts", 0.0)))
+    return {
+        "status": "success",
+        "username": uname,
+        "signals_reset_ts": eff_reset_ts,
+        "signals": engine.bookmap_signals,
+        "auto_trade": engine.get_auto_trade_status(uname),
+    }
 
 @app.post("/api/reset_signals")
-def reset_signals_endpoint():
+def reset_signals_endpoint(request: Request, propagate: int = 1, reset_ts: float = 0.0):
     global _local_state_updated_at, _local_signals_reset_ts
-    _local_state_updated_at = time.time()
-    _local_signals_reset_ts = _local_state_updated_at
-    engine.reset_all_signals()
-    return {"status": "success", "message": "Semua rekod isyarat dan zon penyejukan telah diset semula ke sifar di ketiga-tiga pelayan"}
+    now_t = time.time()
+    eff_ts = max(
+        float(reset_ts or 0.0),
+        now_t if propagate else 0.0,
+        _local_signals_reset_ts,
+        float(getattr(engine, "signals_reset_ts", 0.0)),
+    )
+    if eff_ts <= 0.0:
+        eff_ts = now_t
+    _local_signals_reset_ts = eff_ts
+    _local_state_updated_at = max(_local_state_updated_at, eff_ts)
+    engine.reset_all_signals(reset_ts=eff_ts)
+    if propagate:
+        import threading
+        my_host = (request.headers.get("host") or "").lower().split(":")[0]
+        threading.Thread(
+            target=_broadcast_signal_reset_to_peers,
+            args=(eff_ts, my_host),
+            daemon=True,
+        ).start()
+    return {
+        "status": "success",
+        "signals_reset_ts": eff_ts,
+        "message": "Semua rekod isyarat dan zon penyejukan telah diset semula ke sifar di semua pelayan aktif",
+    }
 
 @app.get("/api/peer_state")
 def get_peer_state_endpoint():
     p = engine.last_price or 3525.0
+    eff_reset_ts = max(_local_signals_reset_ts, float(getattr(engine, "signals_reset_ts", 0.0)))
     return {
         "status": "success",
         "server_ts": time.time(),
         "state_updated_at": _local_state_updated_at,
-        "signals_reset_ts": _local_signals_reset_ts,
+        "signals_reset_ts": eff_reset_ts,
         "timeframe": engine.timeframe,
         "news_filter_enabled": getattr(engine, "news_filter_enabled", True),
         "last_price": engine.last_price,
