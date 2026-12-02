@@ -86,6 +86,8 @@ class OrderFlowEngine:
         self.snr_valid_zones: List[Dict[str, Any]] = []
         self.snr_valid_signals: List[Dict[str, Any]] = []
         self.signals_storage_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signals_history.json")
+        self.signals_reset_ts_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signals_reset_ts.json")
+        self.signals_reset_ts: float = 0.0
         self.autotrade_storage_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "autotrade_config.json")
         self.auto_trade_config: Dict[str, Any] = {
             "enabled": False,
@@ -107,6 +109,7 @@ class OrderFlowEngine:
         self.user_autotrade_configs: Dict[str, Dict[str, Any]] = {}
         self.user_ea_acked_ids: Dict[str, set] = {}
         self._load_autotrade_config()
+        self._load_signals_reset_ts()
         self._load_signals_from_disk()
         self._last_snr_valid_time: float = 0.0
         self._last_bm_signal_time = 0.0
@@ -4253,12 +4256,34 @@ class OrderFlowEngine:
         self._save_signals_to_disk()
         return self.bookmap_signals
 
+    def _load_signals_reset_ts(self):
+        try:
+            if hasattr(self, 'signals_reset_ts_file') and os.path.exists(self.signals_reset_ts_file):
+                with open(self.signals_reset_ts_file, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, dict):
+                        self.signals_reset_ts = max(self.signals_reset_ts, float(data.get("signals_reset_ts") or 0.0))
+        except Exception:
+            pass
+
+    def _save_signals_reset_ts(self, ts: float):
+        try:
+            self.signals_reset_ts = max(float(getattr(self, "signals_reset_ts", 0.0)), float(ts or 0.0))
+            if hasattr(self, 'signals_reset_ts_file'):
+                with open(self.signals_reset_ts_file, "w", encoding="utf-8") as f:
+                    json.dump({"signals_reset_ts": self.signals_reset_ts}, f)
+        except Exception:
+            pass
+
     def _load_signals_from_disk(self):
         try:
             if hasattr(self, 'signals_storage_file') and os.path.exists(self.signals_storage_file):
                 with open(self.signals_storage_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     if isinstance(data, list) and len(data) > 0:
+                        rts = float(getattr(self, "signals_reset_ts", 0.0))
+                        if rts > 0.0:
+                            data = [s for s in data if float(s.get("timestamp") or 0.0) > rts]
                         self.bookmap_signals = data[-500:]
         except Exception:
             pass
@@ -4335,13 +4360,16 @@ class OrderFlowEngine:
                 if z_name:
                     self._failed_zone_cooldowns[z_name] = time.time()
 
-    def reset_all_signals(self):
-        """Reset and wipe all active and historical Bookmap and SNR signals in memory"""
+    def reset_all_signals(self, reset_ts: Optional[float] = None):
+        """Reset and wipe all active and historical Bookmap and SNR signals in memory & persist reset_ts (v118.2)"""
+        eff_ts = max(float(reset_ts or time.time()), float(getattr(self, "signals_reset_ts", 0.0)))
+        self.signals_reset_ts = eff_ts
         self.bookmap_signals.clear()
         self.snr_valid_signals.clear()
         self._failed_zone_cooldowns.clear()
         self._last_bm_signal_time = 0.0
         self._last_snr_valid_time = 0.0
+        self._save_signals_reset_ts(eff_ts)
         try:
             if hasattr(self, 'signals_storage_file') and os.path.exists(self.signals_storage_file):
                 os.remove(self.signals_storage_file)
@@ -5074,6 +5102,7 @@ class OrderFlowEngine:
             "mtf_confluence": self._evaluate_mtf_confluence(),
             "prop_firm_shield": self._evaluate_prop_firm_shield(),
             "auto_trade": self.get_auto_trade_status(),
+            "signals_reset_ts": float(getattr(self, "signals_reset_ts", 0.0)),
             "bookmap_signals": self._evaluate_bookmap_signals() if initial else self._evaluate_bookmap_signals()[-20:],
             "snr_valid_zones": self.snr_valid_zones[-6:],
             "snr_valid_signals": self.snr_valid_signals[-500:] if initial else self.snr_valid_signals[-15:],
