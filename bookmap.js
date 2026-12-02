@@ -1427,95 +1427,53 @@ class BookmapRenderer {
   /* ─── Bookmap Multi-Palette High-Definition Thermal Color Engine ── */
 
   getThermalColor(vol) {
-
-    // Institutional Clean Heatmap: Filter ambient market-maker noise (< 22L) to preserve deep dark obsidian void
-
-    let minCut = 22.0;
-
+    // v118.9 FIX: Real Multi-Exchange L2 Depth thresholds (was 20-42 which hid 95% of real L2 levels!)
+    let minCut = 1.2;
     if (this.bmWallFilterOnly) {
-
-      minCut = 38.0;
-
+      minCut = 8.0;
     } else if (this.bmContrastMode === 'HIGH') {
-
-      minCut = 42.0; // Ultra Clean: Only major institutional walls
-
+      minCut = 6.0;
     } else if (this.bmContrastMode === 'MED') {
-
-      minCut = 22.0; // Balanced Institutional: Clear shelves & walls, zero barcode stripes
-
+      minCut = 1.5;
     } else if (this.bmContrastMode === 'LOW') {
-
-      minCut = 15.0;
-
+      minCut = 0.4;
     } else if (this.bmContrastMode === 'AUTO') {
-
-      minCut = Math.max(20.0, this._autoMinCut || 22.0);
-
+      minCut = Math.max(0.8, this._autoMinCut || 1.2);
     }
-
-
 
     if (vol < minCut) return null;
 
-
-
     let stops;
-
     if (this.bmPaletteMode === 'cyber') {
-
       stops = [
-
-        [22.0,  22,  18,  72, 0.34],  // Muted Deep Indigo
-
-        [34.0,  48,  82, 210, 0.56],  // Cyber Blue Shelf
-
-        [52.0,  56, 189, 248, 0.74],  // Neon Aqua Shelf
-
-        [72.0,   0, 245, 212, 0.86],  // Hyper Mint Major Wall
-
-        [92.0, 247,  37, 133, 0.93],  // Laser Magenta Shark Wall
-
-        [115.0, 255, 240, 250, 0.97]  // Bright Core
-
+        [ 1.2,  22,  18,  72, 0.36],
+        [ 4.0,  48,  82, 210, 0.58],
+        [ 8.0,  56, 189, 248, 0.76],
+        [16.0,   0, 245, 212, 0.88],
+        [28.0, 247,  37, 133, 0.94],
+        [45.0, 255, 240, 250, 0.98]
       ];
-
     } else if (this.bmPaletteMode === 'gold') {
-
       stops = [
-
-        [22.0,  48,  32,  10, 0.34],  // Muted Copper
-
-        [34.0, 145,  90,  14, 0.56],  // Warm Amber Shelf
-
-        [52.0, 217, 155,  18, 0.74],  // Rich Gold Shelf
-
-        [72.0, 250, 204,  21, 0.86],  // Pure Gold Major Wall
-
-        [92.0, 249, 115,  22, 0.93],  // Solar Orange Shark Wall
-
-        [115.0, 225,  29,  72, 0.97]  // Ruby Red Institutional Wall
-
+        [ 1.2,  48,  32,  10, 0.36],
+        [ 4.0, 145,  90,  14, 0.58],
+        [ 8.0, 217, 155,  18, 0.76],
+        [16.0, 250, 204,  21, 0.88],
+        [28.0, 249, 115,  22, 0.94],
+        [45.0, 225,  29,  72, 0.98]
       ];
-
     } else {
-
-      // Official Bookmap Heatmap Colormap (Black -> Deep Blue -> Cyan Blue -> WHITE -> YELLOW -> ORANGE -> DEEP RED)
-
+      // Official Bookmap Heatmap Colormap calibrated for 100% Real Combined Binance+OKX L2 Depth
       stops = [
-
-        [ 1.5,   8,  26,  46, 0.45],  // 1. Dark Navy-Black (Low Real L2 Depth)
-        [ 4.0,   5,  68, 122, 0.72],  // 2. Deep Ocean Blue
-        [ 8.0,   0, 136, 204, 0.88],  // 3. Vivid Bookmap Cyan-Blue
-        [14.0, 248, 250, 252, 0.94],  // 4. Pure White (Center Transition)
-        [22.0, 255, 230,   0, 0.96],  // 5. Vivid Yellow (High Real L2 Liquidity)
-        [34.0, 255, 119,   0, 0.98],  // 6. Fiery Orange (Major Real L2 Wall)
-        [50.0, 230,   0,   0, 0.99]   // 7. Extreme Crimson Red (Maximum Real L2 Wall!)
+        [ 1.2,   8,  26,  46, 0.45],  // 1. Dark Navy-Black (Low Real L2 Depth)
+        [ 3.5,   5,  68, 122, 0.72],  // 2. Deep Ocean Blue
+        [ 7.0,   0, 136, 204, 0.88],  // 3. Vivid Bookmap Cyan-Blue
+        [13.0, 248, 250, 252, 0.94],  // 4. Pure White (Center Transition)
+        [20.0, 255, 230,   0, 0.96],  // 5. Vivid Yellow (High Real L2 Liquidity)
+        [32.0, 255, 119,   0, 0.98],  // 6. Fiery Orange (Major Real L2 Wall)
+        [48.0, 230,   0,   0, 0.99]   // 7. Extreme Crimson Red (Maximum Real L2 Wall!)
       ];
-
     }
-
-
 
     if (vol <= stops[0][0]) {
 
@@ -1771,7 +1729,7 @@ class BookmapRenderer {
 
         const medIdx = Math.floor(vols.length * 0.65);
 
-        this._autoMinCut = Math.max(18.0, Math.min(30.0, vols[medIdx] || 22.0));
+        this._autoMinCut = Math.max(0.8, Math.min(6.0, vols[medIdx] || 1.8));
 
       }
 
