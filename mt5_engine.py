@@ -394,6 +394,7 @@ class OrderFlowEngine:
         if got_any:
             self._live_l2_bids = l2_bids
             self._live_l2_asks = l2_asks
+            self._l2_fail_count = 0
         else:
             self._l2_fail_count = getattr(self, "_l2_fail_count", 0) + 1
 
@@ -502,8 +503,8 @@ class OrderFlowEngine:
                         src = "organic_live"
 
                     if bid > 0 and ask > 0:
-                        if getattr(self, "_l2_fail_count", 0) < 2:
-                            self._poll_live_l2_depth_and_trades((bid + ask) * 0.5)
+                        # v119.0 FIX: Never permanently disable live L2 polling after transient network hiccups!
+                        self._poll_live_l2_depth_and_trades((bid + ask) * 0.5)
                         vol = self._calculate_tick_velocity_volume(bid, ask, 1.0)
                         self.is_connected = True
                         self.current_bid = bid
@@ -710,13 +711,14 @@ class OrderFlowEngine:
                 self._wall_last_touched_ts[cur_lvl] = now_ts
             cur_lvl = round(cur_lvl + 0.10, 2)
 
-        # 2. Gradual market-maker replenishment far from current price (only on live persistent_walls)
+        # 2. v119.0 FIX: Safe .get() lookup (prevents KeyError crash when persistent_walls is cleared!)
         if walls_dict is None and hasattr(self, "_target_walls") and self._target_walls:
-            for wp, nat_vol in self._target_walls.items():
-                if abs(wp - new_p) >= 1.50 and target_dict.get(wp, 0.0) < nat_vol:
+            for wp, nat_vol in list(self._target_walls.items()):
+                cur_v = target_dict.get(wp, 0.0)
+                if abs(wp - new_p) >= 1.50 and cur_v < nat_vol:
                     last_t = self._wall_last_touched_ts.get(wp, 0.0)
                     if now_ts - last_t >= 28.0:
-                        target_dict[wp] = round(min(nat_vol, target_dict[wp] + 0.45), 1)
+                        target_dict[wp] = round(min(nat_vol, cur_v + 0.45), 1)
 
     def _seed_recent_trades_history(self, current_p: float, current_ms: int):
         """Generates a realistic rolling trail of 450 historical trades across ~11 minutes (covers M1 & M5 Bookmap edge-to-edge)"""
@@ -1479,13 +1481,17 @@ class OrderFlowEngine:
         now = time.time()
         now_ms = int(now * 1000)
 
-        # Ensure synthetic structures stay empty so no fake wall ever leaks anywhere
+        # Ensure synthetic structures stay empty so no fake wall or KeyError ever occurs
         self.persistent_walls = {}
+        self._target_walls = {}
         self.spoof_walls = {}
 
         live_l2_b = getattr(self, "_live_l2_bids", None) or {}
         live_l2_a = getattr(self, "_live_l2_asks", None) or {}
-        if not live_l2_b and not live_l2_a:
+        # v119.0 FIX: Force immediate L2 refresh if EITHER side is empty or drifted > $8 away from live price!
+        has_near_bids = any((center_price - 15.0) <= bp < center_price for bp in live_l2_b)
+        has_near_asks = any(center_price < ap <= (center_price + 15.0) for ap in live_l2_a)
+        if (not has_near_bids or not has_near_asks) and (now - getattr(self, "_last_l2_fetch_ts", 0.0) >= 2.5 or not live_l2_b):
             self._last_l2_fetch_ts = 0.0
             self._poll_live_l2_depth_and_trades(center_price)
             live_l2_b = getattr(self, "_live_l2_bids", None) or {}
@@ -1637,11 +1643,17 @@ class OrderFlowEngine:
         self._update_session_volume_profile(trade_price, trade_vol, is_buy, recompute=True)
 
         # Evaluate Institutional Iceberg Orders & Passive Absorption
-        self._evaluate_iceberg_absorption(trade_price, trade_vol, is_buy, now_ms)
+        try:
+            self._evaluate_iceberg_absorption(trade_price, trade_vol, is_buy, now_ms)
+        except Exception:
+            pass
 
-        # Evaluate Spoofing (Pulling vs Stacking)
-        self._evaluate_spoofing(now_ms)
-            
+        # Evaluate Real L2 Pulling vs Stacking
+        try:
+            self._evaluate_spoofing(now_ms)
+        except Exception:
+            pass
+
         # Add Trade Bubble: clean authentic tape prints
         if trade_price != self._last_bubble_price or (now_ms - self.last_bubble_time_ms >= 150):
             # If recent_trades is empty or all trades drifted off-screen (> $6 away from trade_price), re-seed history
@@ -1652,8 +1664,11 @@ class OrderFlowEngine:
             self.last_bubble_time_ms = now_ms
             self._last_bubble_price = trade_price
 
-            # Authentic Bookmap MBO Order Consumption (eats resting walls at & swept by trade_price)
-            self._consume_liquidity_on_move(prev_bubble_p, trade_price, trade_vol, now_ms / 1000.0)
+            # Safe liquidity consumption (isolated so it can NEVER block live trades or heatmap!)
+            try:
+                self._consume_liquidity_on_move(prev_bubble_p, trade_price, trade_vol, now_ms / 1000.0)
+            except Exception:
+                pass
 
             buy_v = trade_vol if is_buy else 0.0
             sell_v = 0.0 if is_buy else trade_vol
@@ -2956,39 +2971,7 @@ class OrderFlowEngine:
             return
         self._last_spoof_eval_time = now
 
-        # Periodic Algorithmic Jerung Spoofing Simulation (every 28s - 38s)
-        if not hasattr(self, '_last_algo_spoof_sim_time'):
-            self._last_algo_spoof_sim_time = now
-        if (self.simulation_mode or self.feed_source == 'swissquote') and (now - self._last_algo_spoof_sim_time > 32.0):
-            self._last_algo_spoof_sim_time = now
-            import random
-            cur_p = self.last_price or 4125.0
-            is_pull = random.choice([True, True, False]) # 66% Pulling, 33% Stacking
-            offset = round(random.uniform(0.30, 0.90), 1)
-            side = random.choice(['ask', 'bid'])
-            spoof_p = round(cur_p + offset if side == 'ask' else cur_p - offset, 2)
-            spoof_vol = round(random.uniform(28.0, 68.0), 1)
-            
-            if is_pull:
-                self.spoof_events.append({
-                    "type": "PULLING",
-                    "side": side,
-                    "price": spoof_p,
-                    "delta_vol": spoof_vol,
-                    "badge": f"⚡ SPOOF PULL: -{spoof_vol:.0f}L @ ${spoof_p:.2f}",
-                    "desc": f"Jerung batalkan -{spoof_vol:.0f}L pesanan {'jual' if side == 'ask' else 'beli'} pada ${spoof_p:.2f} (Dinding Palsu).",
-                    "timestamp": now_ms
-                })
-            else:
-                self.spoof_events.append({
-                    "type": "STACKING",
-                    "side": side,
-                    "price": spoof_p,
-                    "delta_vol": spoof_vol,
-                    "badge": f"🧱 STACK WALL: +{spoof_vol:.0f}L @ ${spoof_p:.2f}",
-                    "desc": f"Dinding jerung diperkukuh +{spoof_vol:.0f}L pesanan {'jual' if side == 'ask' else 'beli'} pada ${spoof_p:.2f}.",
-                    "timestamp": now_ms
-                })
+        # v119.0: Synthetic 32s spoof simulation removed — 100% real L2 pulling/stacking only
 
         old_snap = self._depth_snapshots_buffer[0]
         cur_p = self.last_price
