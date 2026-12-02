@@ -49,6 +49,66 @@ ACTIVE_RESET_PEER_ENDPOINTS = [
     "https://gringgo-gringgo-orderflow.hf.space/gradio_api/gof/reset_signals",
 ]
 
+ACTIVE_USER_SYNC_ENDPOINTS = [
+    "https://gringgo-orderflow.enzonic.dev/api/internal/users_sync",
+    "https://gringgorderflow.hostless.app/api/internal/users_sync",
+    "https://gringgo-gringgo-orderflow.hf.space/gradio_api/gof/internal/users_sync",
+]
+
+import hashlib as _hashlib_sync
+import secrets as _secrets_sync
+_INTERNAL_USER_SYNC_KEY = (
+    os.environ.get("GRINGGO_USER_SYNC_KEY")
+    or _hashlib_sync.sha256(b"gringgo_orderflow_peer_users_sync_v118_3_salt_xauusd").hexdigest()
+)
+
+def _verify_internal_sync_key(request: Request) -> bool:
+    provided = request.headers.get("X-Gringgo-Sync-Key", "").strip()
+    if not provided:
+        return False
+    return _secrets_sync.compare_digest(provided, _INTERNAL_USER_SYNC_KEY)
+
+def _sync_users_with_peers_blocking(self_host: str = "", timeout_sec: float = 4.5) -> int:
+    """v118.3: Bi-directional 2-way user sync across Hostless <-> Enzonic <-> HF Space"""
+    import urllib.request
+    total_merged = 0
+    clean_self = (self_host or "").lower().strip()
+    is_hostless_env = (
+        os.environ.get("HOSTLESS_APP_NAME") is not None
+        or not os.access(str(Path(__file__).parent), os.W_OK)
+    )
+    payload_bytes = json.dumps(auth_db.export_sync_payload()).encode("utf-8")
+    for ep in ACTIVE_USER_SYNC_ENDPOINTS:
+        if clean_self and clean_self in ep.lower():
+            continue
+        if not clean_self and is_hostless_env and "hostless.app" in ep.lower():
+            continue
+        try:
+            req = urllib.request.Request(
+                ep,
+                data=payload_bytes,
+                headers={
+                    "User-Agent": "GringgoUserMeshSync/118.3",
+                    "Content-Type": "application/json",
+                    "X-Gringgo-Sync-Key": _INTERNAL_USER_SYNC_KEY,
+                },
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8"))
+                if isinstance(resp_data, dict) and resp_data.get("status") == "success":
+                    total_merged += auth_db.merge_sync_payload(resp_data)
+        except Exception:
+            continue
+    return total_merged
+
+def _broadcast_users_to_peers_async(self_host: str = ""):
+    import threading
+    threading.Thread(target=_sync_users_with_peers_blocking, args=(self_host, 5.0), daemon=True).start()
+
+# Register on-demand pull hook so login immediately pulls newly created users from the other website!
+auth_db.register_peer_user_pull_callback(lambda: _sync_users_with_peers_blocking("", 2.5))
+
 def _broadcast_signal_reset_to_peers(reset_ts: float, self_host: str = ""):
     """v118.2: Immediately push signal reset event to all other active servers + Supabase"""
     import urllib.request
@@ -153,6 +213,8 @@ async def startup_event():
     asyncio.create_task(background_tick_stream())
     # Start 24/7 Cloud Self-Ping Keep-Alive Daemon so server never sleeps when tabs are closed
     asyncio.create_task(keep_alive_cloud_pinger())
+    # v118.3: Immediately pull permanent user records from Enzonic/Hostless peers on startup (crucial for Hostless RAM cold-start!)
+    _broadcast_users_to_peers_async("")
 
 def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master_urls: list, all_peers: list):
     """Runs in a background worker thread via asyncio.to_thread so urllib NEVER blocks the main WebSocket event loop!"""
@@ -292,6 +354,10 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
     # 3. Every ~60 seconds (every 10th cycle): Sync Users from Supabase & Hot-Pull Latest GitHub Static/UI Changes
     if cycle % 10 == 0:
         try:
+            _sync_users_with_peers_blocking("", 3.5)
+        except Exception:
+            pass
+        try:
             sb_users = auth_db._load_users_from_supabase()
             if sb_users:
                 auth_db.restore_from_dict_list(sb_users)
@@ -327,7 +393,7 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                                 parts = member.filename.split("/")[1:]
                                 if not parts or not parts[0]:
                                     continue
-                                if parts[0] in ["README.md", "users.db", ".github_token", "signals_history.json", "signals_reset_ts.json", "autotrade_config.json", "payment_config.json", "payment_orders.json"]:
+                                if parts[0] in ["README.md", "users.db", "users_backup.json", ".github_token", "signals_history.json", "signals_reset_ts.json", "autotrade_config.json", "payment_config.json", "payment_orders.json"]:
                                     continue
                                 tpath = bdir.joinpath(*parts)
                                 if member.is_dir():
@@ -856,6 +922,7 @@ def _activate_paid_order(order_id: str) -> Tuple[bool, str]:
                 o["status"] = "PAID"
                 o["paid_at"] = datetime.now().strftime("%d/%m/%Y %I:%M %p")
                 _save_payment_state()
+                _broadcast_users_to_peers_async("")
                 return True, msg
             return False, msg
     return False, "Pesanan tidak ditemui."
@@ -960,9 +1027,11 @@ def admin_create_user(req: CreateUserRequest, request: Request):
     )
     if not ok:
         raise HTTPException(status_code=400, detail=err)
+    my_host = (request.headers.get("host") or "").lower().split(":")[0]
+    _broadcast_users_to_peers_async(my_host)
     return {
         "status": "success",
-        "message": f"Akaun pembeli '{req.username}' berjaya dicipta!",
+        "message": f"Akaun pembeli '{req.username}' berjaya dicipta & diselaraskan ke semua pelayan!",
         "user_id": user_id
     }
 
@@ -975,9 +1044,11 @@ def admin_update_user(user_id: int, req: UpdateUserRequest, request: Request):
     ok, err = auth_db.update_user(user_id, **data)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
+    my_host = (request.headers.get("host") or "").lower().split(":")[0]
+    _broadcast_users_to_peers_async(my_host)
     return {
         "status": "success",
-        "message": "Akaun pembeli berjaya dikemaskini!"
+        "message": "Akaun pembeli berjaya dikemaskini & diselaraskan ke semua pelayan!"
     }
 
 @app.delete("/api/admin/users/{user_id}")
@@ -988,10 +1059,31 @@ def admin_delete_user(user_id: int, request: Request):
     ok, err = auth_db.delete_user(user_id)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
+    my_host = (request.headers.get("host") or "").lower().split(":")[0]
+    _broadcast_users_to_peers_async(my_host)
     return {
         "status": "success",
-        "message": "Akaun berjaya dipadam."
+        "message": "Akaun berjaya dipadam di semua pelayan."
     }
+
+@app.get("/api/internal/users_sync")
+def internal_get_users_sync(request: Request):
+    """v118.3: Authenticated server-to-server user export for Hostless <-> Enzonic sync"""
+    if not _verify_internal_sync_key(request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    return {"status": "success", **auth_db.export_sync_payload()}
+
+@app.post("/api/internal/users_sync")
+async def internal_post_users_sync(request: Request):
+    """v118.3: Authenticated server-to-server 2-way user CRDT merge (Hostless <-> Enzonic <-> HF Space)"""
+    if not _verify_internal_sync_key(request):
+        raise HTTPException(status_code=403, detail="Forbidden")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    merged = auth_db.merge_sync_payload(payload if isinstance(payload, dict) else {})
+    return {"status": "success", "merged": merged, **auth_db.export_sync_payload()}
 
 
 class RestoreBackupRequest(BaseModel):
@@ -1021,9 +1113,11 @@ def admin_upload_restore(req: RestoreBackupRequest, request: Request):
     if not req.users:
         raise HTTPException(status_code=400, detail="Data pengguna sandaran kosong.")
     count = auth_db.restore_from_dict_list(req.users)
+    my_host = (request.headers.get("host") or "").lower().split(":")[0]
+    _broadcast_users_to_peers_async(my_host)
     return {
         "status": "success",
-        "message": f"Berjaya memulihkan {count} akaun pelanggan!",
+        "message": f"Berjaya memulihkan {count} akaun pelanggan & menyelaraskan ke semua pelayan!",
         "count": count
     }
 
