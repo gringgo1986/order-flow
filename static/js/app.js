@@ -396,12 +396,7 @@ class App {
       btnClrSig.addEventListener('click', async () => {
         if (confirm('Adakah anda pasti mahu memadamkan semua rekod isyarat dan menetapkan semula jurnal ke sifar (0)?')) {
           this._signalsResetTime = Date.now();
-          try {
-            localStorage.setItem('gringgo_signals_reset_ts', this._signalsResetTime.toString());
-          } catch (e) {}
-
           this.signalsList = [];
-          this._saveSignals();
 
           if (this.bookmap && this.bookmap._bmSignalsHistory) {
             this.bookmap._bmSignalsHistory = [];
@@ -416,9 +411,6 @@ class App {
               const resetData = await resetRes.json();
               if (resetData && resetData.signals_reset_ts) {
                 this._signalsResetTime = Math.floor(parseFloat(resetData.signals_reset_ts) * 1000);
-                try {
-                  localStorage.setItem('gringgo_signals_reset_ts', this._signalsResetTime.toString());
-                } catch (e) {}
               }
             }
           } catch (e) {
@@ -4275,56 +4267,13 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
   }
 
   _initSignalsTracker() {
+    // v118.4: Zero browser cache for Signal Journal — Server is the 100% single source of truth!
     try {
-      this._signalsResetTime = parseInt(localStorage.getItem('gringgo_signals_reset_ts') || '0', 10);
-      const saved = localStorage.getItem('gringgo_signals_journal');
-      if (saved) {
-        this.signalsList = JSON.parse(saved);
-        // Automatically upgrade raw trigger labels in history to proper SNR levels
-        if (this.signalsList && Array.isArray(this.signalsList)) {
-          this.signalsList.forEach(sig => {
-            if (sig.type === 'TRAPPED SELLERS AT LOW' || sig.type === 'ICEBERG BID ABSORPTION') {
-              sig.type = '🎯 [BOOKMAP] H1 SNR SUPPORT';
-            } else if (sig.type === 'TRAPPED BUYERS AT HIGH' || sig.type === 'ICEBERG ASK ABSORPTION') {
-              sig.type = '🎯 [BOOKMAP] H4 SNR RESISTANCE';
-            } else if (sig.type && (sig.type.startsWith('WHALE BID WALL') || sig.type.startsWith('WHALE ASK WALL'))) {
-              sig.type = '🎯 [BOOKMAP] M30 SNR SUPPORT';
-            }
-            // v101.0: Repair historical signals where Auto-BE overwrote slPrice with entryPrice
-            const ePrice = parseFloat(sig.entryPrice || 0);
-            if (ePrice > 0) {
-              const isBuySig = sig.direction === 'BUY';
-              const trueInitialSl = +(isBuySig ? ePrice - 5.00 : ePrice + 5.00).toFixed(2);
-              if (!sig.initialSlPrice || Math.abs(sig.initialSlPrice - ePrice) < 0.05) {
-                sig.initialSlPrice = (sig.slPrice && Math.abs(sig.slPrice - ePrice) >= 0.50) ? sig.slPrice : trueInitialSl;
-              }
-              sig.slPrice = sig.initialSlPrice;
-            }
-          });
-        }
-      }
-    } catch (e) {
-      this.signalsList = [];
-    }
-
-    if (!this.signalsList) {
-      this.signalsList = [];
-    }
-
-    if (this.signalsList && this.signalsList.length > 1) {
-      const cleanList = [];
-      const asc = [...this.signalsList].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-      for (const s of asc) {
-        const isDup = cleanList.some(c =>
-          c.direction === s.direction &&
-          Math.abs((c.timestamp || 0) - (s.timestamp || 0)) < 120000 &&
-          Math.abs((c.entryPrice || 0) - (s.entryPrice || 0)) <= 3.00
-        );
-        if (!isDup) cleanList.push(s);
-      }
-      this.signalsList = cleanList.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-      this._saveSignals();
-    }
+      localStorage.removeItem('gringgo_signals_journal');
+      localStorage.removeItem('gringgo_signals_reset_ts');
+    } catch (e) {}
+    this._signalsResetTime = 0;
+    this.signalsList = [];
     this._initAutoTradeControls();
     this._renderSignalsUI();
     this._fetchServerSignals();
@@ -4337,9 +4286,6 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     if (srvMs > (this._signalsResetTime || 0) + 500) {
       const hadSignals = Array.isArray(this.signalsList) && this.signalsList.length > 0;
       this._signalsResetTime = srvMs;
-      try {
-        localStorage.setItem('gringgo_signals_reset_ts', String(srvMs));
-      } catch (e) {}
       if (Array.isArray(serverSignals) && serverSignals.length === 0) {
         this.signalsList = [];
       } else if (Array.isArray(this.signalsList)) {
@@ -4348,7 +4294,6 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       } else {
         this.signalsList = [];
       }
-      this._saveSignals();
       if (this.bookmap && Array.isArray(this.bookmap._bmSignalsHistory)) {
         this.bookmap._bmSignalsHistory = this.bookmap._bmSignalsHistory.filter(s => ((s.timestamp || 0) * 1000) > srvMs);
       }
@@ -4375,16 +4320,19 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       if (data && data.signals_reset_ts) {
         this._applyRemoteSignalReset(data.signals_reset_ts, true, Array.isArray(data.signals) ? data.signals : null);
       }
-      if (data && Array.isArray(data.signals) && data.signals.length > 0) {
-        this._evaluateSignals({ bookmap_signals: data.signals, auto_trade: data.auto_trade, signals_reset_ts: data.signals_reset_ts });
+      if (data && Array.isArray(data.signals)) {
+        if (data.signals.length === 0) {
+          this.signalsList = [];
+          this._renderSignalsUI();
+        } else {
+          this._evaluateSignals({ bookmap_signals: data.signals, auto_trade: data.auto_trade, signals_reset_ts: data.signals_reset_ts });
+        }
       }
     } catch (e) {}
   }
 
   _saveSignals() {
-    try {
-      localStorage.setItem('gringgo_signals_journal', JSON.stringify(this.signalsList));
-    } catch (e) {}
+    // v118.4: Intentionally disabled — signals are stored exclusively on the server (no browser cache)
   }
 
   addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50 }) {
