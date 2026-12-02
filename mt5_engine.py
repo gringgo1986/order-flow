@@ -1130,6 +1130,15 @@ class OrderFlowEngine:
             if cur < (avg_v * 0.55) and cur < prev_v * 0.75 and cur < next_v * 0.75:
                 lvn_levels.append(sorted_items[i]["price"])
 
+        # v118.9 FIX: Always send SVP buckets CENTERED around live price (not sorted_items[-45:] which sliced off live price!)
+        ref_live_p = float(self.last_price or dpoc or 0.0)
+        if ref_live_p > 100.0:
+            near_buckets = [x for x in sorted_items if abs(float(x.get("price", 0.0)) - ref_live_p) <= 35.0]
+            if not near_buckets:
+                near_buckets = sorted_items[-140:]
+        else:
+            near_buckets = sorted_items[-140:]
+
         self.session_vp_summary = {
             "dpoc": round(dpoc, 2),
             "vah": round(vah, 2),
@@ -1137,7 +1146,7 @@ class OrderFlowEngine:
             "max_bucket_vol": round(max_v, 1),
             "total_volume": round(total_vol, 1),
             "lvn_levels": lvn_levels[-6:],
-            "buckets": sorted_items[-45:]
+            "buckets": near_buckets
         }
 
     def _evaluate_iceberg_absorption(self, price: float, volume: float, is_buy: bool, now_ms: int):
@@ -1482,8 +1491,8 @@ class OrderFlowEngine:
             live_l2_b = getattr(self, "_live_l2_bids", None) or {}
             live_l2_a = getattr(self, "_live_l2_asks", None) or {}
 
-        # Periodically refresh 24h real SVP every 10 minutes so volume profile stays aligned with real exchange klines
-        if now - getattr(self, "_last_real_svp_seed_ts", 0.0) > 600.0 and center_price > 100:
+        # v118.9: Seed real 24h SVP immediately if empty/sparse, and refresh every 10 minutes
+        if (len(self.session_vp_buckets) < 15 or (now - getattr(self, "_last_real_svp_seed_ts", 0.0) > 600.0)) and center_price > 100:
             self._last_real_svp_seed_ts = now
             import threading
             threading.Thread(target=self._seed_real_session_volume_profile, args=(center_price,), daemon=True).start()
