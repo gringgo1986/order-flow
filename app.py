@@ -278,15 +278,9 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                         engine.candles = merged_c[-1000:]
 
                     if isinstance(data.get("order_book_bids"), dict) and data["order_book_bids"]:
-                        for k, v in data["order_book_bids"].items():
-                            fk = round(float(k), 2)
-                            engine.order_book_bids[f"{fk:.2f}"] = float(v)
-                            engine.persistent_walls[fk] = float(v)
+                        engine.order_book_bids = {f"{round(float(k), 2):.2f}": float(v) for k, v in data["order_book_bids"].items() if float(v) > 0}
                     if isinstance(data.get("order_book_asks"), dict) and data["order_book_asks"]:
-                        for k, v in data["order_book_asks"].items():
-                            fk = round(float(k), 2)
-                            engine.order_book_asks[f"{fk:.2f}"] = float(v)
-                            engine.persistent_walls[fk] = float(v)
+                        engine.order_book_asks = {f"{round(float(k), 2):.2f}": float(v) for k, v in data["order_book_asks"].items() if float(v) > 0}
                     if isinstance(data.get("recent_trades"), list) and data["recent_trades"]:
                         by_id = { (t.get("id") or t.get("timestamp")): t for t in engine.recent_trades if isinstance(t, dict) }
                         for pt in data["recent_trades"]:
