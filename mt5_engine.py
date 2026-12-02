@@ -2976,11 +2976,11 @@ class OrderFlowEngine:
 
     def _get_macro_trend_state(self, price: float) -> Dict[str, Any]:
         """
-        v109.0 Institutional Macro Trend & Structure Detector:
-        Computes EMA 21, EMA 50, 60-bar net slope, Session VWAP bias, and 30-bar High/Low breakout state
-        so the signal engine NEVER catches a falling knife during a slow stair-step -700 pip selloff.
+        v117.0 Institutional Multi-Hour Macro Trend & Structure Detector:
+        Uses 240-bar horizon (EMA 21, EMA 50, EMA 150, 2-hour net slope, Session VWAP & Daily Open)
+        so brief 15-minute M1 bounces NEVER trick the engine into catching falling knives during a -$95 selloff.
         """
-        bars = self.candles[-90:] if self.candles else []
+        bars = self.candles[-240:] if self.candles else []
         closes = [float(b.get("close", price)) for b in bars]
         if self.current_candle:
             closes.append(float(self.current_candle.get("close", price)))
@@ -2997,42 +2997,49 @@ class OrderFlowEngine:
             return round(e, 2)
 
         ema21 = calc_ema(closes[-60:], 21)
-        ema50 = calc_ema(closes[-90:], 50)
+        ema50 = calc_ema(closes[-140:], 50)
+        ema150 = calc_ema(closes[-240:], 150)
         vwap_val = float(self.current_vwap) if self.current_vwap > 0 else price
         daily_open = float((self.sessions_data or {}).get("daily_open") or price)
 
         bars_60 = bars[-60:] if len(bars) >= 10 else bars
         slope_60 = round(price - float(bars_60[0].get("open", price)), 2) if bars_60 else 0.0
 
+        bars_120 = bars[-120:] if len(bars) >= 20 else bars_60
+        slope_120 = round(price - float(bars_120[0].get("open", price)), 2) if bars_120 else slope_60
+
         bars_30 = bars[-30:] if len(bars) >= 6 else bars
         low_30 = min((float(b.get("low", price)) for b in bars_30), default=price)
         high_30 = max((float(b.get("high", price)) for b in bars_30), default=price)
 
-        # Strict Macro Trend Classification
+        # Strict Multi-Hour Macro Trend Classification (resistant to M1 micro-bounces!)
         bear_score = 0
         bull_score = 0
-        if price < ema21 - 0.30: bear_score += 1
-        elif price > ema21 + 0.30: bull_score += 1
+        if price < ema21 - 0.35: bear_score += 1
+        elif price > ema21 + 0.35: bull_score += 1
 
-        if price < ema50 - 0.60: bear_score += 2
-        elif price > ema50 + 0.60: bull_score += 2
+        if price < ema50 - 0.80: bear_score += 2
+        elif price > ema50 + 0.80: bull_score += 2
 
-        if ema21 < ema50 - 0.40: bear_score += 2
-        elif ema21 > ema50 + 0.40: bull_score += 2
+        if price < ema150 - 1.50: bear_score += 3
+        elif price > ema150 + 1.50: bull_score += 3
+
+        if ema50 < ema150 - 0.50: bear_score += 2
+        elif ema50 > ema150 + 0.50: bull_score += 2
 
         if price < vwap_val - 1.20: bear_score += 2
         elif price > vwap_val + 1.20: bull_score += 2
 
-        if slope_60 <= -5.00: bear_score += 2
-        elif slope_60 >= 5.00: bull_score += 2
+        if slope_120 <= -6.00 or slope_60 <= -5.00: bear_score += 2
+        elif slope_120 >= 6.00 or slope_60 >= 5.00: bull_score += 2
 
         if price < daily_open - 3.00: bear_score += 1
         elif price > daily_open + 3.00: bull_score += 1
 
         trend = "NEUTRAL"
-        if bear_score >= 4 and bear_score > bull_score + 2:
+        if bear_score >= 5 and bear_score > bull_score + 2:
             trend = "BEARISH"
-        elif bull_score >= 4 and bull_score > bear_score + 2:
+        elif bull_score >= 5 and bull_score > bear_score + 2:
             trend = "BULLISH"
 
         return {
@@ -3041,8 +3048,10 @@ class OrderFlowEngine:
             "bull_score": bull_score,
             "ema21": ema21,
             "ema50": ema50,
+            "ema150": ema150,
             "vwap": vwap_val,
             "slope_60": slope_60,
+            "slope_120": slope_120,
             "low_30": low_30,
             "high_30": high_30,
             "at_fresh_low": (price <= low_30 + 0.85),
@@ -3062,10 +3071,14 @@ class OrderFlowEngine:
         8. [NEW v101.0] Super-Trend Lock Filter: Blocks counter-trend signals on M15, M30, and H1 when a macro trend (>=$11.50 surge or 2+ opposite TP2+ winners) is active.
         9. [NEW v101.0] LOT BANK + SVP(LOT) Confluence Gate: Requires resting institutional Bank Liquidity Wall + SVP Volume Node support on minor/medium timeframes.
         """
-        # 1. Anti-Hedging: Block opposing signal while an active trade is running
+        # 1. [v117.0] Smart Anti-Hedging (NO 19-Hour Deadlock!):
+        # Only block opposing direction if a fresh ACTIVE trade (< 10 min old, not yet TP1/BE) is open.
+        # Allows SELL to trigger immediately when trend flips Bearish even if an old BUY is still trailing!
         opposing = "SELL" if direction == "BUY" else "BUY"
         has_opposing_active = any(
-            s.get("direction") == opposing and s.get("status") in ("ACTIVE", "BE_HIT", "TP1_HIT")
+            s.get("direction") == opposing
+            and s.get("status") == "ACTIVE"
+            and (now - float(s.get("timestamp") or 0) < 600.0)
             for s in self.bookmap_signals[-15:]
         )
         if has_opposing_active:
@@ -3087,8 +3100,8 @@ class OrderFlowEngine:
                 if s_status in ("ACTIVE", "BE_HIT") or (now - s_ts < 1200.0):
                     return False
 
-            # 3. Post-SL Broken Price Radius Penalty: If an SL_HIT occurred within ±$4.50 in the last 20 minutes, block re-entry
-            if s_dir == direction and s_status == "SL_HIT" and abs(s_price - price) <= 4.50 and (now - s_ts < 1200.0):
+            # 3. [v117.0] Post-SL Broken Price Radius Penalty: If SL_HIT occurred within ±$6.00 in last 30 minutes, block re-entry!
+            if s_dir == direction and s_status == "SL_HIT" and abs(s_price - price) <= 6.00 and (now - s_ts < 1800.0):
                 return False
 
         # 4. Named Zone SL Cooldown (20 min penalty after SL hit)
@@ -3233,61 +3246,65 @@ class OrderFlowEngine:
             if wall_near < 50.0 or not svp_near["is_strong_svp"]:
                 return False
 
-        # 12. [v109.0] ANTI-FALLING-KNIFE CIRCUIT BREAKER (Sekat Serta-Merta Selepas 2 Kali SL Searah!):
-        # Eliminates stair-step selloff losses (e.g. 36 consecutive BUY losses while Gold drops -$70 / -700 pips).
+        # 12. [v117.0] IRON-CLAD 60-MIN 2-SL CIRCUIT BREAKER (Anti-Stair-Step Falling-Knife Shield):
+        # After 2 same-direction SL_HITs in 2 hours, HARD-LOCK that losing direction for 60 minutes.
+        # Can ONLY unlock if price genuinely breaks BOTH EMA 50 AND Session VWAP by >= $3.00 (immune to 15-min M1 bounces!).
         macro = self._get_macro_trend_state(price)
         recent_same_dir_sls = []
-        for s in reversed(self.bookmap_signals[-25:]):
+        for s in reversed(self.bookmap_signals[-35:]):
             s_ts = float(s.get("timestamp") or 0)
-            if now - s_ts > 5400.0:  # 90-minute rolling audit window
+            if now - s_ts > 7200.0:  # 2-hour rolling audit window
                 break
             if s.get("direction") == direction and s.get("status") == "SL_HIT":
                 recent_same_dir_sls.append(s)
 
         if len(recent_same_dir_sls) >= 2:
             last_sl_ts = float(recent_same_dir_sls[0].get("timestamp") or 0)
-            # Lock out this losing direction for 45 minutes UNLESS price has clearly broken structure (BOS above EMA21 + VWAP for BUY, or below for SELL)
-            if now - last_sl_ts < 2700.0:
-                has_bos_recovery = (
-                    (direction == "BUY" and price > macro["ema21"] + 0.80 and price >= macro["vwap"] - 0.50 and c and c.get("close", price) > c.get("open", price) and c.get("delta", 0) > 10.0)
+            if now - last_sl_ts < 3600.0:  # 60-minute hard lockout!
+                has_true_macro_bos = (
+                    (direction == "BUY" and price > macro["ema50"] + 3.00 and price > macro["vwap"] + 2.00 and c and c.get("close", price) > c.get("open", price) and c.get("delta", 0) > 12.0)
                     or
-                    (direction == "SELL" and price < macro["ema21"] - 0.80 and price <= macro["vwap"] + 0.50 and c and c.get("close", price) < c.get("open", price) and c.get("delta", 0) < -10.0)
+                    (direction == "SELL" and price < macro["ema50"] - 3.00 and price < macro["vwap"] - 2.00 and c and c.get("close", price) < c.get("open", price) and c.get("delta", 0) < -12.0)
                 )
-                if not has_bos_recovery:
+                if not has_true_macro_bos:
                     return False
 
-        # Also NEVER re-enter BUY below the previous failed BUY's SL price while trend is BEARISH (and vice versa for SELL)!
+        # NEVER re-enter BUY below previous failed BUY's SL + $2.50 while trend is BEARISH (and vice versa for SELL)!
         if recent_same_dir_sls:
             last_sl_price = float(recent_same_dir_sls[0].get("initial_sl") or recent_same_dir_sls[0].get("sl") or 0)
             last_sl_ts = float(recent_same_dir_sls[0].get("timestamp") or 0)
-            if now - last_sl_ts < 3600.0 and last_sl_price > 0:
-                if direction == "BUY" and price <= last_sl_price + 1.50 and macro["trend"] == "BEARISH":
+            if now - last_sl_ts < 5400.0 and last_sl_price > 0:
+                if direction == "BUY" and price <= last_sl_price + 2.50 and macro["trend"] == "BEARISH":
                     return False
-                if direction == "SELL" and price >= last_sl_price - 1.50 and macro["trend"] == "BULLISH":
+                if direction == "SELL" and price >= last_sl_price - 2.50 and macro["trend"] == "BULLISH":
                     return False
 
-        # 13. [v109.0] MACRO TREND LOCK (EMA 21 + EMA 50 + Session VWAP + 1-Hour Slope):
-        # Blocks counter-trend BUY when Gold is in a confirmed Macro Downtrend (and counter-trend SELL in Macro Uptrend).
-        # Especially strict for M15, M30, H1, CLUSTER, and DDBTC 1M1 setups.
+        # 13. [v117.0] STRICT MACRO TREND LOCK (EMA 50 + EMA 150 + Session VWAP + 2-Hour Slope):
+        # 100% FORBIDS counter-trend M15 SNR, 1 Makan 1 (DDBTC), and H1 entries against a confirmed Macro Trend!
         if direction == "BUY" and macro["trend"] == "BEARISH":
-            # Only allow a rare macro counter-trend BUY if it is a genuine strong reversal (green candle + strong positive delta + >=$1.20 off 30-bar low + >=75L Bank Wall)
+            if is_minor_m15_zone or ("H1" in z_upper) or ("CLUSTER" in z_upper) or ("4-PILLAR" in z_upper):
+                return False
             strong_bull_reversal = (
                 is_macro_htf_zone
-                and (price >= macro["low_30"] + 1.20)
-                and wall_near >= 75.0
-                and c and (c.get("close", price) > c.get("open", price) + 0.35)
-                and (c.get("delta", 0) >= 15.0)
+                and (price >= macro["low_30"] + 2.00)
+                and wall_near >= 80.0
+                and svp_near["is_strong_svp"]
+                and c and (c.get("close", price) > c.get("open", price) + 0.45)
+                and (c.get("delta", 0) >= 18.0)
             )
             if not strong_bull_reversal:
                 return False
 
         if direction == "SELL" and macro["trend"] == "BULLISH":
+            if is_minor_m15_zone or ("H1" in z_upper) or ("CLUSTER" in z_upper) or ("4-PILLAR" in z_upper):
+                return False
             strong_bear_reversal = (
                 is_macro_htf_zone
-                and (price <= macro["high_30"] - 1.20)
-                and wall_near >= 75.0
-                and c and (c.get("close", price) < c.get("open", price) - 0.35)
-                and (c.get("delta", 0) <= -15.0)
+                and (price <= macro["high_30"] - 2.00)
+                and wall_near >= 80.0
+                and svp_near["is_strong_svp"]
+                and c and (c.get("close", price) < c.get("open", price) - 0.45)
+                and (c.get("delta", 0) <= -18.0)
             )
             if not strong_bear_reversal:
                 return False
@@ -3393,8 +3410,9 @@ class OrderFlowEngine:
                     has_candle_rejection = (c.get("high", p) - c.get("close", p) >= 0.25 and c.get("delta", 0) <= -6.0)
                     if has_candle_rejection and "DELTA REJECT" not in of_evidence:
                         of_evidence.append("DELTA REJECT")
-                    # Require at least 1 strong Order Flow trigger + candle rejection (no more blind 2MV entries!)
-                    if len(of_evidence) >= 1 and (len(of_evidence) >= 2 or has_candle_rejection):
+                    # [v117.0] Strict 1M1 Quality Gate: 15-min cooldown + NEVER fight Bullish Macro Trend + >=2 Orderflow Confluences!
+                    macro_1m1 = self._get_macro_trend_state(p)
+                    if (now - self._last_snr_valid_time >= 900.0) and macro_1m1["trend"] != "BULLISH" and len(of_evidence) >= 2 and has_candle_rejection:
                         zone_label = f"DDBTC RES (${z['zone_low']:.2f}-${z['zone_high']:.2f})"
                         if self._can_emit_signal("SELL", p, zone_label, now):
                             z["tested_count"] += 1
@@ -3432,7 +3450,9 @@ class OrderFlowEngine:
                     has_candle_rejection = (c.get("close", p) - c.get("low", p) >= 0.25 and c.get("delta", 0) >= 6.0)
                     if has_candle_rejection and "DELTA REJECT" not in of_evidence:
                         of_evidence.append("DELTA REJECT")
-                    if len(of_evidence) >= 1 and (len(of_evidence) >= 2 or has_candle_rejection):
+                    # [v117.0] Strict 1M1 Quality Gate: 15-min cooldown + NEVER fight Bearish Macro Trend + >=2 Orderflow Confluences!
+                    macro_1m1 = self._get_macro_trend_state(p)
+                    if (now - self._last_snr_valid_time >= 900.0) and macro_1m1["trend"] != "BEARISH" and len(of_evidence) >= 2 and has_candle_rejection:
                         zone_label = f"DDBTC SUP (${z['zone_low']:.2f}-${z['zone_high']:.2f})"
                         if self._can_emit_signal("BUY", p, zone_label, now):
                             z["tested_count"] += 1
@@ -3679,6 +3699,31 @@ class OrderFlowEngine:
         ]
         supply_levels = [s for s in supply_levels if s.get("p") and s["p"] > 0]
 
+        # [v117.0] ROLE REVERSAL (SBR / RBS): Broken Support becomes SELL Resistance in Bearish Trend, Broken Resistance becomes BUY Support in Bullish Trend!
+        macro_rr = self._get_macro_trend_state(p)
+        for old_sig in reversed(self.bookmap_signals[-25:]):
+            os_ts = float(old_sig.get("timestamp") or 0)
+            if now - os_ts > 10800.0:  # Within last 3 hours
+                break
+            os_p = float(old_sig.get("price") or 0)
+            if old_sig.get("status") == "SL_HIT" and os_p > 0:
+                if old_sig.get("direction") == "BUY" and macro_rr["trend"] == "BEARISH" and p <= os_p + 0.60:
+                    supply_levels.append({"p": os_p, "name": "H1 SBR RESISTANCE (ROLE REVERSAL)"})
+                elif old_sig.get("direction") == "SELL" and macro_rr["trend"] == "BULLISH" and p >= os_p - 0.60:
+                    demand_levels.append({"p": os_p, "name": "H1 RBS SUPPORT (ROLE REVERSAL)"})
+
+        # Also add dynamic EMA 21 / EMA 50 / VWAP Trend-Continuation Supply/Demand Zones so SELL triggers smoothly during downtrends!
+        if macro_rr["trend"] == "BEARISH":
+            if macro_rr["ema21"] >= p - 0.50:
+                supply_levels.append({"p": macro_rr["ema21"], "name": "H1 TREND EMA21 RESISTANCE"})
+            if macro_rr["ema50"] >= p - 0.50:
+                supply_levels.append({"p": macro_rr["ema50"], "name": "H1 TREND EMA50 RESISTANCE"})
+        elif macro_rr["trend"] == "BULLISH":
+            if macro_rr["ema21"] <= p + 0.50:
+                demand_levels.append({"p": macro_rr["ema21"], "name": "H1 TREND EMA21 SUPPORT"})
+            if macro_rr["ema50"] <= p + 0.50:
+                demand_levels.append({"p": macro_rr["ema50"], "name": "H1 TREND EMA50 SUPPORT"})
+
         # Precision Location Gate Tolerance: ±$1.55 on Gold (15.5 pips)
         tol = 1.55
         active_demand = next((d for d in demand_levels if abs(d["p"] - p) <= tol), None)
@@ -3789,12 +3834,13 @@ class OrderFlowEngine:
 
                 if macro["trend"] == "BEARISH":
                     # Check if price pulled back up to touch EMA 21, Session VWAP, or dPOC and is now rejecting downwards
-                    near_ema21 = (abs(p - macro["ema21"]) <= 1.25) or (c_high >= macro["ema21"] - 0.35 and p <= macro["ema21"] + 0.50)
-                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.35 and p <= macro["vwap"] + 0.50)
-                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.10 and p <= dpoc_p + 0.40)
-                    bear_reject = (c_close < c_open - 0.15) and (c_delta <= -6.0) and (c_high - c_close >= 0.20)
-                    if (near_ema21 or near_vwap or near_dpoc) and bear_reject:
-                        pb_lvl = "EMA21" if near_ema21 else ("VWAP" if near_vwap else "dPOC")
+                    near_ema21 = (abs(p - macro["ema21"]) <= 1.35) or (c_high >= macro["ema21"] - 0.35 and p <= macro["ema21"] + 0.55)
+                    near_ema50 = (abs(p - macro["ema50"]) <= 1.45) or (c_high >= macro["ema50"] - 0.35 and p <= macro["ema50"] + 0.55)
+                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.45 and p <= macro["vwap"] + 0.55)
+                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.20 and p <= dpoc_p + 0.45)
+                    bear_reject = (c_close < c_open - 0.12) and (c_delta <= -4.5) and (c_high - c_close >= 0.18)
+                    if (near_ema21 or near_ema50 or near_vwap or near_dpoc) and bear_reject:
+                        pb_lvl = "EMA21" if near_ema21 else ("EMA50" if near_ema50 else ("VWAP" if near_vwap else "dPOC"))
                         pb_zone = f"TREND CONT PULLBACK SELL ({pb_lvl})"
                         of_c = self._get_orderflow_confluences("SELL", p, now_ms, ask_wall)
                         if self._can_emit_signal("SELL", p, pb_zone, now):
@@ -3825,12 +3871,13 @@ class OrderFlowEngine:
                             self._last_bm_signal_dir = "SELL"
 
                 elif macro["trend"] == "BULLISH":
-                    near_ema21 = (abs(p - macro["ema21"]) <= 1.25) or (c_low <= macro["ema21"] + 0.35 and p >= macro["ema21"] - 0.50)
-                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.35 and p >= macro["vwap"] - 0.50)
-                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.10 and p >= dpoc_p - 0.40)
-                    bull_reject = (c_close > c_open + 0.15) and (c_delta >= 6.0) and (c_close - c_low >= 0.20)
-                    if (near_ema21 or near_vwap or near_dpoc) and bull_reject:
-                        pb_lvl = "EMA21" if near_ema21 else ("VWAP" if near_vwap else "dPOC")
+                    near_ema21 = (abs(p - macro["ema21"]) <= 1.35) or (c_low <= macro["ema21"] + 0.35 and p >= macro["ema21"] - 0.55)
+                    near_ema50 = (abs(p - macro["ema50"]) <= 1.45) or (c_low <= macro["ema50"] + 0.35 and p >= macro["ema50"] - 0.55)
+                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.45 and p >= macro["vwap"] - 0.55)
+                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.20 and p >= dpoc_p - 0.45)
+                    bull_reject = (c_close > c_open + 0.12) and (c_delta >= 4.5) and (c_close - c_low >= 0.18)
+                    if (near_ema21 or near_ema50 or near_vwap or near_dpoc) and bull_reject:
+                        pb_lvl = "EMA21" if near_ema21 else ("EMA50" if near_ema50 else ("VWAP" if near_vwap else "dPOC"))
                         pb_zone = f"TREND CONT PULLBACK BUY ({pb_lvl})"
                         of_c = self._get_orderflow_confluences("BUY", p, now_ms, bid_wall)
                         if self._can_emit_signal("BUY", p, pb_zone, now):
