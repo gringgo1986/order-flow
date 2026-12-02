@@ -294,47 +294,161 @@ class OrderFlowEngine:
 
     def _poll_live_l2_depth_and_trades(self, ref_mid: float):
         """
-        Fetches genuine real-time Level-2 Order Book depth & AggTrades from Binance Spot Gold (PAXGUSDT)
-        or MT5 DOM, normalizing relative price offsets onto XAUUSD so resting walls & trade sizes
-        reflect live institutional order book dynamics.
+        v118.7: 100% REAL Multi-Exchange Gold Level-2 Order Book Depth (ZERO fake/synthetic walls!).
+        Aggregates live resting limit orders in exact Troy Ounces (oz, 1.0x uninflated) from:
+        1. Binance Spot Gold (PAXGUSDT, 500 levels via data-api.binance.vision + api.binance.com fallback)
+        2. OKX Tether Gold (XAUT-USDT, 200 levels)
+        3. Local MT5 Market Book (DOM) when connected
         """
         now = time.time()
         if now - getattr(self, "_last_l2_fetch_ts", 0.0) < 2.2:
             return
         self._last_l2_fetch_ts = now
 
+        l2_bids: Dict[float, float] = {}
+        l2_asks: Dict[float, float] = {}
+        got_any = False
+
+        # 1. Binance Spot Gold (PAXGUSDT, 500 real bid/ask levels)
+        for b_url in (
+            "https://data-api.binance.vision/api/v3/depth?symbol=PAXGUSDT&limit=500",
+            "https://api.binance.com/api/v3/depth?symbol=PAXGUSDT&limit=500",
+        ):
+            try:
+                req = urllib.request.Request(b_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=2.0) as resp:
+                    depth = json.loads(resp.read().decode())
+                    raw_bids = depth.get("bids", [])
+                    raw_asks = depth.get("asks", [])
+                    if raw_bids and raw_asks:
+                        paxg_mid = (float(raw_bids[0][0]) + float(raw_asks[0][0])) * 0.5
+                        for p_str, q_str in raw_bids:
+                            offset = float(p_str) - paxg_mid
+                            if -26.0 <= offset <= -0.02:
+                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                                qty_oz = float(q_str)
+                                if qty_oz > 0:
+                                    l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + qty_oz, 2)
+                        for p_str, q_str in raw_asks:
+                            offset = float(p_str) - paxg_mid
+                            if 0.02 <= offset <= 26.0:
+                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                                qty_oz = float(q_str)
+                                if qty_oz > 0:
+                                    l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + qty_oz, 2)
+                        got_any = True
+                        break
+            except Exception:
+                continue
+
+        # 2. OKX Tether Gold (XAUT-USDT, 200 real bid/ask levels)
         try:
-            req = urllib.request.Request(
-                'https://api.binance.com/api/v3/depth?symbol=PAXGUSDT&limit=50',
-                headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+            req_okx = urllib.request.Request(
+                "https://www.okx.com/api/v5/market/books?instId=XAUT-USDT&sz=200",
+                headers={"User-Agent": "Mozilla/5.0"},
             )
-            with urllib.request.urlopen(req, timeout=1.1) as resp:
-                depth = json.loads(resp.read().decode())
-                raw_bids = depth.get("bids", [])
-                raw_asks = depth.get("asks", [])
-                if raw_bids and raw_asks:
-                    best_b = float(raw_bids[0][0])
-                    best_a = float(raw_asks[0][0])
-                    paxg_mid = (best_b + best_a) * 0.5
-                    l2_bids = {}
-                    l2_asks = {}
-                    for p_str, q_str in raw_bids:
-                        offset = round(float(p_str) - paxg_mid, 1)
-                        if -12.0 <= offset <= -0.1:
-                            target_p = round(round((ref_mid + offset) * 10) / 10.0, 2)
-                            # Convert PAXG oz depth into institutional Gold lot equivalent
-                            lots = round(float(q_str) * 4.8, 1)
-                            l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + lots, 1)
-                    for p_str, q_str in raw_asks:
-                        offset = round(float(p_str) - paxg_mid, 1)
-                        if 0.1 <= offset <= 12.0:
-                            target_p = round(round((ref_mid + offset) * 10) / 10.0, 2)
-                            lots = round(float(q_str) * 4.8, 1)
-                            l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + lots, 1)
-                    self._live_l2_bids = l2_bids
-                    self._live_l2_asks = l2_asks
+            with urllib.request.urlopen(req_okx, timeout=2.0) as resp:
+                okx_data = json.loads(resp.read().decode()).get("data", [])
+                if okx_data:
+                    raw_bids = okx_data[0].get("bids", [])
+                    raw_asks = okx_data[0].get("asks", [])
+                    if raw_bids and raw_asks:
+                        xaut_mid = (float(raw_bids[0][0]) + float(raw_asks[0][0])) * 0.5
+                        for row in raw_bids:
+                            offset = float(row[0]) - xaut_mid
+                            if -26.0 <= offset <= -0.02:
+                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                                qty_oz = float(row[1])
+                                if qty_oz > 0:
+                                    l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + qty_oz, 2)
+                        for row in raw_asks:
+                            offset = float(row[0]) - xaut_mid
+                            if 0.02 <= offset <= 26.0:
+                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                                qty_oz = float(row[1])
+                                if qty_oz > 0:
+                                    l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + qty_oz, 2)
+                        got_any = True
         except Exception:
+            pass
+
+        # 3. Local MT5 Broker DOM if connected
+        if self.is_connected and not self.simulation_mode and mt5 is not None:
+            try:
+                book_items = mt5.market_book_get(self.symbol)
+                if book_items:
+                    for item in book_items:
+                        tp = round(round(float(item.price) * 10.0) / 10.0, 2)
+                        vol_oz = float(getattr(item, "volume_real", 0.0) or getattr(item, "volume", 0.0))
+                        if vol_oz <= 0:
+                            continue
+                        if item.type == getattr(mt5, "BOOK_TYPE_BUY", 2):
+                            l2_bids[tp] = round(l2_bids.get(tp, 0.0) + vol_oz, 2)
+                            got_any = True
+                        elif item.type == getattr(mt5, "BOOK_TYPE_SELL", 1):
+                            l2_asks[tp] = round(l2_asks.get(tp, 0.0) + vol_oz, 2)
+                            got_any = True
+            except Exception:
+                pass
+
+        if got_any:
+            self._live_l2_bids = l2_bids
+            self._live_l2_asks = l2_asks
+        else:
             self._l2_fail_count = getattr(self, "_l2_fail_count", 0) + 1
+
+    def _seed_real_session_volume_profile(self, ref_price: float) -> bool:
+        """
+        v118.7: Seed 100% REAL 24-Hour Session Volume Profile (SVP) from live Binance PAXGUSDT 5m klines
+        using genuine total volume (k[5]) and genuine aggressive taker-buy volume (k[9]).
+        ZERO synthetic filler — price levels never traded today remain genuinely 0!
+        """
+        if not ref_price or ref_price <= 100:
+            return False
+        for k_url in (
+            "https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=288",
+            "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=288",
+        ):
+            try:
+                req = urllib.request.Request(k_url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=3.5) as resp:
+                    klines = json.loads(resp.read().decode())
+                if klines and len(klines) >= 12:
+                    last_close = float(klines[-1][4])
+                    p_offset = round(ref_price - last_close, 2)
+                    new_buckets: Dict[str, Dict[str, float]] = {}
+                    step = 0.50
+                    for k in klines:
+                        lo = float(k[3]) + p_offset
+                        hi = float(k[2]) + p_offset
+                        tot_v = float(k[5])
+                        buy_v = min(tot_v, max(0.0, float(k[9])))
+                        sell_v = max(0.0, tot_v - buy_v)
+                        if tot_v <= 0:
+                            continue
+                        p0 = round(math.floor(lo / step) * step, 2)
+                        p1 = round(math.floor(hi / step) * step, 2)
+                        n_steps = max(1, int(round((p1 - p0) / step)) + 1)
+                        b_per = buy_v / n_steps
+                        s_per = sell_v / n_steps
+                        for s_idx in range(n_steps):
+                            bp = round(p0 + s_idx * step, 2)
+                            bk = f"{bp:.2f}"
+                            if bk not in new_buckets:
+                                new_buckets[bk] = {"price": bp, "buy": 0.0, "sell": 0.0, "total": 0.0}
+                            b_obj = new_buckets[bk]
+                            b_obj["buy"] = round(b_obj["buy"] + b_per, 3)
+                            b_obj["sell"] = round(b_obj["sell"] + s_per, 3)
+                            b_obj["total"] = round(b_obj["buy"] + b_obj["sell"], 3)
+                    if new_buckets:
+                        self.session_vp_buckets = new_buckets
+                        self._recompute_session_vp_summary()
+                        self._last_real_svp_seed_ts = time.time()
+                        print(f"[Real SVP v118.7] Seeded {len(new_buckets)} genuine 24h Gold volume buckets from PAXGUSDT!")
+                        return True
+            except Exception:
+                continue
+        return False
 
     def _swissquote_poller_loop(self):
         """Dedicated high-speed multi-source feed engine (Swissquote + Binance Spot Gold L2 + Organic Stream)"""
@@ -899,20 +1013,14 @@ class OrderFlowEngine:
             except Exception:
                 pass
 
-        # Seed Session Volume Profile from recent_trades if buckets are still empty
+        # v118.7: Seed 100% REAL 24h Gold Session Volume Profile from live PAXGUSDT 5m klines (zero synthetic filler!)
         if not self.session_vp_buckets:
-            for tr in self.recent_trades:
-                self._update_session_volume_profile(tr["price"], tr["volume"], tr["side"] == "buy", recompute=False)
+            seeded_real = self._seed_real_session_volume_profile(base_price)
+            if not seeded_real:
+                for tr in self.recent_trades:
+                    self._update_session_volume_profile(tr["price"], tr["volume"], tr["side"] == "buy", recompute=False)
         self._recompute_session_vp_summary()
-
-        # Reinforce persistent walls at key HTF benchmarks (PDH, PDL, Daily Open, Asian H/L, M15/M30/H1/H4/H8 SNR)
-        for key_lvl in (ah, al, lh, ll, pdh, pdl, daily_open, m15_res, m15_sup, m30_res, m30_sup, h1_res, h1_sup, h4_res, h4_sup, h8_res, h8_sup):
-            lvl_10 = round(round(key_lvl * 10) / 10.0, 2)
-            if lvl_10 in self.persistent_walls:
-                self.persistent_walls[lvl_10] = round(min(96.0, self.persistent_walls[lvl_10] + 34.0), 1)
-                for adj in (round(lvl_10 - 0.10, 2), round(lvl_10 + 0.10, 2)):
-                    if adj in self.persistent_walls:
-                        self.persistent_walls[adj] = round(min(58.0, self.persistent_walls[adj] + 14.0), 1)
+        # v118.7: Synthetic persistent_walls SNR wall injection permanently disabled (100% real L2 only)
 
         self.sessions_data = {
             "active_session": self._get_current_session_name(),
@@ -1352,73 +1460,43 @@ class OrderFlowEngine:
 
     def _synthesize_book_depth(self, center_price: float):
         """
-        Generate institutional multi-level Depth of Market combining:
-        1. Real-Time Level-2 Order Book depth (from live market feed when available)
-        2. Asymmetric Persistent Institutional Walls (with Real Order Consumption)
-        3. Selective Institutional Spoofing / Pulling lifecycle
+        v118.7: 100% REAL Multi-Exchange Level-2 Order Book Depth ONLY.
+        - ZERO fake $5/$10 persistent_walls
+        - ZERO fake 24s spoof_walls
+        - ZERO sin/cos artificial breathing
+        Populates order_book_bids & order_book_asks strictly from live Binance PAXGUSDT + OKX XAUT-USDT + MT5 DOM.
         """
         center_price = round(center_price, 2)
-        anchor_price = round(round(center_price * 10) / 10.0, 2)
-        
-        # Initialize or recenter persistent walls if not yet initialized or price moved out of range
-        if not self.persistent_walls or (anchor_price not in self.persistent_walls):
-            self._init_persistent_walls(anchor_price)
-            
         now = time.time()
         now_ms = int(now * 1000)
-        
-        # Selective institutional shark spoofing event (every 24 seconds, max 1 spoof wall at a time)
-        if now - self.last_depth_update_time > 24.0:
-            self.last_depth_update_time = now
-            self.spoof_walls.clear()
-            spoof_offset = round(0.90 + (int(now) % 14) * 0.10, 2)
-            is_ask_spoof = (int(now) % 2 == 0)
-            spoof_p = round(anchor_price + (spoof_offset if is_ask_spoof else -spoof_offset), 2)
-            self.spoof_walls[spoof_p] = {
-                "vol": round(58.0 + (int(now) % 34), 1),
-                "expire": now + 18.0
-            }
-        
-        bids = {}
-        asks = {}
-        step = 0.10
-        t = now
+
+        # Ensure synthetic structures stay empty so no fake wall ever leaks anywhere
+        self.persistent_walls = {}
+        self.spoof_walls = {}
+
         live_l2_b = getattr(self, "_live_l2_bids", None) or {}
         live_l2_a = getattr(self, "_live_l2_asks", None) or {}
-        
-        for i in range(1, 130):
-            bid_p = round(anchor_price - (i * step), 2)
-            ask_p = round(anchor_price + (i * step), 2)
-            
-            # Base consumed wall volume
-            b_vol = self.persistent_walls.get(bid_p, 9.5)
-            a_vol = self.persistent_walls.get(ask_p, 9.5)
+        if not live_l2_b and not live_l2_a:
+            self._last_l2_fetch_ts = 0.0
+            self._poll_live_l2_depth_and_trades(center_price)
+            live_l2_b = getattr(self, "_live_l2_bids", None) or {}
+            live_l2_a = getattr(self, "_live_l2_asks", None) or {}
 
-            # Blend real Level-2 order book depth when present (capped to keep non-wall ticks clean)
-            if bid_p in live_l2_b:
-                l2_v = live_l2_b[bid_p]
-                if b_vol >= 26.0 or l2_v >= 28.0:
-                    b_vol = min(136.0, b_vol * 0.65 + l2_v * 0.60)
-            if ask_p in live_l2_a:
-                l2_v = live_l2_a[ask_p]
-                if a_vol >= 26.0 or l2_v >= 28.0:
-                    a_vol = min(136.0, a_vol * 0.65 + l2_v * 0.60)
-            
-            # Check spoof walls
-            if bid_p in self.spoof_walls:
-                b_vol += self.spoof_walls[bid_p]["vol"]
-            if ask_p in self.spoof_walls:
-                a_vol += self.spoof_walls[ask_p]["vol"]
-                
-            # Organic subtle breathing (±4.5%)
-            b_factor = 1.0 + 0.045 * math.sin(t * 0.38 + i * 0.27)
-            a_factor = 1.0 + 0.045 * math.cos(t * 0.38 + i * 0.27)
-            
-            b_key = f"{bid_p:.2f}"
-            a_key = f"{ask_p:.2f}"
-            bids[b_key] = round(max(4.0, b_vol * b_factor), 1)
-            asks[a_key] = round(max(4.0, a_vol * a_factor), 1)
-            
+        # Periodically refresh 24h real SVP every 10 minutes so volume profile stays aligned with real exchange klines
+        if now - getattr(self, "_last_real_svp_seed_ts", 0.0) > 600.0 and center_price > 100:
+            self._last_real_svp_seed_ts = now
+            import threading
+            threading.Thread(target=self._seed_real_session_volume_profile, args=(center_price,), daemon=True).start()
+
+        bids: Dict[str, float] = {}
+        asks: Dict[str, float] = {}
+        for bp, bv in live_l2_b.items():
+            if bv > 0 and bp < center_price and (center_price - bp) <= 26.0:
+                bids[f"{bp:.2f}"] = round(float(bv), 2)
+        for ap, av in live_l2_a.items():
+            if av > 0 and ap > center_price and (ap - center_price) <= 26.0:
+                asks[f"{ap:.2f}"] = round(float(av), 2)
+
         self.order_book_bids = bids
         self.order_book_asks = asks
         
@@ -2911,25 +2989,25 @@ class OrderFlowEngine:
             cur_v = self.order_book_asks.get(p_k, 0.0)
             p = float(p_k)
             diff = cur_v - old_v
-            # If wall dropped by >= 22L and price was not right at this level -> PULLING (spoof)
-            if diff <= -22.0 and abs(cur_p - p) > 0.15:
+            # v118.7: Detect genuine live L2 order pulling (>= 8 oz pulled) & stacking (>= 10 oz added)
+            if diff <= -8.0 and abs(cur_p - p) > 0.15:
                 self.spoof_events.append({
                     "type": "PULLING",
                     "side": "ask",
                     "price": p,
                     "delta_vol": round(abs(diff), 1),
-                    "badge": f"⚡ SPOOF PULL: -{abs(diff):.0f}L @ ${p:.2f}",
-                    "desc": f"Jerung batalkan -{abs(diff):.0f}L pesanan jual pada ${p:.2f} (Spoofing).",
+                    "badge": f"⚡ L2 PULL: -{abs(diff):.1f}oz @ ${p:.2f}",
+                    "desc": f"Pesanan limit jual sebenar dibatalkan -{abs(diff):.1f}oz pada ${p:.2f}.",
                     "timestamp": now_ms
                 })
-            elif diff >= 25.0:
+            elif diff >= 10.0:
                 self.spoof_events.append({
                     "type": "STACKING",
                     "side": "ask",
                     "price": p,
                     "delta_vol": round(diff, 1),
-                    "badge": f"🧱 STACK WALL: +{diff:.0f}L @ ${p:.2f}",
-                    "desc": f"Dinding jerung diperkukuh +{diff:.0f}L pesanan jual pada ${p:.2f}.",
+                    "badge": f"🧱 L2 STACK: +{diff:.1f}oz @ ${p:.2f}",
+                    "desc": f"Pesanan limit jual sebenar ditambah +{diff:.1f}oz pada ${p:.2f}.",
                     "timestamp": now_ms
                 })
 
@@ -2938,24 +3016,24 @@ class OrderFlowEngine:
             cur_v = self.order_book_bids.get(p_k, 0.0)
             p = float(p_k)
             diff = cur_v - old_v
-            if diff <= -22.0 and abs(cur_p - p) > 0.15:
+            if diff <= -8.0 and abs(cur_p - p) > 0.15:
                 self.spoof_events.append({
                     "type": "PULLING",
                     "side": "bid",
                     "price": p,
                     "delta_vol": round(abs(diff), 1),
-                    "badge": f"⚡ SPOOF PULL: -{abs(diff):.0f}L @ ${p:.2f}",
-                    "desc": f"Jerung batalkan -{abs(diff):.0f}L pesanan beli pada ${p:.2f} (Spoofing).",
+                    "badge": f"⚡ L2 PULL: -{abs(diff):.1f}oz @ ${p:.2f}",
+                    "desc": f"Pesanan limit beli sebenar dibatalkan -{abs(diff):.1f}oz pada ${p:.2f}.",
                     "timestamp": now_ms
                 })
-            elif diff >= 25.0:
+            elif diff >= 10.0:
                 self.spoof_events.append({
                     "type": "STACKING",
                     "side": "bid",
                     "price": p,
                     "delta_vol": round(diff, 1),
-                    "badge": f"🧱 STACK WALL: +{diff:.0f}L @ ${p:.2f}",
-                    "desc": f"Dinding jerung diperkukuh +{diff:.0f}L pesanan beli pada ${p:.2f}.",
+                    "badge": f"🧱 L2 STACK: +{diff:.1f}oz @ ${p:.2f}",
+                    "desc": f"Pesanan limit beli sebenar ditambah +{diff:.1f}oz pada ${p:.2f}.",
                     "timestamp": now_ms
                 })
 
@@ -3033,11 +3111,11 @@ class OrderFlowEngine:
         svp_info = self._get_local_svp_info(p)
         svp_lots = svp_info["svp_lots"]
 
-        # 0. Primary LOT BANK + SVP(LOT) Overlap Confluence (v101.0 Master Upgrade)
-        if wall_vol >= 60.0 and svp_info["is_strong_svp"]:
-            confluences.append(f"BANK {wall_vol:.0f}L + SVP {max(120.0, svp_lots):.0f}L")
-        elif wall_vol >= 48.0:
-            confluences.append(f"DINDING {wall_vol:.0f}L")
+        # 0. Primary 100% Real L2 Depth + Real SVP Overlap Confluence (v118.7)
+        if wall_vol >= 14.0 and svp_info["is_strong_svp"]:
+            confluences.append(f"L2 {wall_vol:.0f}oz + SVP {svp_lots:.0f}oz")
+        elif wall_vol >= 10.0:
+            confluences.append(f"DINDING L2 {wall_vol:.0f}oz")
 
         # 1. Iceberg Passive Absorption within ±$1.35
         if any(ic.get("bias") == direction and abs(ic.get("price", 0) - p) <= 1.35 for ic in self.iceberg_orders):
