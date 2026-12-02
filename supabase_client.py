@@ -165,7 +165,45 @@ class SupabaseClient:
 
     def load_latest_signals(self, limit: int = 100) -> List[Dict[str, Any]]:
         """Load confirmed signals for chart overlays (up to 5 days)"""
-        return self.get("signals_history", f"order=timestamp.desc&limit={limit}")
+        return self.get("signals_history", f"type=neq.__SIGNALS_RESET_MARKER__&order=timestamp.desc&limit={limit}")
+
+    def save_signals_reset_ts(self, reset_ts: float) -> bool:
+        """Persist global signals_reset_ts sentinel across all cloud servers"""
+        if not self.is_connected or not reset_ts or reset_ts <= 0:
+            return False
+        try:
+            self.delete("signals_history", "type=eq.__SIGNALS_RESET_MARKER__")
+            record = {
+                "timestamp": int(reset_ts),
+                "type": "__SIGNALS_RESET_MARKER__",
+                "direction": "RESET",
+                "price": 0.0,
+                "sl": 0.0,
+                "tp1": 0.0,
+                "badge": f"{float(reset_ts):.3f}"
+            }
+            return self.post("signals_history", record)
+        except Exception:
+            return False
+
+    def load_signals_reset_ts(self) -> float:
+        """Fetch latest global signals_reset_ts sentinel from Supabase"""
+        if not self.is_connected:
+            return 0.0
+        try:
+            rows = self.get("signals_history", "type=eq.__SIGNALS_RESET_MARKER__&order=timestamp.desc&limit=1")
+            if rows and isinstance(rows, list):
+                row = rows[0]
+                badge = row.get("badge")
+                if badge:
+                    try:
+                        return float(badge)
+                    except Exception:
+                        pass
+                return float(row.get("timestamp") or 0.0)
+        except Exception:
+            pass
+        return 0.0
 
     # ─── User Management Sync Methods (Admin Panel to Cloud DB) ───
 
