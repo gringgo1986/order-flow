@@ -81,6 +81,12 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 BACKUP_JSON_PATH = Path(__file__).parent / "users_backup.json"
+_PEER_USER_PULL_CALLBACK = None
+
+def register_peer_user_pull_callback(fn):
+    """Register callback (from app.py) to pull latest users from Hostless/Enzonic peers on-demand"""
+    global _PEER_USER_PULL_CALLBACK
+    _PEER_USER_PULL_CALLBACK = fn
 
 # ─── Supabase Cloud DB User Sync Helpers ─────────────────────────
 def _get_supabase_client():
@@ -134,19 +140,148 @@ def _sync_all_to_supabase():
         print(f"[Supabase Sync All] {e}")
 # ─────────────────────────────────────────────────────────────────
 
-def export_backup_json() -> str:
-    """Exports all users (excluding sessions) to users_backup.json for persistence across deploys"""
-    try:
-        conn = get_connection()
-        c = conn.cursor()
-        c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes FROM users")
-        users = [dict(r) for r in c.fetchall()]
-        conn.close()
+def export_sync_payload() -> Dict[str, Any]:
+    """v118.3: Export all user accounts + deletion tombstones for 2-way Hostless <-> Enzonic sync"""
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes, COALESCE(updated_at, 0.0) AS updated_at FROM users")
+    users = [dict(r) for r in c.fetchall()]
+    c.execute("SELECT username, deleted_at FROM deleted_users")
+    deleted_map = {str(r["username"]).lower(): float(r["deleted_at"] or 0.0) for r in c.fetchall()}
+    conn.close()
+    return {
+        "users": users,
+        "deleted_users": deleted_map,
+    }
 
+def merge_sync_payload(payload: Dict[str, Any]) -> int:
+    """v118.3: Conflict-free Last-Write-Wins (CRDT) merge of users & deletions without kicking active sessions"""
+    if not isinstance(payload, dict):
+        return 0
+    remote_users = payload.get("users") or []
+    remote_deleted = payload.get("deleted_users") or {}
+    if not isinstance(remote_users, list):
+        remote_users = []
+    if not isinstance(remote_deleted, dict):
+        remote_deleted = {}
+
+    conn = get_connection()
+    c = conn.cursor()
+    changed = 0
+    invalidated_user_ids = set()
+
+    # 1. Load local tombstones & merge newer remote tombstones
+    c.execute("SELECT username, deleted_at FROM deleted_users")
+    local_deleted = {str(r["username"]).lower(): float(r["deleted_at"] or 0.0) for r in c.fetchall()}
+
+    for del_u, del_ts_raw in remote_deleted.items():
+        u_low = str(del_u or "").strip().lower()
+        if not u_low or u_low == "admin":
+            continue
+        del_ts = float(del_ts_raw or 0.0)
+        if del_ts <= 0.0:
+            continue
+        if del_ts > local_deleted.get(u_low, 0.0):
+            local_deleted[u_low] = del_ts
+            c.execute("INSERT OR REPLACE INTO deleted_users (username, deleted_at) VALUES (?, ?)", (u_low, del_ts))
+            changed += 1
+        # If local user exists with older updated_at (and is not root admin), delete it
+        c.execute("SELECT id, role, COALESCE(updated_at, 0.0) AS updated_at FROM users WHERE LOWER(username) = ?", (u_low,))
+        lrow = c.fetchone()
+        if lrow and str(lrow["role"]).lower() != "admin" and float(lrow["updated_at"] or 0.0) < del_ts:
+            invalidated_user_ids.add(lrow["id"])
+            c.execute("DELETE FROM sessions WHERE user_id = ?", (lrow["id"],))
+            c.execute("DELETE FROM users WHERE id = ?", (lrow["id"],))
+            changed += 1
+
+    # 2. Merge remote users using UPDATE (preserves row id & active sessions) or INSERT for new users
+    for ru in remote_users:
+        if not isinstance(ru, dict):
+            continue
+        uname = str(ru.get("username") or "").strip()
+        phash = str(ru.get("password_hash") or "").strip()
+        if not uname or not phash:
+            continue
+        u_low = uname.lower()
+        ru_upd = float(ru.get("updated_at") or 0.0)
+        del_ts = local_deleted.get(u_low, 0.0)
+        if u_low != "admin" and del_ts > 0.0 and ru_upd <= del_ts:
+            continue
+
+        c.execute("SELECT * FROM users WHERE LOWER(username) = ?", (u_low,))
+        lrow = c.fetchone()
+        if not lrow:
+            c.execute("""
+            INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                uname,
+                phash,
+                ru.get("full_name", uname),
+                ru.get("role", "member"),
+                ru.get("plan", "Bulanan 30 Hari"),
+                ru.get("created_at", datetime.datetime.utcnow().isoformat()),
+                ru.get("expires_at", "never"),
+                int(ru.get("is_active", 1)),
+                ru.get("last_login"),
+                ru.get("notes", ""),
+                ru_upd,
+            ))
+            changed += 1
+        else:
+            l_upd = float(lrow["updated_at"] or 0.0)
+            # Also adopt newer last_login even if metadata wasn't edited
+            l_ll = str(lrow["last_login"] or "")
+            r_ll = str(ru.get("last_login") or "")
+            best_ll = r_ll if r_ll > l_ll else (lrow["last_login"] or ru.get("last_login"))
+
+            if ru_upd > l_upd + 0.01:
+                new_active = int(ru.get("is_active", 1))
+                c.execute("""
+                UPDATE users
+                SET password_hash = ?, full_name = ?, role = ?, plan = ?, created_at = ?, expires_at = ?, is_active = ?, last_login = ?, notes = ?, updated_at = ?
+                WHERE id = ?
+                """, (
+                    phash,
+                    ru.get("full_name", lrow["full_name"]),
+                    ru.get("role", lrow["role"]),
+                    ru.get("plan", lrow["plan"]),
+                    ru.get("created_at", lrow["created_at"]),
+                    ru.get("expires_at", lrow["expires_at"]),
+                    new_active,
+                    best_ll,
+                    ru.get("notes", lrow["notes"]),
+                    ru_upd,
+                    lrow["id"],
+                ))
+                if not new_active:
+                    invalidated_user_ids.add(lrow["id"])
+                    c.execute("DELETE FROM sessions WHERE user_id = ?", (lrow["id"],))
+                changed += 1
+            elif r_ll > l_ll:
+                c.execute("UPDATE users SET last_login = ? WHERE id = ?", (best_ll, lrow["id"]))
+                changed += 1
+
+    conn.commit()
+    conn.close()
+
+    if invalidated_user_ids:
+        for k_sid in [k for k, v in list(_FAST_SESSION_CACHE.items()) if v[1].get("id") in invalidated_user_ids]:
+            _FAST_SESSION_CACHE.pop(k_sid, None)
+
+    if changed > 0:
+        export_backup_json()
+    return changed
+
+def export_backup_json() -> str:
+    """Exports all users + tombstones (excluding sessions) to users_backup.json for persistence across deploys"""
+    try:
+        payload = export_sync_payload()
         data = {
-            "version": 1,
+            "version": 2,
             "exported_at": datetime.datetime.utcnow().isoformat(),
-            "users": users
+            "users": payload["users"],
+            "deleted_users": payload["deleted_users"],
         }
         with open(BACKUP_JSON_PATH, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
@@ -156,43 +291,70 @@ def export_backup_json() -> str:
         return ""
 
 def restore_backup_json() -> int:
-    """Restores users from users_backup.json if database is newly initialized"""
+    """Restores users & tombstones from users_backup.json if database is newly initialized"""
     if not BACKUP_JSON_PATH.exists():
         return 0
     try:
         with open(BACKUP_JSON_PATH, "r", encoding="utf-8") as f:
             data = json.load(f)
         users = data.get("users", [])
-        if not users:
+        deleted_users = data.get("deleted_users", {})
+        if not users and not deleted_users:
             return 0
-        return restore_from_dict_list(users)
+        return merge_sync_payload({"users": users, "deleted_users": deleted_users})
     except Exception as e:
         print(f"[Auth] Error restoring backup JSON: {e}")
         return 0
 
 def restore_from_dict_list(users: List[Dict[str, Any]]) -> int:
-    """Inserts or updates users from a list of dicts"""
+    """Inserts or updates users from a list of dicts without destroying active sessions"""
+    import time as _t
+    now_ts = _t.time()
     conn = get_connection()
     c = conn.cursor()
     count = 0
     for u in users:
         if not u.get("username") or not u.get("password_hash"):
             continue
-        c.execute("""
-        INSERT OR REPLACE INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (
-            u["username"],
-            u["password_hash"],
-            u.get("full_name", u["username"]),
-            u.get("role", "member"),
-            u.get("plan", "Bulanan 30 Hari"),
-            u.get("created_at", datetime.datetime.utcnow().isoformat()),
-            u.get("expires_at", "never"),
-            u.get("is_active", 1),
-            u.get("last_login"),
-            u.get("notes", "")
-        ))
+        u_upd = float(u.get("updated_at") or now_ts)
+        c.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?)", (u["username"],))
+        ex = c.fetchone()
+        if ex:
+            c.execute("""
+            UPDATE users
+            SET password_hash = ?, full_name = ?, role = ?, plan = ?, created_at = ?, expires_at = ?, is_active = ?, last_login = ?, notes = ?, updated_at = ?
+            WHERE id = ?
+            """, (
+                u["password_hash"],
+                u.get("full_name", u["username"]),
+                u.get("role", "member"),
+                u.get("plan", "Bulanan 30 Hari"),
+                u.get("created_at", datetime.datetime.utcnow().isoformat()),
+                u.get("expires_at", "never"),
+                int(u.get("is_active", 1)),
+                u.get("last_login"),
+                u.get("notes", ""),
+                u_upd,
+                ex["id"],
+            ))
+        else:
+            c.execute("""
+            INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                u["username"],
+                u["password_hash"],
+                u.get("full_name", u["username"]),
+                u.get("role", "member"),
+                u.get("plan", "Bulanan 30 Hari"),
+                u.get("created_at", datetime.datetime.utcnow().isoformat()),
+                u.get("expires_at", "never"),
+                int(u.get("is_active", 1)),
+                u.get("last_login"),
+                u.get("notes", ""),
+                u_upd,
+            ))
+        c.execute("DELETE FROM deleted_users WHERE username = ?", (u["username"].strip().lower(),))
         count += 1
     conn.commit()
     conn.close()
@@ -216,7 +378,22 @@ def init_db():
         expires_at TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
         last_login TEXT,
-        notes TEXT
+        notes TEXT,
+        updated_at REAL NOT NULL DEFAULT 0
+    )
+    """)
+
+    # Safe migration for existing SQLite databases on Enzonic
+    try:
+        c.execute("ALTER TABLE users ADD COLUMN updated_at REAL NOT NULL DEFAULT 0")
+    except Exception:
+        pass
+
+    # Deletion tombstones table for 2-way Hostless <-> Enzonic sync
+    c.execute("""
+    CREATE TABLE IF NOT EXISTS deleted_users (
+        username TEXT PRIMARY KEY,
+        deleted_at REAL NOT NULL
     )
     """)
 
@@ -284,22 +461,41 @@ def authenticate(username: str, password: str) -> Tuple[bool, Optional[Dict[str,
     row = c.fetchone()
     if not row:
         conn.close()
-        # Try pulling latest users from Supabase Cloud DB in case user was just created on another server
+        # v118.3: Try pulling latest users from peer servers (Hostless <-> Enzonic) AND Supabase before failing!
+        if _PEER_USER_PULL_CALLBACK:
+            try:
+                _PEER_USER_PULL_CALLBACK()
+            except Exception:
+                pass
         sb_users = _load_users_from_supabase()
         if sb_users:
             restore_from_dict_list(sb_users)
-            conn = get_connection()
-            c = conn.cursor()
-            c.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username.strip(),))
-            row = c.fetchone()
+        conn = get_connection()
+        c = conn.cursor()
+        c.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username.strip(),))
+        row = c.fetchone()
         if not row:
             conn.close()
             return False, None, "ID Pengguna tidak ditemui. Sila semak semula."
 
     user = dict(row)
     if not verify_password(password, user["password_hash"]):
-        conn.close()
-        return False, None, "Kata laluan tidak sah. Sila cuba lagi."
+        # Retry once after pulling peer updates in case Admin just changed password on the other website
+        if _PEER_USER_PULL_CALLBACK:
+            try:
+                conn.close()
+                _PEER_USER_PULL_CALLBACK()
+                conn = get_connection()
+                c = conn.cursor()
+                c.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE", (username.strip(),))
+                row2 = c.fetchone()
+                if row2:
+                    user = dict(row2)
+            except Exception:
+                pass
+        if not verify_password(password, user["password_hash"]):
+            conn.close()
+            return False, None, "Kata laluan tidak sah. Sila cuba lagi."
 
     if not user["is_active"]:
         conn.close()
@@ -463,10 +659,12 @@ def create_user(
     conn = get_connection()
     c = conn.cursor()
     try:
+        import time as _t
+        now_ts = _t.time()
         p_hash = hash_password(password)
         c.execute("""
-        INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, notes)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, notes, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             username,
             p_hash,
@@ -476,8 +674,10 @@ def create_user(
             now.isoformat(),
             expires_at,
             1,
-            notes.strip()
+            notes.strip(),
+            now_ts
         ))
+        c.execute("DELETE FROM deleted_users WHERE username = ?", (username.lower(),))
         conn.commit()
         user_id = c.lastrowid
         conn.close()
@@ -549,9 +749,14 @@ def update_user(user_id: int, **kwargs) -> Tuple[bool, Optional[str]]:
         conn.close()
         return True, None
 
+    import time as _t
+    updates.append("updated_at = ?")
+    params.append(_t.time())
     params.append(user_id)
     c.execute(f"UPDATE users SET {', '.join(updates)} WHERE id = ?", params)
     conn.commit()
+    for k_sid in [k for k, v in list(_FAST_SESSION_CACHE.items()) if v[1].get("id") == user_id]:
+        _FAST_SESSION_CACHE.pop(k_sid, None)
     c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes FROM users WHERE id = ?", (user_id,))
     updated_row = c.fetchone()
     conn.close()
@@ -575,10 +780,14 @@ def delete_user(user_id: int) -> Tuple[bool, Optional[str]]:
             conn.close()
             return False, "Tidak boleh memadam pentadbir tunggal sistem."
 
+    import time as _t
     username = row["username"]
+    c.execute("INSERT OR REPLACE INTO deleted_users (username, deleted_at) VALUES (?, ?)", (username.strip().lower(), _t.time()))
     c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
     c.execute("DELETE FROM users WHERE id = ?", (user_id,))
     conn.commit()
+    for k_sid in [k for k, v in list(_FAST_SESSION_CACHE.items()) if v[1].get("id") == user_id]:
+        _FAST_SESSION_CACHE.pop(k_sid, None)
     conn.close()
     export_backup_json()
     _delete_user_from_supabase(username)
