@@ -670,7 +670,7 @@ class BookmapRenderer {
     return Boolean(this.width && this.width < 560);
   }
   get LEFT_AXIS_W() { return 0; } // Authentic Bookmap 7 BMD: Full-width canvas starting from left edge (x = 0)
-  get COB_WIDTH()   { return this.isMobileScreen ? 102 : 148; } // HARGA ($) | LOT BANK (COB) | SVP (LOT)
+  get COB_WIDTH()   { return this.isMobileScreen ? 48 : 60; } // Clean Price Axis Only (HARGA $ — LOT BANK & SVP columns removed)
   get HIST_HEIGHT() { return 24; } // Clean 24px bottom time axis strip (11:30, 11:35, 11:40...)
   get TOP_PADDING() { return 0; }
   get CHART_TOP()   { return this.TOP_PADDING; }
@@ -3209,37 +3209,31 @@ class BookmapRenderer {
     ctx.fillStyle = '#141920';
     ctx.fillRect(sx, 0, sw, this.height);
 
-    // 3 Sub-Columns: HARGA ($) | LOT BANK (Resting Limit Orders) | SVP (Session Traded Lots)
-    const priceW = isMob ? 40 : 52;
-    const bankW  = isMob ? 31 : 48;
-    const svpW   = sw - priceW - bankW;
+    // v118.1: Clean Single-Column Price Axis (LOT BANK & SVP(LOT) columns removed per user request)
+    const priceW = sw;
+    const bankW  = 0;
+    const svpW   = 0;
     const bankX  = sx + priceW;
-    const svpX   = bankX + bankW;
+    const svpX   = bankX;
 
-    // Vertical column dividers
+    // Left axis divider
     ctx.strokeStyle = '#263040';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(sx, 0);    ctx.lineTo(sx, this.height);
-    ctx.moveTo(bankX, 0); ctx.lineTo(bankX, this.height);
-    ctx.moveTo(svpX, 0);  ctx.lineTo(svpX, this.height);
+    ctx.moveTo(sx, 0); ctx.lineTo(sx, this.height);
     ctx.stroke();
 
-    // Top Header Strip: HARGA | BANK | SVP
+    // Top Header Strip: HARGA
     const hdrH = 20;
     ctx.fillStyle = '#0e1319';
     ctx.fillRect(sx, 0, sw, hdrH);
     ctx.strokeStyle = '#263040';
     ctx.strokeRect(sx, 0, sw, hdrH);
 
-    ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+    ctx.font = 'bold 8.5px "Inter", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94a3b8';
     ctx.fillText('HARGA', sx + priceW / 2, 13.5);
-    ctx.fillStyle = '#fbbf24';
-    ctx.fillText(isMob ? 'BANK' : 'LOT BANK', bankX + bankW / 2, 13.5);
-    ctx.fillStyle = '#38bdf8';
-    ctx.fillText(isMob ? 'SVP' : 'SVP(LOT)', svpX + svpW / 2, 13.5);
 
     const bids = (orderBook && orderBook.bids) || {};
     const asks = (orderBook && orderBook.asks) || {};
@@ -3435,71 +3429,13 @@ class BookmapRenderer {
         ctx.fillStyle = '#fde047';
       } else {
         const isWhole = (Math.round(p * 100) % 100 === 0);
-        ctx.font = isWhole ? 'bold 8.5px "JetBrains Mono", monospace' : '8.5px "JetBrains Mono", monospace';
+        ctx.font = isWhole ? 'bold 9px "Inter", sans-serif' : '8.5px "Inter", sans-serif';
         ctx.fillStyle = isWhole ? '#cbd5e1' : '#64748b';
       }
       ctx.textAlign = 'right';
-      ctx.fillText(p.toFixed(2), bankX - 3, y + 3);
+      ctx.fillText(p.toFixed(2), sx + priceW - 5, y + 3);
 
-      // ── COLUMN 2: LOT BANK / COB (Resting Limit Orders placed by Banks/Institutions in Lots) ──
-      const bankBarW = Math.max(2, Math.round((bankLots / maxBankLots) * (bankW - 3)));
-      ctx.fillStyle = isAsk
-        ? (isMajorBankWall ? '#ef4444' : 'rgba(239, 68, 68, 0.55)')
-        : (isMajorBankWall ? '#22c55e' : 'rgba(34, 197, 94, 0.55)');
-      ctx.fillRect(bankX + 1, y - rowH / 2 + 1, bankBarW, Math.max(4, rowH - 2));
-
-      if (isMajorBankWall) {
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(bankX + 0.5, y - rowH / 2 + 0.5, bankW - 1, rowH - 1);
-      }
-
-      ctx.font = isMajorBankWall ? 'bold 8.5px "JetBrains Mono", monospace' : '8.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = isMajorBankWall ? '#fef08a' : '#f8fafc';
-      ctx.textAlign = 'right';
-      ctx.fillText(`${bankLots}L`, svpX - 3, y + 3);
-
-      // ── COLUMN 3: SVP(LOT) (With 3-Tier Visual Comparison: 👑 PALING KUAT vs 🔥 KUAT vs Biasa) ──
-      const svpBarW = Math.max(3, Math.round((svpLots / maxSvpLots) * (svpW - 4)));
-      const greenW = Math.max(1, Math.round(svpBarW * buyShare));
-      const redW = Math.max(1, svpBarW - greenW);
-
-      if (isPalingKuat) {
-        // Tier 1: 👑 SVP PALING KUAT (Radiant Gold Bar + Gold Frame)
-        ctx.fillStyle = 'rgba(250, 204, 21, 0.82)';
-        ctx.fillRect(svpX + 1, y - rowH / 2 + 1, svpBarW, Math.max(4, rowH - 2));
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 1.3;
-        ctx.strokeRect(svpX + 0.5, y - rowH / 2 + 0.5, svpW - 1.5, rowH - 1);
-
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#fef08a';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${svpLots}L`, sx + sw - 3, y + 3);
-      } else if (isSvpKuat) {
-        // Tier 2: 🔥 SVP KUAT (Electric Cyan Frame + High-Contrast Bar)
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.65)';
-        ctx.fillRect(svpX + 1, y - rowH / 2 + 1, svpBarW, Math.max(4, rowH - 2));
-        ctx.strokeStyle = '#00f0ff';
-        ctx.lineWidth = 1.0;
-        ctx.strokeRect(svpX + 0.5, y - rowH / 2 + 0.5, svpW - 1.5, rowH - 1);
-
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#7dd3fc';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${svpLots}L`, sx + sw - 3, y + 3);
-      } else {
-        // Tier 3: Normal / Vacuum SVP Row (Subtle muted green/red split)
-        ctx.fillStyle = 'rgba(22, 163, 74, 0.42)';
-        ctx.fillRect(svpX + 1, y - rowH / 2 + 1, greenW, Math.max(4, rowH - 2));
-        ctx.fillStyle = 'rgba(220, 38, 38, 0.42)';
-        ctx.fillRect(svpX + 1 + greenW, y - rowH / 2 + 1, redW, Math.max(4, rowH - 2));
-
-        ctx.font = '8px "JetBrains Mono", monospace';
-        ctx.fillStyle = '#94a3b8';
-        ctx.textAlign = 'right';
-        ctx.fillText(`${svpLots}L`, sx + sw - 3, y + 3);
-      }
+      // v118.1: LOT BANK & SVP(LOT) right-side ladder columns removed for wider Heatmap view
 
       // ── v104.0: Strict Institutional LOT BANK + SVP(LOT) Overlap Gate (Respects User's Aktiviti Tier & Forbids <55L Small Lots) ──
       const userTierMin = Math.max(55, Math.min(75, Number(this.bmWhaleMinLots) || 60));
@@ -3710,11 +3646,8 @@ class BookmapRenderer {
         badgeTxt = `${prefix} ${dirWord} ${sig.bankLots}L + ${sig.svpLots}L ${pTag}`;
       }
 
-      // A. Unified Outer Frame locking LOT BANK Box + SVP(LOT) Box together on the right panel
+      // A. Clean Price Axis Marker (LOT BANK + SVP boxes removed in v118.1)
       ctx.save();
-      ctx.strokeStyle = mainCol;
-      ctx.lineWidth = isConfirmed ? 1.8 : 1.2;
-      ctx.strokeRect(bankX + 0.5, sy - rowH / 2, (bankW + svpW) - 1, rowH);
 
       // B. Horizontal Guide Line into the Bookmap chart
       const rayLen = isMob ? 150 : 275;
