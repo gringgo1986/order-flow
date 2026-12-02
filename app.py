@@ -367,15 +367,31 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
         except Exception:
             pass
 
-        if os.access(str(Path(__file__).parent), os.W_OK):
+        if os.access(str(Path(__file__).parent), os.W_OK) and (cycle % 20 == 0):
             try:
-                sha_req = urllib.request.Request(
-                    "https://api.github.com/repos/gringgo1986/order-flow/commits/main",
-                    headers={"User-Agent": "GringgoAutoHotReload/1.0", "Accept": "application/vnd.github.v3+json"}
-                )
-                with urllib.request.urlopen(sha_req, timeout=5) as sresp:
-                    c_info = json.loads(sresp.read().decode("utf-8"))
-                    latest_sha = c_info.get("sha", "")
+                # v119.1: Use GitHub Atom feed first (ZERO 60/hr API rate-limit!), fallback to api.github.com
+                latest_sha = ""
+                try:
+                    import re as _re_atom
+                    atom_req = urllib.request.Request(
+                        "https://github.com/gringgo1986/order-flow/commits/main.atom",
+                        headers={"User-Agent": "GringgoAutoHotReload/119.1"}
+                    )
+                    with urllib.request.urlopen(atom_req, timeout=5) as aresp:
+                        atom_txt = aresp.read().decode("utf-8", "ignore")
+                        m_sha = _re_atom.search(r"Commit/([0-9a-f]{40})", atom_txt)
+                        if m_sha:
+                            latest_sha = m_sha.group(1)
+                except Exception:
+                    pass
+                if not latest_sha:
+                    sha_req = urllib.request.Request(
+                        "https://api.github.com/repos/gringgo1986/order-flow/commits/main",
+                        headers={"User-Agent": "GringgoAutoHotReload/119.1", "Accept": "application/vnd.github.v3+json"}
+                    )
+                    with urllib.request.urlopen(sha_req, timeout=5) as sresp:
+                        c_info = json.loads(sresp.read().decode("utf-8"))
+                        latest_sha = c_info.get("sha", "")
                 if latest_sha and latest_sha != _last_github_commit_sha:
                     if _last_github_commit_sha != "":
                         zip_url = "https://github.com/gringgo1986/order-flow/archive/refs/heads/main.zip"
@@ -412,6 +428,10 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                                 engine.user_autotrade_configs = {}
                             if not hasattr(engine, "user_ea_acked_ids"):
                                 engine.user_ea_acked_ids = {}
+                            engine._l2_fail_count = 0
+                            engine._target_walls = {}
+                            engine.persistent_walls = {}
+                            engine._last_l2_fetch_ts = 0.0
                             gc.collect()
                             print("[Hot-Reload] Enjin OrderFlowEngine dalam RAM berjaya dikemas kini secara langsung!")
                         except Exception as _re_err:
