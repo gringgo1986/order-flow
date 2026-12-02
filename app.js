@@ -411,13 +411,22 @@ class App {
           }
 
           try {
-            await fetch('/api/reset_signals', { method: 'POST' });
+            const resetRes = await fetch('/api/reset_signals', { method: 'POST' });
+            if (resetRes && resetRes.ok) {
+              const resetData = await resetRes.json();
+              if (resetData && resetData.signals_reset_ts) {
+                this._signalsResetTime = Math.floor(parseFloat(resetData.signals_reset_ts) * 1000);
+                try {
+                  localStorage.setItem('gringgo_signals_reset_ts', this._signalsResetTime.toString());
+                } catch (e) {}
+              }
+            }
           } catch (e) {
             console.warn('[Signals Reset] Ralat memanggil API backend:', e);
           }
 
           this._renderSignalsUI();
-          this.showToast('🗑️ Semua rekod isyarat telah diset semula ke sifar!');
+          this.showToast('🗑️ Semua rekod isyarat telah diset semula ke sifar di semua pelayan!');
         }
       });
     }
@@ -4321,6 +4330,40 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     this._fetchServerSignals();
   }
 
+  _applyRemoteSignalReset(serverResetTsSec, silent = false, serverSignals = null) {
+    const srvSec = parseFloat(serverResetTsSec || 0);
+    if (!srvSec || srvSec <= 0) return false;
+    const srvMs = Math.floor(srvSec * 1000);
+    if (srvMs > (this._signalsResetTime || 0) + 500) {
+      const hadSignals = Array.isArray(this.signalsList) && this.signalsList.length > 0;
+      this._signalsResetTime = srvMs;
+      try {
+        localStorage.setItem('gringgo_signals_reset_ts', String(srvMs));
+      } catch (e) {}
+      if (Array.isArray(serverSignals) && serverSignals.length === 0) {
+        this.signalsList = [];
+      } else if (Array.isArray(this.signalsList)) {
+        const srvIds = Array.isArray(serverSignals) ? new Set(serverSignals.map(x => x && x.id).filter(Boolean)) : null;
+        this.signalsList = this.signalsList.filter(s => ((s.timestamp || 0) > srvMs) || (srvIds && srvIds.has(s.id)));
+      } else {
+        this.signalsList = [];
+      }
+      this._saveSignals();
+      if (this.bookmap && Array.isArray(this.bookmap._bmSignalsHistory)) {
+        this.bookmap._bmSignalsHistory = this.bookmap._bmSignalsHistory.filter(s => ((s.timestamp || 0) * 1000) > srvMs);
+      }
+      if (this.footprint && this.footprint._emittedFpSignals) {
+        this.footprint._emittedFpSignals.clear();
+      }
+      this._renderSignalsUI();
+      if (!silent && hadSignals) {
+        this.showToast('🔄 Rekod isyarat telah diset semula secara berpusat di semua pelayan!');
+      }
+      return true;
+    }
+    return false;
+  }
+
   async _fetchServerSignals() {
     try {
       const res = await fetch('/api/signals');
@@ -4329,8 +4372,11 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       if (data && data.auto_trade) {
         this._syncAutoTradeUI(data.auto_trade);
       }
+      if (data && data.signals_reset_ts) {
+        this._applyRemoteSignalReset(data.signals_reset_ts, true, Array.isArray(data.signals) ? data.signals : null);
+      }
       if (data && Array.isArray(data.signals) && data.signals.length > 0) {
-        this._evaluateSignals({ bookmap_signals: data.signals, auto_trade: data.auto_trade });
+        this._evaluateSignals({ bookmap_signals: data.signals, auto_trade: data.auto_trade, signals_reset_ts: data.signals_reset_ts });
       }
     } catch (e) {}
   }
@@ -4466,6 +4512,11 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
 
   _evaluateSignals(s) {
     if (!s) return;
+
+    // v118.2 Cross-Server & Cross-Browser Instant Reset Sync
+    if (s.signals_reset_ts) {
+      this._applyRemoteSignalReset(s.signals_reset_ts, false, Array.isArray(s.bookmap_signals) ? s.bookmap_signals : null);
+    }
 
     // v103.0 Multi-User Isolation: Per-user Auto-Trade state is synced via authenticated /api/autotrade/status & /api/signals (never overwritten by global WebSocket broadcast)
 
