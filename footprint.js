@@ -3613,65 +3613,12 @@ class FootprintRenderer {
       }
     }
 
-    // 6A. v116.0: 4-PILLAR COMPLETE VIEW — BIG TRADES BUBBLES + ⭐ [4-PILLAR A+] SIGNAL MARKERS ON CLUSTER!
-    if (this.cdShowBigTrades !== false) {
-      const trades = Array.isArray(snapshot.trades) ? snapshot.trades : [];
+    // 6A. v117.1: Clean Cluster [2] Signal Markers (Big Trade bubbles removed per user preference)
+    {
       const firstBarTime = processed[0].c.time || 0;
       const barDurSec = processed.length >= 2
         ? Math.max(60, Math.abs((processed[processed.length - 1].c.time || 0) - (processed[processed.length - 2].c.time || 0)))
         : 60;
-
-      // Aggregate Big Trades (>= 28L) per (barIdx, rowIdx) so bubbles stay super clean and never overlap!
-      const bigNodes = new Map();
-      for (const tr of trades) {
-        const vol = Number(tr.volume || 0);
-        if (vol < 28 && !tr.is_large) continue;
-        const tRaw = Number(tr.timestamp || 0);
-        const tSec = tRaw > 1e11 ? Math.floor(tRaw / 1000) : Math.floor(tRaw);
-        if (tSec < firstBarTime) continue;
-
-        // Locate matching column
-        let bIdx = processed.length - 1;
-        for (let k = processed.length - 1; k >= 0; k--) {
-          if (tSec >= (processed[k].c.time || 0)) {
-            bIdx = k;
-            break;
-          }
-        }
-        const trP = Number(tr.price || 0);
-        if (!trP || trP > highest || trP < lowest) continue;
-        const rIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - trP) / step)));
-        const key = `${bIdx}_${rIdx}`;
-        const isBuyT = String(tr.side || '').toLowerCase() === 'buy';
-        const prev = bigNodes.get(key);
-        if (!prev || vol > prev.vol) {
-          bigNodes.set(key, { bIdx, rIdx, vol: Math.round(vol), isBuy: isBuyT });
-        }
-      }
-
-      // Draw translucent institutional Big Trade circles (Green = Big Buy, Red = Big Sell)
-      for (const node of bigNodes.values()) {
-        const bx = Math.floor(node.bIdx * colW) + colW / 2;
-        const by = topHeaderH + node.rIdx * rowH + rowH / 2;
-        const rad = Math.max(6.5, Math.min(13.5, 5.5 + Math.sqrt(node.vol) * 0.72));
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(bx, by, rad, 0, Math.PI * 2);
-        ctx.fillStyle = node.isBuy ? 'rgba(0, 230, 118, 0.34)' : 'rgba(255, 51, 102, 0.34)';
-        ctx.fill();
-        ctx.strokeStyle = node.isBuy ? '#00e676' : '#ff3366';
-        ctx.lineWidth = 1.6;
-        ctx.stroke();
-
-        if (rad >= 8) {
-          ctx.font = 'bold 7.5px "Inter", sans-serif';
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(`${node.vol}L`, bx, by + 0.5);
-        }
-        ctx.restore();
-      }
 
       // Draw Live ⭐ [4-PILLAR A+] Signal Arrows & Gold Badges right on Cluster [2]
       const bmSigs = Array.isArray(snapshot.bookmap_signals) ? snapshot.bookmap_signals : [];
