@@ -113,8 +113,13 @@ class OrderFlowEngine:
         self._last_bm_signal_dir = None
         self._failed_zone_cooldowns: Dict[str, float] = {}
 
-        # Prop-Firm Feature 1: USD High-Impact News & Volatility Shield
+        # Prop-Firm Feature 1 (v118.0): Real USD High-Impact News Freeze (-5 min before -> +10 min after)
         self.news_filter_enabled = True
+        self.news_freeze_before_sec = 300   # 5 minutes before High-Impact USD news
+        self.news_freeze_after_sec = 600    # 10 minutes after High-Impact USD news
+        self._ff_high_impact_usd: List[Dict[str, Any]] = []
+        self._ff_last_fetch_ts = 0.0
+        self._ff_fetching = False
         self._price_10s_buffer: List[Dict[str, float]] = []
         self._last_news_block_log_time = 0.0
 
@@ -2665,53 +2670,142 @@ class OrderFlowEngine:
             "schedule": events
         }
 
+    def _trigger_ff_calendar_refresh_async(self):
+        """Non-blocking background fetch of official ForexFactory Weekly Economic Calendar (USD High-Impact only)."""
+        now_ts = time.time()
+        if self._ff_fetching or (now_ts - self._ff_last_fetch_ts < 1800.0):
+            return
+        self._ff_fetching = True
+        self._ff_last_fetch_ts = now_ts
+
+        def _worker():
+            try:
+                import urllib.request
+                import json as _json
+                url = "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (GringgoOrderflow/118.0)"})
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    raw = resp.read().decode("utf-8", errors="ignore")
+                data = _json.loads(raw)
+                parsed = []
+                if isinstance(data, list):
+                    for ev in data:
+                        if not isinstance(ev, dict):
+                            continue
+                        country = str(ev.get("country", "")).strip().upper()
+                        impact = str(ev.get("impact", "")).strip().lower()
+                        if country != "USD" or impact != "high":
+                            continue
+                        dt_str = str(ev.get("date", "")).strip()
+                        title = str(ev.get("title", "USD High-Impact News")).strip()
+                        if not dt_str:
+                            continue
+                        try:
+                            # Python 3.11+ handles ISO-8601 with timezone offsets cleanly (e.g. 2026-12-02T08:30:00-05:00)
+                            dt_obj = datetime.fromisoformat(dt_str.replace("Z", "+00:00"))
+                            ev_ts = dt_obj.timestamp()
+                            parsed.append({"ts": ev_ts, "title": title, "date_iso": dt_str})
+                        except Exception:
+                            continue
+                parsed.sort(key=lambda x: x["ts"])
+                if parsed:
+                    self._ff_high_impact_usd = parsed
+                    print(f"[NewsShield v118.0] Loaded {len(parsed)} official USD High-Impact events from ForexFactory.")
+            except Exception as ex:
+                print(f"[NewsShield v118.0] ForexFactory fetch fallback active: {ex}")
+            finally:
+                self._ff_fetching = False
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _evaluate_news_shield(self) -> Dict[str, Any]:
         """
-        Prop-Firm USD High-Impact News & Flash Volatility Shield.
-        1. Checks scheduled USD Macro News Windows in Malaysia Time (UTC+8):
-           - 20:25 - 20:45 MYT (8:30 AM ET: CPI, NFP, Core PCE, Retail Sales, Jobless Claims)
-           - 21:55 - 22:15 MYT (10:00 AM ET: ISM PMI, Consumer Confidence, JOLTS, Fed Chair)
-           - 01:55 - 02:35 MYT (2:00 PM ET: FOMC Rate Decision & Press Conference)
-        2. Checks real-time abnormal spread (> $0.65) or 10-second flash price spike (> $3.80).
+        v118.0 XAUUSD High-Impact USD News Freeze Engine:
+        - Automatically syncs live ForexFactory USD High-Impact events (CPI, NFP, FOMC, Powell, PPI, PCE, Retail Sales, ISM, Claims).
+        - Freezes ALL signals & MT5 Auto-Trade STRICTLY from 5 minutes BEFORE (-300s) to 10 minutes AFTER (+600s) every USD High-Impact release!
+        - Falls back to exact US NY-Session macro slots (8:30 AM / 10:00 AM / 2:00 PM ET) if calendar feed is unreachable.
+        - Also protects against extreme flash volatility shocks (Δ10s >= $4.50 or abnormal spread > $1.80).
         """
-        utc_now = datetime.utcnow()
-        myt_hour = (utc_now.hour + 8) % 24
-        myt_min = utc_now.minute
-        total_mins = myt_hour * 60 + myt_min
+        self._trigger_ff_calendar_refresh_async()
+        now_ts = time.time()
+        before_s = getattr(self, "news_freeze_before_sec", 300)
+        after_s = getattr(self, "news_freeze_after_sec", 600)
 
         in_scheduled_news = False
         news_event_name = "Tiada Berita Merah USD"
+        freeze_remaining_sec = 0
+        freeze_phase = "SAFE"
+        next_event_name = ""
+        next_event_in_sec = -1
 
-        # 20:25 (1225m) to 20:45 (1245m) MYT
-        if 1225 <= total_mins <= 1245:
-            in_scheduled_news = True
-            news_event_name = "Zon Berita Utama USD 8:30 ET (CPI / NFP / Claims)"
-        # 21:55 (1315m) to 22:15 (1335m) MYT
-        elif 1315 <= total_mins <= 1335:
-            in_scheduled_news = True
-            news_event_name = "Zon Berita Utama USD 10:00 ET (ISM PMI / JOLTS)"
-        # 01:55 (115m) to 02:35 (155m) MYT
-        elif 115 <= total_mins <= 155:
-            in_scheduled_news = True
-            news_event_name = "Zon Pengumuman FOMC / Kadar Faedah Fed (2:00 PM ET)"
+        events_list = self._ff_high_impact_usd
+        if events_list:
+            for ev in events_list:
+                ev_ts = float(ev.get("ts") or 0.0)
+                diff = now_ts - ev_ts  # negative before event, positive after event
+                if -before_s <= diff <= after_s:
+                    in_scheduled_news = True
+                    news_event_name = f"USD {ev.get('title', 'High-Impact')}"
+                    freeze_remaining_sec = max(1, int(after_s - diff))
+                    freeze_phase = "PRE_NEWS" if diff < 0 else "POST_NEWS"
+                    break
+                elif diff < -before_s and next_event_in_sec < 0:
+                    next_event_in_sec = int(-diff)
+                    next_event_name = f"USD {ev.get('title', 'High-Impact')}"
+        else:
+            # Accurate NY-time fallback (EST/EDT: Winter Nov-Mar = UTC-5 -> 8:30 ET = 21:30 MYT; Summer Mar-Nov = UTC-4 -> 20:30 MYT)
+            utc_now = datetime.utcnow()
+            is_dst = 3 < utc_now.month < 11
+            ny_offset_to_myt = 12 if is_dst else 13  # hours ahead of NY time in Malaysia
+            myt_now_mins = ((utc_now.hour + 8) % 24) * 60 + utc_now.minute
+            myt_now_secs = myt_now_mins * 60 + utc_now.second
 
-        # Real-time 10s price displacement shock
+            # Exact -5 min before to +10 min after official US macro slots (8:30 AM ET, 10:00 AM ET, 2:00 PM ET)
+            fallback_slots = [
+                (((8 + ny_offset_to_myt) % 24) * 60 + 30, "USD 8:30 ET (CPI/NFP/Claims)"),
+                (((10 + ny_offset_to_myt) % 24) * 60 + 0, "USD 10:00 ET (ISM/JOLTS)"),
+                (((14 + ny_offset_to_myt) % 24) * 60 + 0, "USD 2:00 PM ET (FOMC)"),
+            ]
+            # Only apply fallback on weekdays (Mon-Fri)
+            if utc_now.weekday() < 5:
+                for slot_min, slot_lbl in fallback_slots:
+                    slot_sec = slot_min * 60
+                    diff = myt_now_secs - slot_sec
+                    if -before_s <= diff <= after_s:
+                        in_scheduled_news = True
+                        news_event_name = slot_lbl
+                        freeze_remaining_sec = max(1, int(after_s - diff))
+                        freeze_phase = "PRE_NEWS" if diff < 0 else "POST_NEWS"
+                        break
+                    elif diff < -before_s:
+                        rem = int(-diff)
+                        if next_event_in_sec < 0 or rem < next_event_in_sec:
+                            next_event_in_sec = rem
+                            next_event_name = slot_lbl
+
+        # Real-time 10s extreme flash volatility shock protection (high threshold so normal $0.65 Gold spread NEVER false-triggers!)
         price_jump_10s = 0.0
         if len(self._price_10s_buffer) >= 2:
             ps = [x["p"] for x in self._price_10s_buffer]
             price_jump_10s = round(max(ps) - min(ps), 2)
 
-        is_vol_shock = (self.spread > 0.65) or (price_jump_10s >= 3.80)
+        is_vol_shock = (self.spread > 1.80) or (price_jump_10s >= 4.50)
 
         is_danger = in_scheduled_news or is_vol_shock
         is_blocked = self.news_filter_enabled and is_danger
 
-        if is_vol_shock:
+        if in_scheduled_news:
+            status = "NEWS_FROZEN"
+            rm = freeze_remaining_sec // 60
+            rs = freeze_remaining_sec % 60
+            headline = f"❄️ SIGNAL BEKU ({news_event_name}) — Baki {rm}m {rs:02d}s (-5m/+10m)"
+        elif is_vol_shock:
             status = "VOLATILITY_SHOCK"
-            headline = f"🚨 KEJUTAN VOLATILITI / SPREAD TINGGI (Δ10s: ${price_jump_10s:.2f} | Spread: ${self.spread:.2f})"
-        elif in_scheduled_news:
-            status = "RED_NEWS_WINDOW"
-            headline = f"📰 AWAS: {news_event_name} — Volatiliti Ekstrem"
+            headline = f"🚨 KEJUTAN VOLATILITI / SPREAD EKSTREM (Δ10s: ${price_jump_10s:.2f} | Spread: ${self.spread:.2f})"
+        elif 0 < next_event_in_sec <= 3600:
+            status = "NEWS_UPCOMING"
+            um = max(1, next_event_in_sec // 60)
+            headline = f"📅 NEWS MERAH: {next_event_name} ({um}m lagi • Beku automatik -5m/+10m)"
         else:
             status = "SAFE"
             headline = "🛡️ PELINDUNG BERITA: PASARAN STABIL (Tiada Impak Merah)"
@@ -2721,10 +2815,16 @@ class OrderFlowEngine:
             "status": status,
             "is_danger": is_danger,
             "is_blocked": is_blocked,
+            "is_news_freeze": in_scheduled_news,
+            "freeze_phase": freeze_phase,
+            "freeze_remaining_sec": freeze_remaining_sec,
+            "next_event_name": next_event_name,
+            "next_event_in_sec": next_event_in_sec,
             "headline": headline,
             "event_name": news_event_name,
             "price_jump_10s": price_jump_10s,
-            "spread": self.spread
+            "spread": self.spread,
+            "calendar_count": len(events_list),
         }
 
     def toggle_news_filter(self) -> Dict[str, Any]:
@@ -3071,6 +3171,12 @@ class OrderFlowEngine:
         8. [NEW v101.0] Super-Trend Lock Filter: Blocks counter-trend signals on M15, M30, and H1 when a macro trend (>=$11.50 surge or 2+ opposite TP2+ winners) is active.
         9. [NEW v101.0] LOT BANK + SVP(LOT) Confluence Gate: Requires resting institutional Bank Liquidity Wall + SVP Volume Node support on minor/medium timeframes.
         """
+        # 0. [v118.0] MANDATORY HIGH-IMPACT USD NEWS FREEZE (-5 min before -> +10 min after):
+        # Freezes 100% of ALL signals (Bookmap A+, 4-Pillar A+, Trend Pullback, Cluster, Footprint, 1M1) during red news!
+        ns_gate = self._evaluate_news_shield()
+        if ns_gate.get("is_blocked"):
+            return False
+
         # 1. [v117.0] Smart Anti-Hedging (NO 19-Hour Deadlock!):
         # Only block opposing direction if a fresh ACTIVE trade (< 10 min old, not yet TP1/BE) is open.
         # Allows SELL to trigger immediately when trend flips Bearish even if an old BUY is still trailing!
@@ -4460,6 +4566,10 @@ class OrderFlowEngine:
         Returns the latest fresh signal (<90s old) filtered by that specific user's Auto-Trade configuration.
         """
         now = time.time()
+        # [v118.0] Never dispatch fresh MT5 Auto-Trade orders during High-Impact USD News Freeze (-5m/+10m)!
+        ns_bridge = self._evaluate_news_shield()
+        if ns_bridge.get("is_blocked"):
+            return {"has_signal": False, "news_frozen": True, "reason": ns_bridge.get("headline", "News Freeze Active")}
         clean_u = (username or "admin").strip().lower()
         cfg = self._get_or_create_user_autotrade_cfg(clean_u)
 
