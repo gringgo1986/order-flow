@@ -83,6 +83,14 @@ class OrderFlowEngine:
         self.trapped_traders: List[Dict[str, Any]] = []
         self._last_trapped_candle_time = 0
         self.bookmap_signals: List[Dict[str, Any]] = []
+        self.consensus_5m: Dict[str, Any] = {
+            "best_dir": "NEUTRAL",
+            "best_score": 0,
+            "summary": "5-MODUL: MENUNGGU DATA...",
+            "buy": {"score": 0, "vetoes": [], "modules": {}},
+            "sell": {"score": 0, "vetoes": [], "modules": {}},
+        }
+        self._bm_5m_wall_tracker: Dict[str, Dict[str, Any]] = {}
         self.snr_valid_zones: List[Dict[str, Any]] = []
         self.snr_valid_signals: List[Dict[str, Any]] = []
         self.signals_storage_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signals_history.json")
@@ -987,12 +995,14 @@ class OrderFlowEngine:
         include_pdhl: bool = False,
     ) -> list:
         """
-        v121.0: Extract 100% REAL valid structural SNR swing levels from real OHLC candles.
-        Uses confirmed 3-bar & 5-bar fractal swing highs/lows + real historical test counts.
-        Zero synthetic/arbitrary price offsets.
+        v122.0: Extract 100% REAL valid structural SNR swing levels from real OHLC candles
+        WITH automatic VALID vs TAK VALID (BROKEN / EXHAUSTED -> GREY) classification!
         """
         if not bars or len(bars) < 4:
             return []
+
+        break_buf_map = {"H1": 0.80, "H4": 1.40, "H8": 2.00, "D1": 2.80}
+        break_buf = float(break_buf_map.get(tf, 1.00))
 
         closed = bars[:-1]
         n = len(closed)
@@ -1027,7 +1037,7 @@ class OrderFlowEngine:
                     "kind": "SWING",
                 })
 
-        # 2. Previous closed candle High/Low (for D1: genuine PDH & PDL; for H1/H4/H8: key recent boundary)
+        # 2. Previous closed candle High/Low (for D1: genuine PDH & PDL)
         prev_bar = closed[-1]
         raw_pivots.append({
             "price": round(float(prev_bar["high"]), 2),
@@ -1044,7 +1054,7 @@ class OrderFlowEngine:
             "kind": "PDL" if include_pdhl else "PREV_L",
         })
 
-        # 3. Absolute window extreme High & Low (always genuine major structural boundaries)
+        # 3. Absolute window extreme High & Low
         max_bar_i = max(range(n), key=lambda k: float(closed[k]["high"]))
         min_bar_i = min(range(n), key=lambda k: float(closed[k]["low"]))
         raw_pivots.append({
@@ -1062,18 +1072,35 @@ class OrderFlowEngine:
             "kind": "EXTREME_L",
         })
 
-        # 4. Count real subsequent bar reactions/touches at each pivot
+        # 4. Count real subsequent touches & detect FULL BODY BREAKOUT (Broken -> Tak Valid / Grey!)
         scored = []
         for pv in raw_pivots:
             p = pv["price"]
             if p <= 100.0:
                 continue
             touches = 0
+            broken = False
             for j in range(pv["idx"] + 1, n):
                 bh = float(closed[j]["high"])
                 bl = float(closed[j]["low"])
+                bc = float(closed[j]["close"])
                 if bl <= p + touch_tol and bh >= p - touch_tol:
                     touches += 1
+                if pv["origin"] == "HIGH" and bc > p + break_buf:
+                    broken = True
+                elif pv["origin"] == "LOW" and bc < p - break_buf:
+                    broken = True
+
+            # Live price breakout check too
+            if pv["origin"] == "HIGH" and ref_price > p + break_buf:
+                broken = True
+            elif pv["origin"] == "LOW" and ref_price < p - break_buf:
+                broken = True
+
+            exhausted = (touches >= 4)
+            is_valid = (not broken) and (not exhausted)
+            inv_reason = "BROKEN" if broken else ("EXHAUSTED" if exhausted else "")
+
             scored.append({
                 "price": p,
                 "idx": pv["idx"],
@@ -1081,10 +1108,14 @@ class OrderFlowEngine:
                 "major": pv["major"],
                 "kind": pv["kind"],
                 "touches": touches,
-                "score": (3 if pv["major"] else 1) + min(4, touches) + (2 if pv["kind"] in ("PDH", "PDL") else 0) + (pv["idx"] / max(1.0, float(n))),
+                "broken": broken,
+                "valid": is_valid,
+                "invalid_reason": inv_reason,
+                "break_buf": break_buf,
+                "score": (6 if is_valid else 0) + (3 if pv["major"] else 1) + (2 if pv["kind"] in ("PDH", "PDL") else 0) + (pv["idx"] / max(1.0, float(n))),
             })
 
-        # 5. Cluster/merge nearby pivots of the SAME timeframe within merge_tol (preserve highest-score real price!)
+        # 5. Cluster/merge nearby pivots of SAME timeframe within merge_tol
         scored.sort(key=lambda x: (-x["score"], abs(x["price"] - ref_price)))
         clusters = []
         for item in scored:
@@ -1096,37 +1127,40 @@ class OrderFlowEngine:
             if matched is None:
                 clusters.append(dict(item))
             else:
-                matched["touches"] = max(matched["touches"], item["touches"]) + 1
                 if item["kind"] in ("PDH", "PDL") and matched["kind"] not in ("PDH", "PDL"):
                     matched["kind"] = item["kind"]
                     matched["price"] = item["price"]
+                # Keep valid status if the primary newer pivot is valid; only add touches if same validity class
+                if item["valid"] == matched["valid"]:
+                    matched["touches"] = max(matched["touches"], item["touches"])
 
-        # 6. Split cleanly by live role (RES >= ref_price, SUP < ref_price) and pick 3 nearest valid on each side
-        res_list = [c for c in clusters if c["price"] >= ref_price + 0.15]
-        sup_list = [c for c in clusters if c["price"] <= ref_price - 0.15]
-        res_list.sort(key=lambda x: (abs(x["price"] - ref_price), -x["score"]))
-        sup_list.sort(key=lambda x: (abs(x["price"] - ref_price), -x["score"]))
+        # 6. Prioritize VALID zones (up to 3 RES + 3 SUP), plus up to 1 nearby BROKEN/GREY historical zone per side for visual clarity!
+        valid_res = [c for c in clusters if c["valid"] and c["price"] >= ref_price + 0.15]
+        valid_sup = [c for c in clusters if c["valid"] and c["price"] <= ref_price - 0.15]
+        inv_near = [c for c in clusters if (not c["valid"]) and abs(c["price"] - ref_price) <= max(6.0, break_buf * 4.5)]
 
-        selected = res_list[:3] + sup_list[:3]
+        valid_res.sort(key=lambda x: (abs(x["price"] - ref_price), -x["score"]))
+        valid_sup.sort(key=lambda x: (abs(x["price"] - ref_price), -x["score"]))
+        inv_near.sort(key=lambda x: abs(x["price"] - ref_price))
+
+        selected = valid_res[:3] + valid_sup[:3] + inv_near[:2]
         out = []
         for item in selected:
             side = "RES" if item["price"] >= ref_price else "SUP"
-            role_kind = item["kind"]
-            if role_kind == "SWING":
-                if item["origin"] == "LOW" and side == "RES":
-                    role_kind = "SBR"
-                elif item["origin"] == "HIGH" and side == "SUP":
-                    role_kind = "RBS"
             out.append({
                 "price": round(float(item["price"]), 2),
                 "tf": tf,
                 "side": side,
+                "origin": item["origin"],
                 "label": f"{tf} SNR {side}",
-                "kind": role_kind,
+                "kind": item["kind"],
                 "touches": int(item["touches"]),
                 "strength": strength,
                 "prio": prio,
-                "valid": True,
+                "valid": bool(item["valid"]),
+                "broken": bool(item["broken"]),
+                "invalid_reason": str(item["invalid_reason"]),
+                "break_buf": float(item["break_buf"]),
             })
         return out
 
@@ -1204,58 +1238,73 @@ class OrderFlowEngine:
 
     def _sync_scalar_snr_from_valid_list(self, price: float):
         """
-        v121.0: Keep sessions_data scalar h1/h4/h8/d1 RES & SUP fields synchronized
-        100% with the REAL valid_htf_snr structural list (live SBR/RBS role reversal).
-        NEVER writes fake hardcoded offsets!
+        v122.0: Live tick-by-tick SNR validity engine!
+        - Automatically marks any SNR zone as TAK VALID (broken=True, valid=False -> GREY) when live price breaks past break_buf.
+        - Only VALID zones populate active scalar RES/SUP fields (broken grey zones NEVER trigger new signals!).
         """
         valid_list = (self.sessions_data or {}).get("valid_htf_snr") or []
         if not valid_list or price <= 100.0:
             return
 
-        by_tf = {"H1": [], "H4": [], "H8": [], "D1": []}
+        break_buf_map = {"H1": 0.80, "H4": 1.40, "H8": 2.00, "D1": 2.80}
+        by_tf_valid = {"H1": [], "H4": [], "H8": [], "D1": []}
+
         for lv in valid_list:
             p = float(lv.get("price", 0.0) or 0.0)
             tf = str(lv.get("tf", "")).upper()
-            if p <= 100.0 or tf not in by_tf:
+            if p <= 100.0 or tf not in by_tf_valid:
                 continue
-            new_side = "RES" if p >= price else "SUP"
-            lv["side"] = new_side
-            lv["label"] = f"{tf} SNR {new_side}"
-            by_tf[tf].append(lv)
+            origin = str(lv.get("origin") or ("HIGH" if lv.get("side") == "RES" else "LOW")).upper()
+            b_buf = float(lv.get("break_buf") or break_buf_map.get(tf, 1.00))
 
-        def pick_nearest(tf_key: str):
-            items = by_tf.get(tf_key, [])
+            # Real-time live breakout check -> permanently flips to TAK VALID (GREY)
+            if not lv.get("broken"):
+                if origin == "HIGH" and price > p + b_buf:
+                    lv["broken"] = True
+                    lv["valid"] = False
+                    lv["invalid_reason"] = "BROKEN"
+                elif origin == "LOW" and price < p - b_buf:
+                    lv["broken"] = True
+                    lv["valid"] = False
+                    lv["invalid_reason"] = "BROKEN"
+
+            if int(lv.get("touches", 0) or 0) >= 4:
+                lv["valid"] = False
+                if not lv.get("invalid_reason"):
+                    lv["invalid_reason"] = "EXHAUSTED"
+
+            # Keep original structural label for broken zones; live role for valid zones
+            new_side = "RES" if p >= price else "SUP"
+            if lv.get("valid", True):
+                lv["side"] = new_side
+                lv["label"] = f"{tf} SNR {new_side}"
+                by_tf_valid[tf].append(lv)
+            else:
+                orig_side = "RES" if origin == "HIGH" else "SUP"
+                lv["side"] = orig_side
+                lv["label"] = f"{tf} SNR {orig_side}"
+
+        def pick_nearest_valid(tf_key: str):
+            items = by_tf_valid.get(tf_key, [])
             above = sorted([x["price"] for x in items if x["price"] >= price + 0.10])
             below = sorted([x["price"] for x in items if x["price"] <= price - 0.10], reverse=True)
             res_p = above[0] if above else 0.0
             sup_p = below[0] if below else 0.0
             return res_p, sup_p
 
-        h1_r, h1_s = pick_nearest("H1")
-        h4_r, h4_s = pick_nearest("H4")
-        h8_r, h8_s = pick_nearest("H8")
-        d1_r, d1_s = pick_nearest("D1")
+        h1_r, h1_s = pick_nearest_valid("H1")
+        h4_r, h4_s = pick_nearest_valid("H4")
+        h8_r, h8_s = pick_nearest_valid("H8")
+        d1_r, d1_s = pick_nearest_valid("D1")
 
-        if h1_r > 0:
-            self.sessions_data["h1_res"] = round(h1_r, 2)
-        if h1_s > 0:
-            self.sessions_data["h1_sup"] = round(h1_s, 2)
-        if h4_r > 0:
-            self.sessions_data["h4_res"] = round(h4_r, 2)
-        if h4_s > 0:
-            self.sessions_data["h4_sup"] = round(h4_s, 2)
-        if h8_r > 0:
-            self.sessions_data["h8_res"] = round(h8_r, 2)
-        if h8_s > 0:
-            self.sessions_data["h8_sup"] = round(h8_s, 2)
-        if d1_r > 0:
-            self.sessions_data["d1_res"] = round(d1_r, 2)
-            if self.sessions_data.get("pdh", 0.0) <= 0:
-                self.sessions_data["pdh"] = round(d1_r, 2)
-        if d1_s > 0:
-            self.sessions_data["d1_sup"] = round(d1_s, 2)
-            if self.sessions_data.get("pdl", 0.0) <= 0:
-                self.sessions_data["pdl"] = round(d1_s, 2)
+        self.sessions_data["h1_res"] = round(h1_r, 2) if h1_r > 0 else 0.0
+        self.sessions_data["h1_sup"] = round(h1_s, 2) if h1_s > 0 else 0.0
+        self.sessions_data["h4_res"] = round(h4_r, 2) if h4_r > 0 else 0.0
+        self.sessions_data["h4_sup"] = round(h4_s, 2) if h4_s > 0 else 0.0
+        self.sessions_data["h8_res"] = round(h8_r, 2) if h8_r > 0 else 0.0
+        self.sessions_data["h8_sup"] = round(h8_s, 2) if h8_s > 0 else 0.0
+        self.sessions_data["d1_res"] = round(d1_r, 2) if d1_r > 0 else 0.0
+        self.sessions_data["d1_sup"] = round(d1_s, 2) if d1_s > 0 else 0.0
 
     def _refresh_real_htf_snr_levels(self, ref_price: float) -> bool:
         """
@@ -4460,428 +4509,436 @@ class OrderFlowEngine:
         surviving.sort(key=lambda x: (1 if x["is_a_plus"] else 0, x["current_wall"] * 2.5 + x["svp_lots"]), reverse=True)
         self._zon_a_plus_zones = surviving[:6]
 
+    def _evaluate_5module_consensus_sniper(self, p: float, now: float, now_ms: int) -> Dict[str, Any]:
+        """
+        v122.0: 👑 [5-MODUL KONSENSUS S+] INSTITUTIONAL SNIPER ENGINE
+        Compares ALL 5 MODULES simultaneously before allowing ANY signal to emit:
+          1. LILIN [4]     : Real VALID H1/H4/H8/D1 SNR Zone (NON-GREY!) + Candle Rejection + Macro Trend
+          2. BOOKMAP [1]   : Real L2 Resting Bank Wall (anti-spoof held >= 4s) + 24h Real SVP Node
+          3. CLUSTER [2]   : POC Migration OR Delta Climax Absorption (Falling-Knife Veto)
+          4. FOOTPRINT [3] : Diagonal Imbalance (>=2x) / Trapped / Iceberg / Aggressive Big Print (Opposing Stack Veto)
+          5. DOM [L2 32]   : Live Bid% vs Ask% Pressure (>=53%) + Clear TP1 Liquidity Path (Opposing Wall Veto)
+        STRICT 5/5 + 0 VETO REQUIRED!
+        """
+        sess = self.sessions_data or {}
+        svp = self.session_vp_summary or {}
+        valid_snr_all = sess.get("valid_htf_snr") or []
+        cur_c = self.current_candle or (self.candles[-1] if self.candles else None)
+        prev_c = self.candles[-1] if (self.current_candle and self.candles) else (self.candles[-2] if len(self.candles) >= 2 else None)
+
+        macro = self._get_macro_trend_state(p)
+        vis_peak_wall = self._get_visible_l2_peak_band(p)
+        min_req_wall = max(12.0, round(vis_peak_wall * 0.42, 1))
+
+        # Precompute 24h SVP key levels & bucket lookup
+        dpoc_p = float(svp.get("dpoc") or 0.0)
+        vah_p = float(svp.get("vah") or 0.0)
+        val_p = float(svp.get("val") or 0.0)
+        svp_buckets = svp.get("buckets") or []
+        max_svp_v = max(1.0, float(svp.get("max_bucket_vol") or 1.0))
+
+        def has_svp_support(price_ref: float) -> tuple:
+            if dpoc_p > 100.0 and abs(price_ref - dpoc_p) <= 1.50:
+                return True, f"dPOC ${dpoc_p:.2f}"
+            if val_p > 100.0 and abs(price_ref - val_p) <= 1.50:
+                return True, f"VAL ${val_p:.2f}"
+            if vah_p > 100.0 and abs(price_ref - vah_p) <= 1.50:
+                return True, f"VAH ${vah_p:.2f}"
+            near_b = [b for b in svp_buckets if abs(float(b.get("price", 0.0)) - price_ref) <= 1.25]
+            if near_b:
+                top_b = max(near_b, key=lambda x: float(x.get("total", 0.0)))
+                tv = float(top_b.get("total", 0.0))
+                if tv >= max(10.0, max_svp_v * 0.42):
+                    return True, f"SVP {tv:.0f}"
+            return False, "Tiada SVP"
+
+        # Precompute DOM 32-level live Bid vs Ask pressure within ±$2.50 + opposing path blocker within $1.50
+        # Reads directly from live multi-exchange L2 order_book_bids & order_book_asks dicts ({price: vol})!
+        ob_bids = self.order_book_bids or {}
+        ob_asks = self.order_book_asks or {}
+        dom_bid_vol = 0.0
+        tp_block_bid = 0.0
+        for kp, fv in ob_bids.items():
+            try:
+                fp = float(kp)
+                vol = float(fv)
+                if vol <= 0:
+                    continue
+                diff = p - fp
+                if 0.0 <= diff <= 2.50:
+                    dom_bid_vol += vol
+                if 0.20 <= diff <= 1.60 and vol > tp_block_bid:
+                    tp_block_bid = vol
+            except Exception:
+                pass
+        dom_ask_vol = 0.0
+        tp_block_ask = 0.0
+        for kp, fv in ob_asks.items():
+            try:
+                fp = float(kp)
+                vol = float(fv)
+                if vol <= 0:
+                    continue
+                diff = fp - p
+                if 0.0 <= diff <= 2.50:
+                    dom_ask_vol += vol
+                if 0.20 <= diff <= 1.60 and vol > tp_block_ask:
+                    tp_block_ask = vol
+            except Exception:
+                pass
+        dom_tot = max(0.01, dom_bid_vol + dom_ask_vol)
+        dom_bid_pct = (dom_bid_vol / dom_tot) * 100.0
+        dom_ask_pct = (dom_ask_vol / dom_tot) * 100.0
+        block_wall_thresh = max(25.0, vis_peak_wall * 0.85)
+
+        # Precompute Footprint Diagonal Imbalances + Big Prints
+        buy_imb_cnt = 0
+        sell_imb_cnt = 0
+        if cur_c:
+            raw_cl = cur_c.get("clusters") or {}
+            if isinstance(raw_cl, dict) and len(raw_cl) >= 2:
+                cl_rows = sorted(
+                    [(float(k), float(v.get("bid", 0.0)), float(v.get("ask", 0.0))) for k, v in raw_cl.items() if isinstance(v, dict)],
+                    key=lambda x: x[0]
+                )
+                for idx_r in range(len(cl_rows) - 1):
+                    _, bid_low, _ = cl_rows[idx_r]
+                    _, _, ask_up = cl_rows[idx_r + 1]
+                    if (bid_low == 0 and ask_up >= 4.0) or (bid_low > 0 and (ask_up / bid_low) >= 2.8 and ask_up >= 5.0):
+                        buy_imb_cnt += 1
+                    if (ask_up == 0 and bid_low >= 4.0) or (ask_up > 0 and (bid_low / ask_up) >= 2.8 and bid_low >= 5.0):
+                        sell_imb_cnt += 1
+
+        big_buy_max = 0.0
+        big_sell_max = 0.0
+        for tr in self.recent_trades[-120:]:
+            tr_ts = float(tr.get("timestamp") or 0.0)
+            age_s = (now_ms - tr_ts) / 1000.0 if tr_ts > 1e11 else (now - tr_ts)
+            if age_s < -5.0 or age_s > 90.0:
+                continue
+            if abs(float(tr.get("price") or 0.0) - p) > 2.20:
+                continue
+            tv = float(tr.get("volume") or 0.0)
+            if str(tr.get("side", "")).lower() == "buy":
+                if tv > big_buy_max:
+                    big_buy_max = tv
+            else:
+                if tv > big_sell_max:
+                    big_sell_max = tv
+
+        # Check recent trapped traders / icebergs (last 90s)
+        recent_trapped_buy = any(
+            t.get("bias") == "BUY" and abs(float(t.get("price", 0)) - p) <= 2.20 and (now_ms - float(t.get("timestamp", 0))) <= 90000
+            for t in (self.trapped_traders or [])
+        )
+        recent_trapped_sell = any(
+            t.get("bias") == "SELL" and abs(float(t.get("price", 0)) - p) <= 2.20 and (now_ms - float(t.get("timestamp", 0))) <= 90000
+            for t in (self.trapped_traders or [])
+        )
+        recent_iceberg_buy = any(
+            ic.get("bias") == "BUY" and abs(float(ic.get("price", 0)) - p) <= 2.20 and (now_ms - float(ic.get("timestamp", 0))) <= 90000
+            for ic in (self.iceberg_orders or [])
+        )
+        recent_iceberg_sell = any(
+            ic.get("bias") == "SELL" and abs(float(ic.get("price", 0)) - p) <= 2.20 and (now_ms - float(ic.get("timestamp", 0))) <= 90000
+            for ic in (self.iceberg_orders or [])
+        )
+
+        # Track persistent Bookmap L2 wall hold duration (>= 4.0s anti-spoof!)
+        bid_wall = self._get_resting_bank_wall("BUY", p)
+        ask_wall = self._get_resting_bank_wall("SELL", p)
+        wall_hold = {}
+        for d_key, w_val in (("BUY", bid_wall), ("SELL", ask_wall)):
+            tk = self._bm_5m_wall_tracker.get(d_key)
+            if w_val >= min_req_wall:
+                if not tk or abs(tk.get("price", 0.0) - p) > 2.00:
+                    self._bm_5m_wall_tracker[d_key] = {"first_ts": now, "price": p, "peak": w_val}
+                    wall_hold[d_key] = 0.0
+                else:
+                    tk["peak"] = max(tk["peak"], w_val)
+                    wall_hold[d_key] = round(now - float(tk["first_ts"]), 1)
+            else:
+                self._bm_5m_wall_tracker.pop(d_key, None)
+                wall_hold[d_key] = 0.0
+
+        def evaluate_side(direction: str) -> Dict[str, Any]:
+            is_buy = (direction == "BUY")
+            vetoes = []
+            mods = {}
+
+            # ── MODUL 1: LILIN [4] (Struktur Zon SNR VALID [BUKAN KELABU!] + Rejection + Trend) ──
+            snr_tol = 1.60
+            matching_valid = [
+                z for z in valid_snr_all
+                if z.get("valid", False) and (not z.get("broken", False))
+                and abs(float(z.get("price", 0.0)) - p) <= snr_tol
+                and ((is_buy and float(z.get("price", 0.0)) <= p + 0.55) or ((not is_buy) and float(z.get("price", 0.0)) >= p - 0.55))
+            ]
+            matching_grey = [
+                z for z in valid_snr_all
+                if (not z.get("valid", True) or z.get("broken", False))
+                and abs(float(z.get("price", 0.0)) - p) <= snr_tol
+            ]
+            matching_valid.sort(key=lambda x: (-int(x.get("prio", 0)), abs(float(x["price"]) - p)))
+            best_snr = matching_valid[0] if matching_valid else None
+
+            m1_pass = False
+            m1_detail = "Tiada Zon SNR Valid"
+            snr_tag = ""
+            if best_snr is None:
+                if matching_grey:
+                    vetoes.append("VETO_LILIN_SNR_KELABU")
+                    m1_detail = f"{matching_grey[0].get('tf')} TAK VALID (Kelabu)"
+                else:
+                    m1_detail = "Luar Zon SNR Valid"
+            elif cur_c:
+                c_o = float(cur_c.get("open", p))
+                c_cl = float(cur_c.get("close", p))
+                c_h = float(cur_c.get("high", p))
+                c_l = float(cur_c.get("low", p))
+                c_rng = max(0.15, c_h - c_l)
+                wick_rej = ((c_cl - c_l) / c_rng) if is_buy else ((c_h - c_cl) / c_rng)
+                candle_ok = (wick_rej >= 0.32) or (c_cl > c_o if is_buy else c_cl < c_o)
+
+                tf_name = str(best_snr.get("tf", "H1")).upper()
+                is_fresh = int(best_snr.get("touches", 0) or 0) == 0
+                trend_ok = True
+                if is_buy and macro["trend"] == "BEARISH":
+                    trend_ok = (tf_name in ("D1", "H8", "H4") and is_fresh and wick_rej >= 0.45)
+                elif (not is_buy) and macro["trend"] == "BULLISH":
+                    trend_ok = (tf_name in ("D1", "H8", "H4") and is_fresh and wick_rej >= 0.45)
+
+                snr_tag = f"{tf_name} SNR {'SUP' if is_buy else 'RES'} ${float(best_snr['price']):.2f}"
+                if candle_ok and trend_ok:
+                    m1_pass = True
+                    m1_detail = f"{snr_tag} ({'FRESH' if is_fresh else 'VALID'})"
+                elif not trend_ok:
+                    vetoes.append("VETO_LILIN_LAWAN_TREND")
+                    m1_detail = f"Lawan Trend {macro['trend']}"
+                else:
+                    m1_detail = "Tiada Penolakan Lilin"
+            mods["lilin"] = {"pass": m1_pass, "detail": m1_detail}
+
+            # ── MODUL 2: BOOKMAP [1] (Real L2 Wall Held >= 4s Anti-Spoof + 24h Real SVP) ──
+            w_val = bid_wall if is_buy else ask_wall
+            w_sec = wall_hold.get(direction, 0.0)
+            svp_ok, svp_lbl = has_svp_support(p)
+            m2_pass = (w_val >= min_req_wall) and (w_sec >= 4.0) and svp_ok
+            if w_val < min_req_wall:
+                vetoes.append("VETO_BOOKMAP_NO_WALL")
+                m2_detail = f"Wall {w_val:.0f}<{min_req_wall:.0f}"
+            elif w_sec < 4.0:
+                m2_detail = f"Tahan {w_sec:.1f}s/4s"
+            elif not svp_ok:
+                m2_detail = f"Wall {w_val:.0f} (Tiada SVP)"
+            else:
+                m2_detail = f"Wall {w_val:.0f} ({w_sec:.0f}s) + {svp_lbl}"
+            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail}
+
+            # ── MODUL 3: CLUSTER [2] (POC Migration OR Delta Absorption + Falling Knife Veto) ──
+            m3_pass = False
+            m3_detail = "Tiada Data Cluster"
+            if cur_c and prev_c:
+                c_poc = float(cur_c.get("poc") or p)
+                p_poc = float(prev_c.get("poc") or p)
+                c_delta = float(cur_c.get("delta", 0.0))
+                min_d = float(cur_c.get("min_delta", 0.0))
+                max_d = float(cur_c.get("max_delta", 0.0))
+                c_o = float(cur_c.get("open", p))
+                c_cl = float(cur_c.get("close", p))
+                c_h = float(cur_c.get("high", p))
+                c_l = float(cur_c.get("low", p))
+                c_rng = max(0.15, c_h - c_l)
+                close_pos = (c_cl - c_l) / c_rng  # 0=bottom, 1=top
+
+                if is_buy:
+                    falling_knife = (c_delta <= -15.0 and close_pos <= 0.25)
+                    poc_up = (c_poc >= p_poc and c_delta >= 4.0)
+                    delta_absorb = (min_d <= -8.0 and (c_cl >= c_o or close_pos >= 0.45))
+                    if falling_knife:
+                        vetoes.append("VETO_CLUSTER_FALLING_KNIFE")
+                        m3_detail = f"Delta {c_delta:.0f} Pisau Jatuh"
+                    elif poc_up or delta_absorb:
+                        m3_pass = True
+                        m3_detail = "POC UP + Delta+" if poc_up else "Delta Absorption Low"
+                    else:
+                        m3_detail = f"Delta {c_delta:+.0f}"
+                else:
+                    runaway_up = (c_delta >= 15.0 and close_pos >= 0.75)
+                    poc_dn = (c_poc <= p_poc and c_delta <= -4.0)
+                    delta_absorb = (max_d >= 8.0 and (c_cl <= c_o or close_pos <= 0.55))
+                    if runaway_up:
+                        vetoes.append("VETO_CLUSTER_RUNAWAY")
+                        m3_detail = f"Delta +{c_delta:.0f} Pecut Naik"
+                    elif poc_dn or delta_absorb:
+                        m3_pass = True
+                        m3_detail = "POC DN + Delta-" if poc_dn else "Delta Absorption High"
+                    else:
+                        m3_detail = f"Delta {c_delta:+.0f}"
+            mods["cluster"] = {"pass": m3_pass, "detail": m3_detail}
+
+            # ── MODUL 4: FOOTPRINT [3] (Diagonal Imbalance / Trapped / Iceberg / Big Print + Opposing Stack Veto) ──
+            m4_pass = False
+            m4_tag = ""
+            if is_buy:
+                opp_stacked = (sell_imb_cnt >= 3) or (cur_c and len(cur_c.get("stacked_sell", [])) >= 1)
+                has_buy_imb = (buy_imb_cnt >= 2) or (cur_c and len(cur_c.get("stacked_buy", [])) >= 1)
+                if opp_stacked:
+                    vetoes.append("VETO_FP_OPPOSING_STACK")
+                    m4_detail = f"Sell Stack {sell_imb_cnt}x Aktif"
+                elif has_buy_imb:
+                    m4_pass = True
+                    m4_tag = f"IMB {max(2, buy_imb_cnt)}x"
+                    m4_detail = f"Buy {m4_tag}"
+                elif recent_trapped_buy or recent_iceberg_buy:
+                    m4_pass = True
+                    m4_tag = "TRAPPED/ICEBERG"
+                    m4_detail = "Trapped/Iceberg Buy"
+                elif big_buy_max >= 20.0:
+                    m4_pass = True
+                    m4_tag = f"BIG {big_buy_max:.0f}L"
+                    m4_detail = f"Big Print {big_buy_max:.0f}L"
+                else:
+                    m4_detail = "Tiada Imbalance/Big"
+            else:
+                opp_stacked = (buy_imb_cnt >= 3) or (cur_c and len(cur_c.get("stacked_buy", [])) >= 1)
+                has_sell_imb = (sell_imb_cnt >= 2) or (cur_c and len(cur_c.get("stacked_sell", [])) >= 1)
+                if opp_stacked:
+                    vetoes.append("VETO_FP_OPPOSING_STACK")
+                    m4_detail = f"Buy Stack {buy_imb_cnt}x Aktif"
+                elif has_sell_imb:
+                    m4_pass = True
+                    m4_tag = f"IMB {max(2, sell_imb_cnt)}x"
+                    m4_detail = f"Sell {m4_tag}"
+                elif recent_trapped_sell or recent_iceberg_sell:
+                    m4_pass = True
+                    m4_tag = "TRAPPED/ICEBERG"
+                    m4_detail = "Trapped/Iceberg Sell"
+                elif big_sell_max >= 20.0:
+                    m4_pass = True
+                    m4_tag = f"BIG {big_sell_max:.0f}L"
+                    m4_detail = f"Big Print {big_sell_max:.0f}L"
+                else:
+                    m4_detail = "Tiada Imbalance/Big"
+            mods["footprint"] = {"pass": m4_pass, "detail": m4_detail, "tag": m4_tag}
+
+            # ── MODUL 5: DOM [32 Paras L2] (Tekanan Bid% vs Ask% >= 53% + Laluan TP1 Bebas Tembok Lawan) ──
+            dom_pct = dom_bid_pct if is_buy else dom_ask_pct
+            opp_dom_pct = dom_ask_pct if is_buy else dom_bid_pct
+            opp_blocker = tp_block_ask if is_buy else tp_block_bid
+            m5_pass = False
+            if opp_dom_pct >= 65.0:
+                vetoes.append("VETO_DOM_OPPOSING_PRESSURE")
+                m5_detail = f"DOM Lawan {opp_dom_pct:.0f}%"
+            elif opp_blocker >= block_wall_thresh:
+                vetoes.append("VETO_DOM_TP_BLOCKED")
+                m5_detail = f"Tembok Lawan {opp_blocker:.0f} di TP1"
+            elif dom_pct >= 53.0:
+                m5_pass = True
+                m5_detail = f"{'BID' if is_buy else 'ASK'} {dom_pct:.0f}% (Laluan Bersih)"
+            else:
+                m5_detail = f"{'BID' if is_buy else 'ASK'} {dom_pct:.0f}% (<53%)"
+            mods["dom"] = {"pass": m5_pass, "detail": m5_detail, "pct": round(dom_pct, 1)}
+
+            score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
+            return {
+                "direction": direction,
+                "score": score,
+                "vetoes": vetoes,
+                "modules": mods,
+                "snr_tag": snr_tag,
+                "wall": round(w_val, 1),
+                "dom_pct": round(dom_pct, 1),
+                "fp_tag": m4_tag or "FP✓",
+                "qualified": (score == 5 and len(vetoes) == 0),
+            }
+
+        buy_eval = evaluate_side("BUY")
+        sell_eval = evaluate_side("SELL")
+
+        # Choose stronger side for live HUD telemetry
+        if buy_eval["score"] > sell_eval["score"] or (buy_eval["score"] == sell_eval["score"] and len(buy_eval["vetoes"]) <= len(sell_eval["vetoes"])):
+            lead = buy_eval
+        else:
+            lead = sell_eval
+
+        def fmt_ticks(ev: Dict[str, Any]) -> str:
+            m = ev["modules"]
+            return (
+                f"LN{'✓' if m['lilin']['pass'] else '✗'} "
+                f"BM{'✓' if m['bookmap']['pass'] else '✗'} "
+                f"CL{'✓' if m['cluster']['pass'] else '✗'} "
+                f"FP{'✓' if m['footprint']['pass'] else '✗'} "
+                f"DOM{'✓' if m['dom']['pass'] else '✗'}"
+            )
+
+        self.consensus_5m = {
+            "best_dir": lead["direction"] if lead["score"] > 0 else "NEUTRAL",
+            "best_score": lead["score"],
+            "veto_count": len(lead["vetoes"]),
+            "summary": f"{lead['direction']} {lead['score']}/5 [{fmt_ticks(lead)}]",
+            "buy": buy_eval,
+            "sell": sell_eval,
+            "updated_ts": int(now),
+        }
+
+        # Emit ONLY if strict 5/5 ALL MODULES PASS + 0 VETO!
+        for ev in (buy_eval, sell_eval):
+            if ev["qualified"]:
+                d_str = ev["direction"]
+                snr_tag = ev["snr_tag"] or "HTF SNR VALID"
+                zone_lbl = f"{snr_tag} • BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% + {ev['fp_tag']}"
+                if self._can_emit_signal(d_str, p, zone_lbl, now):
+                    sl_p = round(p - 5.00, 2) if d_str == "BUY" else round(p + 5.00, 2)
+                    tp_step = 5.00 if d_str == "BUY" else -5.00
+                    sig = {
+                        "id": f"s5m_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"👑 [5-MODUL S+] {snr_tag} (LN✓ BM✓ CL✓ FP✓ DOM✓)",
+                        "trigger": f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}%)",
+                        "direction": d_str,
+                        "price": round(p, 2),
+                        "sl": sl_p,
+                        "initial_sl": sl_p,
+                        "tp1": round(p + tp_step * 1, 2),
+                        "tp2": round(p + tp_step * 2, 2),
+                        "tp3": round(p + tp_step * 3, 2),
+                        "tp4": round(p + tp_step * 4, 2),
+                        "tp5": round(p + tp_step * 5, 2),
+                        "zone": zone_lbl,
+                        "wall_lots": ev["wall"],
+                        "badge": f"👑 [5M S+ {d_str}] {snr_tag}",
+                        "consensus_5m": {
+                            "score": 5,
+                            "ticks": fmt_ticks(ev),
+                            "modules": {k: v["detail"] for k, v in ev["modules"].items()},
+                        },
+                        "status": "ACTIVE",
+                    }
+                    self.bookmap_signals.append(sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+                    self._last_bm_signal_time = now
+                    self._last_bm_signal_dir = d_str
+                    break
+
+        return self.consensus_5m
+
     def _evaluate_bookmap_signals(self) -> List[Dict[str, Any]]:
         """
-        Master Multi-Module Order Flow Engine (v74.0 Institutional A+ Hierarchy):
-        Prioritizes:
-          1st: ⭐ [KONFLUENS A+] BOOKMAP (Multi-Factor Order Flow at HTF SNR / Value Area)
-          2nd: 🎯 [CLUSTER] (POC Expansion + Delta Climax)
-          3rd: 🎯 [FOOTPRINT] (3x Stacked Imbalance + Delta Absorption)
-          4th: 🏆 [SNR VALID] (1 Makan 1 + 2MV Retest confirmed by Order Flow)
+        v122.0 Master Signal Engine — STRICT 5-MODULE CROSS-VERIFICATION ONLY (Pilihan A + Pilihan 1):
+        All old siloed solo emitters (Bookmap solo, Cluster solo, Footprint solo, 4-Pillar solo, Trend Pullback solo)
+        are silenced so Rekod Signal & Auto-Trade MT5 ONLY receive 👑 [5-MODUL S+] signals confirmed 5/5 across
+        Lilin [4] + Bookmap [1] + Cluster [2] + Footprint [3] + DOM with ZERO vetoes!
         """
         now = time.time()
         now_ms = int(now * 1000)
-        p = self.last_price if self.last_price > 0 else (self.current_bid if self.current_bid > 0 else 4008.0)
-        if p <= 0:
+        p = self.last_price if self.last_price > 0 else (self.current_bid if self.current_bid > 0 else 0.0)
+        if p <= 100.0:
             return self.bookmap_signals
 
-        sess = self.sessions_data or {}
-        svp = self.session_vp_summary or {}
-
-        # Higher Timeframe SNR Support Pools ONLY (Strictly 6 Timeframes: D1 -> H8 -> H4 -> H1 -> M30 -> M15)
-        demand_levels = [
-            {"p": sess.get("pdl") or sess.get("d1_low"), "name": "D1 SNR SUPPORT"},
-            {"p": sess.get("h8_sup") or sess.get("h8_low"), "name": "H8 SNR SUPPORT"},
-            {"p": sess.get("h4_sup") or sess.get("h4_low"), "name": "H4 SNR SUPPORT"},
-            {"p": sess.get("h1_sup") or sess.get("h1_low"), "name": "H1 SNR SUPPORT"},
-            {"p": sess.get("m30_sup") or sess.get("m30_low"), "name": "M30 SNR SUPPORT"},
-            {"p": sess.get("m15_sup") or sess.get("m15_low"), "name": "M15 SNR SUPPORT"}
-        ]
-        demand_levels = [d for d in demand_levels if d.get("p") and d["p"] > 0]
-
-        # Higher Timeframe SNR Resistance Pools ONLY (Strictly 6 Timeframes: D1 -> H8 -> H4 -> H1 -> M30 -> M15)
-        supply_levels = [
-            {"p": sess.get("pdh") or sess.get("d1_high"), "name": "D1 SNR RESISTANCE"},
-            {"p": sess.get("h8_res") or sess.get("h8_high"), "name": "H8 SNR RESISTANCE"},
-            {"p": sess.get("h4_res") or sess.get("h4_high"), "name": "H4 SNR RESISTANCE"},
-            {"p": sess.get("h1_res") or sess.get("h1_high"), "name": "H1 SNR RESISTANCE"},
-            {"p": sess.get("m30_res") or sess.get("m30_high"), "name": "M30 SNR RESISTANCE"},
-            {"p": sess.get("m15_res") or sess.get("m15_high"), "name": "M15 SNR RESISTANCE"}
-        ]
-        supply_levels = [s for s in supply_levels if s.get("p") and s["p"] > 0]
-
-        # [v117.0] ROLE REVERSAL (SBR / RBS): Broken Support becomes SELL Resistance in Bearish Trend, Broken Resistance becomes BUY Support in Bullish Trend!
-        macro_rr = self._get_macro_trend_state(p)
-        for old_sig in reversed(self.bookmap_signals[-25:]):
-            os_ts = float(old_sig.get("timestamp") or 0)
-            if now - os_ts > 10800.0:  # Within last 3 hours
-                break
-            os_p = float(old_sig.get("price") or 0)
-            if old_sig.get("status") == "SL_HIT" and os_p > 0:
-                if old_sig.get("direction") == "BUY" and macro_rr["trend"] == "BEARISH" and p <= os_p + 0.60:
-                    supply_levels.append({"p": os_p, "name": "H1 SBR RESISTANCE (ROLE REVERSAL)"})
-                elif old_sig.get("direction") == "SELL" and macro_rr["trend"] == "BULLISH" and p >= os_p - 0.60:
-                    demand_levels.append({"p": os_p, "name": "H1 RBS SUPPORT (ROLE REVERSAL)"})
-
-        # Also add dynamic EMA 21 / EMA 50 / VWAP Trend-Continuation Supply/Demand Zones so SELL triggers smoothly during downtrends!
-        if macro_rr["trend"] == "BEARISH":
-            if macro_rr["ema21"] >= p - 0.50:
-                supply_levels.append({"p": macro_rr["ema21"], "name": "H1 TREND EMA21 RESISTANCE"})
-            if macro_rr["ema50"] >= p - 0.50:
-                supply_levels.append({"p": macro_rr["ema50"], "name": "H1 TREND EMA50 RESISTANCE"})
-        elif macro_rr["trend"] == "BULLISH":
-            if macro_rr["ema21"] <= p + 0.50:
-                demand_levels.append({"p": macro_rr["ema21"], "name": "H1 TREND EMA21 SUPPORT"})
-            if macro_rr["ema50"] <= p + 0.50:
-                demand_levels.append({"p": macro_rr["ema50"], "name": "H1 TREND EMA50 SUPPORT"})
-
-        # Precision Location Gate Tolerance: ±$1.55 on Gold (15.5 pips)
-        tol = 1.55
-        active_demand = next((d for d in demand_levels if abs(d["p"] - p) <= tol), None)
-        active_supply = next((s for s in supply_levels if abs(s["p"] - p) <= tol), None)
-
-        # v120.0: Scan 100% REAL $0.25-aggregated Resting Liquidity Walls (matches LOT BANK column 1-to-1!)
-        bid_wall = self._get_resting_bank_wall("BUY", p)
-        ask_wall = self._get_resting_bank_wall("SELL", p)
-        vis_peak_wall = self._get_visible_l2_peak_band(p)
-        min_req_l2_wall = max(12.0, round(vis_peak_wall * 0.45, 1))
-
-        # ── PRIORITY 1A (v120.1): ⭐ [BOOKMAP ZON A+] 2-Phase Real L2 Wall + 24h SVP [SAH] 24/7 Engine ──
         try:
-            self._evaluate_bookmap_zon_a_plus_2phase(p, now, now_ms, demand_levels, supply_levels, vis_peak_wall)
-        except Exception:
-            pass
-
-        # ── PRIORITY 1 (v120.0): ⭐ [KONFLUENS A+] BOOKMAP — MANDATORY REAL L2 WALL + >= 3 CONFLUENCES! ──
-        # Permanently forbids wall=0 / weak-wall entries so ONLY genuine L2 Bookmap absorption walls fire!
-        if active_demand and bid_wall >= min_req_l2_wall:
-            d_name = active_demand["name"]
-            confluences = self._get_orderflow_confluences("BUY", p, now_ms, bid_wall)
-            if len(confluences) >= 3 and self._can_emit_signal("BUY", p, d_name, now):
-                trigger = " + ".join(confluences[:3])
-                sig = {
-                    "id": f"bm_{now_ms}",
-                    "timestamp": int(now),
-                    "type": f"⭐ [KONFLUENS A+] {d_name} ({trigger})",
-                    "trigger": trigger,
-                    "direction": "BUY",
-                    "price": round(p, 2),
-                    "sl": round(p - 5.00, 2),
-                    "initial_sl": round(p - 5.00, 2),
-                    "tp1": round(p + 5.00, 2),
-                    "tp2": round(p + 10.00, 2),
-                    "tp3": round(p + 15.00, 2),
-                    "tp4": round(p + 20.00, 2),
-                    "tp5": round(p + 25.00, 2),
-                    "zone": f"{d_name} • {trigger}",
-                    "wall_lots": round(bid_wall, 1),
-                    "badge": f"🟢 [BUY A+] {d_name} ({trigger})",
-                    "status": "ACTIVE"
-                }
-                self.bookmap_signals.append(sig)
-                if len(self.bookmap_signals) > 500:
-                    self.bookmap_signals.pop(0)
-                self._last_bm_signal_time = now
-                self._last_bm_signal_dir = "BUY"
-
-        if active_supply and ask_wall >= min_req_l2_wall:
-            s_name = active_supply["name"]
-            confluences = self._get_orderflow_confluences("SELL", p, now_ms, ask_wall)
-            if len(confluences) >= 3 and self._can_emit_signal("SELL", p, s_name, now):
-                trigger = " + ".join(confluences[:3])
-                sig = {
-                    "id": f"bm_{now_ms}",
-                    "timestamp": int(now),
-                    "type": f"⭐ [KONFLUENS A+] {s_name} ({trigger})",
-                    "trigger": trigger,
-                    "direction": "SELL",
-                    "price": round(p, 2),
-                    "sl": round(p + 5.00, 2),
-                    "tp1": round(p - 5.00, 2),
-                    "tp2": round(p - 10.00, 2),
-                    "tp3": round(p - 15.00, 2),
-                    "tp4": round(p - 20.00, 2),
-                    "tp5": round(p - 25.00, 2),
-                    "zone": f"{s_name} • {trigger}",
-                    "wall_lots": round(ask_wall, 1),
-                    "badge": f"🔴 [SELL A+] {s_name} ({trigger})",
-                    "status": "ACTIVE"
-                }
-                self.bookmap_signals.append(sig)
-                if len(self.bookmap_signals) > 500:
-                    self.bookmap_signals.pop(0)
-                self._last_bm_signal_time = now
-                self._last_bm_signal_dir = "SELL"
-
-        # ── PRIORITY 1B (v109.0): 🚀 [TREND PULLBACK A+] Institutional EMA 21 / VWAP / dPOC Trend-Continuation Engine ──
-        # Captures high-win-rate +150 to +600 pip trend continuations (like SELL pullbacks during -$70 Bearish days)
-        # instead of only trying to catch falling knives at moving Support lows!
-        try:
-            macro = self._get_macro_trend_state(p)
-            cur_c = self.current_candle or (self.candles[-1] if self.candles else None)
-            dpoc_p = float(svp.get("dpoc") or 0.0)
-            if cur_c and macro["trend"] in ("BEARISH", "BULLISH"):
-                c_open = float(cur_c.get("open", p))
-                c_close = float(cur_c.get("close", p))
-                c_high = float(cur_c.get("high", p))
-                c_low = float(cur_c.get("low", p))
-                c_delta = float(cur_c.get("delta", 0.0))
-
-                if macro["trend"] == "BEARISH":
-                    # Check if price pulled back up to touch EMA 21, Session VWAP, or dPOC and is now rejecting downwards
-                    near_ema21 = (abs(p - macro["ema21"]) <= 1.35) or (c_high >= macro["ema21"] - 0.35 and p <= macro["ema21"] + 0.55)
-                    near_ema50 = (abs(p - macro["ema50"]) <= 1.45) or (c_high >= macro["ema50"] - 0.35 and p <= macro["ema50"] + 0.55)
-                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.45 and p <= macro["vwap"] + 0.55)
-                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.20 and p <= dpoc_p + 0.45)
-                    bear_reject = (c_close < c_open - 0.12) and (c_delta <= -4.5) and (c_high - c_close >= 0.18)
-                    if (near_ema21 or near_ema50 or near_vwap or near_dpoc) and bear_reject:
-                        pb_lvl = "EMA21" if near_ema21 else ("EMA50" if near_ema50 else ("VWAP" if near_vwap else "dPOC"))
-                        pb_zone = f"TREND CONT PULLBACK SELL ({pb_lvl})"
-                        of_c = self._get_orderflow_confluences("SELL", p, now_ms, ask_wall)
-                        if (ask_wall >= 8.0 or len(of_c) >= 2) and self._can_emit_signal("SELL", p, pb_zone, now):
-                            trig = " + ".join((of_c[:2] if of_c else ["BEAR DELTA REJECT"]) + [f"{pb_lvl} RETEST"])
-                            sig = {
-                                "id": f"pb_{now_ms}",
-                                "timestamp": int(now),
-                                "type": f"⭐ [KONFLUENS A+] TREND PULLBACK SELL ({trig})",
-                                "trigger": trig,
-                                "direction": "SELL",
-                                "price": round(p, 2),
-                                "sl": round(p + 5.00, 2),
-                                "initial_sl": round(p + 5.00, 2),
-                                "tp1": round(p - 5.00, 2),
-                                "tp2": round(p - 10.00, 2),
-                                "tp3": round(p - 15.00, 2),
-                                "tp4": round(p - 20.00, 2),
-                                "tp5": round(p - 25.00, 2),
-                                "zone": pb_zone,
-                                "wall_lots": round(ask_wall, 1),
-                                "badge": f"🔴 [SELL TREND A+] {pb_lvl}",
-                                "status": "ACTIVE"
-                            }
-                            self.bookmap_signals.append(sig)
-                            if len(self.bookmap_signals) > 500:
-                                self.bookmap_signals.pop(0)
-                            self._last_bm_signal_time = now
-                            self._last_bm_signal_dir = "SELL"
-
-                elif macro["trend"] == "BULLISH":
-                    near_ema21 = (abs(p - macro["ema21"]) <= 1.35) or (c_low <= macro["ema21"] + 0.35 and p >= macro["ema21"] - 0.55)
-                    near_ema50 = (abs(p - macro["ema50"]) <= 1.45) or (c_low <= macro["ema50"] + 0.35 and p >= macro["ema50"] - 0.55)
-                    near_vwap = (macro["vwap"] > 0 and abs(p - macro["vwap"]) <= 1.45 and p >= macro["vwap"] - 0.55)
-                    near_dpoc = (dpoc_p > 0 and abs(p - dpoc_p) <= 1.20 and p >= dpoc_p - 0.45)
-                    bull_reject = (c_close > c_open + 0.12) and (c_delta >= 4.5) and (c_close - c_low >= 0.18)
-                    if (near_ema21 or near_ema50 or near_vwap or near_dpoc) and bull_reject:
-                        pb_lvl = "EMA21" if near_ema21 else ("EMA50" if near_ema50 else ("VWAP" if near_vwap else "dPOC"))
-                        pb_zone = f"TREND CONT PULLBACK BUY ({pb_lvl})"
-                        of_c = self._get_orderflow_confluences("BUY", p, now_ms, bid_wall)
-                        if (bid_wall >= 8.0 or len(of_c) >= 2) and self._can_emit_signal("BUY", p, pb_zone, now):
-                            trig = " + ".join((of_c[:2] if of_c else ["BULL DELTA REJECT"]) + [f"{pb_lvl} RETEST"])
-                            sig = {
-                                "id": f"pb_{now_ms}",
-                                "timestamp": int(now),
-                                "type": f"⭐ [KONFLUENS A+] TREND PULLBACK BUY ({trig})",
-                                "trigger": trig,
-                                "direction": "BUY",
-                                "price": round(p, 2),
-                                "sl": round(p - 5.00, 2),
-                                "initial_sl": round(p - 5.00, 2),
-                                "tp1": round(p + 5.00, 2),
-                                "tp2": round(p + 10.00, 2),
-                                "tp3": round(p + 15.00, 2),
-                                "tp4": round(p + 20.00, 2),
-                                "tp5": round(p + 25.00, 2),
-                                "zone": pb_zone,
-                                "wall_lots": round(bid_wall, 1),
-                                "badge": f"🟢 [BUY TREND A+] {pb_lvl}",
-                                "status": "ACTIVE"
-                            }
-                            self.bookmap_signals.append(sig)
-                            if len(self.bookmap_signals) > 500:
-                                self.bookmap_signals.pop(0)
-                            self._last_bm_signal_time = now
-                            self._last_bm_signal_dir = "BUY"
-        except Exception:
-            pass
-
-        # ── PRIORITY 1C (v116.0): ⭐ [4-PILLAR A+] Volume Profile + Footprint + Delta Profile + Big Trades Engine ──
-        # Emits institutional-grade 4/4 confluence signals 24/7 (protected by all v109.0 anti-loss gates & Auto-Trade A+ eligible!)
-        try:
-            cur_c = self.current_candle or (self.candles[-1] if self.candles else None)
-            prev_c = self.candles[-1] if (self.current_candle and self.candles) else (self.candles[-2] if len(self.candles) >= 2 else None)
-            if cur_c and prev_c:
-                # 1. PILLAR 1 — VOLUME PROFILE (Location at dPOC / HVN / VAH / VAL or aligned SNR)
-                dpoc_p = float(svp.get("dpoc") or 0.0)
-                vah_p = float(svp.get("vah") or 0.0)
-                val_p = float(svp.get("val") or 0.0)
-                hvn_p = 0.0
-                svp_buckets = svp.get("buckets") or []
-                if svp_buckets:
-                    top_b = max(svp_buckets, key=lambda b: float(b.get("total", 0.0)))
-                    hvn_p = float(top_b.get("price") or 0.0)
-
-                vp_buy_lvl = None
-                vp_sell_lvl = None
-                if val_p > 0 and abs(p - val_p) <= 1.35:
-                    vp_buy_lvl = "VAL"
-                elif dpoc_p > 0 and abs(p - dpoc_p) <= 1.15:
-                    vp_buy_lvl = "dPOC"
-                    vp_sell_lvl = "dPOC"
-                elif hvn_p > 0 and abs(p - hvn_p) <= 1.25:
-                    vp_buy_lvl = "HVN"
-                    vp_sell_lvl = "HVN"
-                if vah_p > 0 and abs(p - vah_p) <= 1.35:
-                    vp_sell_lvl = "VAH"
-                if not vp_buy_lvl and active_demand:
-                    vp_buy_lvl = active_demand.get("name", "SNR SUP")
-                if not vp_sell_lvl and active_supply:
-                    vp_sell_lvl = active_supply.get("name", "SNR RES")
-
-                # 2. PILLAR 2 — BIG TRADES (Institutional prints >= 25L within last 120s near current price)
-                big_buy_vol = 0.0
-                big_sell_vol = 0.0
-                max_big_buy = 0.0
-                max_big_sell = 0.0
-                for tr in self.recent_trades[-160:]:
-                    tr_ts = float(tr.get("timestamp") or 0.0)
-                    tr_age_s = (now_ms - tr_ts) / 1000.0 if tr_ts > 1e11 else (now - tr_ts)
-                    if tr_age_s < -5.0 or tr_age_s > 120.0:
-                        continue
-                    tr_p = float(tr.get("price") or 0.0)
-                    if abs(tr_p - p) > 2.40:
-                        continue
-                    tr_v = float(tr.get("volume") or 0.0)
-                    if tr_v >= 20.0 or tr.get("is_large"):
-                        if str(tr.get("side", "")).lower() == "buy":
-                            big_buy_vol += tr_v
-                            if tr_v > max_big_buy:
-                                max_big_buy = tr_v
-                        else:
-                            big_sell_vol += tr_v
-                            if tr_v > max_big_sell:
-                                max_big_sell = tr_v
-
-                has_big_buy = (max_big_buy >= 30.0 or big_buy_vol >= 55.0)
-                has_big_sell = (max_big_sell >= 30.0 or big_sell_vol >= 55.0)
-
-                # 3. PILLAR 3 — FOOTPRINT CHART (Diagonal 300% Imbalances + Wick Absorption + POC Migration)
-                c_open = float(cur_c.get("open", p))
-                c_close = float(cur_c.get("close", p))
-                c_high = float(cur_c.get("high", p))
-                c_low = float(cur_c.get("low", p))
-                c_span = max(0.20, c_high - c_low)
-                c_poc = float(cur_c.get("poc") or ((c_open + c_close) * 0.5))
-                prev_poc = float(prev_c.get("poc") or ((float(prev_c.get("open", p)) + float(prev_c.get("close", p))) * 0.5))
-                low_reject = (c_close - c_low) / c_span
-                high_reject = (c_high - c_close) / c_span
-
-                buy_imb_cnt = 0
-                sell_imb_cnt = 0
-                raw_cl = cur_c.get("clusters") or {}
-                if isinstance(raw_cl, dict) and len(raw_cl) >= 2:
-                    cl_rows = sorted(
-                        [(float(k), float(v.get("bid", 0.0)), float(v.get("ask", 0.0))) for k, v in raw_cl.items() if isinstance(v, dict)],
-                        key=lambda x: x[0]
-                    )
-                    for idx_r in range(len(cl_rows) - 1):
-                        _, bid_low, _ = cl_rows[idx_r]
-                        _, _, ask_up = cl_rows[idx_r + 1]
-                        if (bid_low == 0 and ask_up >= 4.0) or (bid_low > 0 and (ask_up / bid_low) >= 2.8 and ask_up >= 5.0):
-                            buy_imb_cnt += 1
-                        if (ask_up == 0 and bid_low >= 4.0) or (ask_up > 0 and (bid_low / ask_up) >= 2.8 and bid_low >= 5.0):
-                            sell_imb_cnt += 1
-
-                # 4. PILLAR 4 — DELTA PROFILE (Bar Delta + 3-Bar CVD + Absorption Divergence)
-                bar_delta = float(cur_c.get("delta", 0.0))
-                recent_3 = self.candles[-2:] + [cur_c]
-                cvd_3 = sum(float(x.get("delta", 0.0)) for x in recent_3)
-                macro_4p = self._get_macro_trend_state(p)
-
-                # ── EVALUATE 4-PILLAR BUY (Trend Continuation OR Buying Absorption Reversal) ──
-                if vp_buy_lvl and (has_big_buy or has_big_sell):
-                    fp_buy_trend = (buy_imb_cnt >= 2 or (c_poc > prev_poc and c_close > c_open + 0.12)) and (c_close >= c_poc - 0.20)
-                    fp_buy_absorb = (low_reject >= 0.40 and c_close >= c_open and has_big_sell and (bar_delta <= -8.0 or c_close > prev_poc))
-                    delta_buy_trend = (bar_delta >= 7.0 and cvd_3 > 0 and has_big_buy and macro_4p["trend"] != "BEARISH")
-                    delta_buy_absorb = (fp_buy_absorb and (macro_4p["trend"] != "BEARISH" or low_reject >= 0.55))
-
-                    if (fp_buy_trend and delta_buy_trend) or delta_buy_absorb:
-                        mode_lbl = "ABSORPTION" if (delta_buy_absorb and not (fp_buy_trend and delta_buy_trend)) else "TREND"
-                        big_disp = round(max(max_big_buy, big_buy_vol if mode_lbl == "TREND" else big_sell_vol))
-                        fp_lbl = f"IMB {buy_imb_cnt}x" if buy_imb_cnt >= 2 else ("ABSORB" if mode_lbl == "ABSORPTION" else "POC UP")
-                        z_4p = f"4-PILLAR BUY ({vp_buy_lvl})"
-                        if self._can_emit_signal("BUY", p, z_4p, now):
-                            trig = f"VP {vp_buy_lvl} + FP {fp_lbl} + DELTA + BIG {big_disp}L"
-                            sig = {
-                                "id": f"fp4p_{now_ms}",
-                                "timestamp": int(now),
-                                "type": f"⭐ [KONFLUENS A+] 4-PILLAR {mode_lbl} ({trig})",
-                                "trigger": trig,
-                                "direction": "BUY",
-                                "price": round(p, 2),
-                                "sl": round(p - 5.00, 2),
-                                "initial_sl": round(p - 5.00, 2),
-                                "tp1": round(p + 5.00, 2),
-                                "tp2": round(p + 10.00, 2),
-                                "tp3": round(p + 15.00, 2),
-                                "tp4": round(p + 20.00, 2),
-                                "tp5": round(p + 25.00, 2),
-                                "zone": z_4p,
-                                "wall_lots": round(max(bid_wall, big_disp), 1),
-                                "badge": f"⭐ [4P BUY] {vp_buy_lvl}",
-                                "status": "ACTIVE"
-                            }
-                            self.bookmap_signals.append(sig)
-                            if len(self.bookmap_signals) > 500:
-                                self.bookmap_signals.pop(0)
-                            self._last_bm_signal_time = now
-                            self._last_bm_signal_dir = "BUY"
-
-                # ── EVALUATE 4-PILLAR SELL (Trend Continuation OR Selling Absorption Reversal) ──
-                if vp_sell_lvl and (has_big_sell or has_big_buy):
-                    fp_sell_trend = (sell_imb_cnt >= 2 or (c_poc < prev_poc and c_close < c_open - 0.12)) and (c_close <= c_poc + 0.20)
-                    fp_sell_absorb = (high_reject >= 0.40 and c_close <= c_open and has_big_buy and (bar_delta >= 8.0 or c_close < prev_poc))
-                    delta_sell_trend = (bar_delta <= -7.0 and cvd_3 < 0 and has_big_sell and macro_4p["trend"] != "BULLISH")
-                    delta_sell_absorb = (fp_sell_absorb and (macro_4p["trend"] != "BULLISH" or high_reject >= 0.55))
-
-                    if (fp_sell_trend and delta_sell_trend) or delta_sell_absorb:
-                        mode_lbl = "ABSORPTION" if (delta_sell_absorb and not (fp_sell_trend and delta_sell_trend)) else "TREND"
-                        big_disp = round(max(max_big_sell, big_sell_vol if mode_lbl == "TREND" else big_buy_vol))
-                        fp_lbl = f"IMB {sell_imb_cnt}x" if sell_imb_cnt >= 2 else ("ABSORB" if mode_lbl == "ABSORPTION" else "POC DN")
-                        z_4p = f"4-PILLAR SELL ({vp_sell_lvl})"
-                        if self._can_emit_signal("SELL", p, z_4p, now):
-                            trig = f"VP {vp_sell_lvl} + FP {fp_lbl} + DELTA + BIG {big_disp}L"
-                            sig = {
-                                "id": f"fp4p_{now_ms}",
-                                "timestamp": int(now),
-                                "type": f"⭐ [KONFLUENS A+] 4-PILLAR {mode_lbl} ({trig})",
-                                "trigger": trig,
-                                "direction": "SELL",
-                                "price": round(p, 2),
-                                "sl": round(p + 5.00, 2),
-                                "initial_sl": round(p + 5.00, 2),
-                                "tp1": round(p - 5.00, 2),
-                                "tp2": round(p - 10.00, 2),
-                                "tp3": round(p - 15.00, 2),
-                                "tp4": round(p - 20.00, 2),
-                                "tp5": round(p - 25.00, 2),
-                                "zone": z_4p,
-                                "wall_lots": round(max(ask_wall, big_disp), 1),
-                                "badge": f"⭐ [4P SELL] {vp_sell_lvl}",
-                                "status": "ACTIVE"
-                            }
-                            self.bookmap_signals.append(sig)
-                            if len(self.bookmap_signals) > 500:
-                                self.bookmap_signals.pop(0)
-                            self._last_bm_signal_time = now
-                            self._last_bm_signal_dir = "SELL"
-        except Exception:
-            pass
-
-        # ── PRIORITY 2: 🎯 [CLUSTER] POC Expansion & Delta Climax Engine ──
-        try:
-            self._evaluate_cluster_signals(p, now, now_ms, active_demand, active_supply, bid_wall, ask_wall)
-        except Exception:
-            pass
-
-        # ── PRIORITY 3: 🎯 [FOOTPRINT] 3x Stacked Imbalance & Delta Absorption Engine ──
-        try:
-            self._evaluate_footprint_signals(p, now, now_ms, active_demand, active_supply, bid_wall, ask_wall)
-        except Exception:
-            pass
-
-        # ── PRIORITY 4: 🏆 [SNR VALID] 1 Makan 1 (2MV Retest + Mandatory Order Flow Confirmation) ──
-        try:
-            self._evaluate_snr_valid_signals(p, now, now_ms, bid_wall, ask_wall)
+            self._evaluate_5module_consensus_sniper(p, now, now_ms)
         except Exception:
             pass
 
@@ -5179,7 +5236,7 @@ class OrderFlowEngine:
         if filter_mode == "A_PLUS":
             t_str = str(sig.get("type", "")).upper()
             z_str = str(sig.get("zone", "")).upper()
-            return ("KONFLUENS A+" in t_str) or ("BANK " in t_str) or ("BANK " in z_str) or ("D1 " in z_str) or ("H8 " in z_str) or ("H4 " in z_str)
+            return ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BANK " in t_str) or ("BANK " in z_str) or ("D1 " in z_str) or ("H8 " in z_str) or ("H4 " in z_str)
         return True
 
     def _process_auto_trade_signals(self, p: float, now: float):
