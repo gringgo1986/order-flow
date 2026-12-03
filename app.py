@@ -277,9 +277,10 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                             engine.current_candle = data["current_candle"]
                         engine.candles = merged_c[-1000:]
 
-                    if isinstance(data.get("order_book_bids"), dict) and data["order_book_bids"]:
+                    # v119.5 FIX: Only fallback to Master order book if local live L2 book is empty (prevents $1.50 basis clash!)
+                    if not engine.order_book_bids and isinstance(data.get("order_book_bids"), dict) and data["order_book_bids"]:
                         engine.order_book_bids = {f"{round(float(k), 2):.2f}": float(v) for k, v in data["order_book_bids"].items() if float(v) > 0}
-                    if isinstance(data.get("order_book_asks"), dict) and data["order_book_asks"]:
+                    if not engine.order_book_asks and isinstance(data.get("order_book_asks"), dict) and data["order_book_asks"]:
                         engine.order_book_asks = {f"{round(float(k), 2):.2f}": float(v) for k, v in data["order_book_asks"].items() if float(v) > 0}
                     if isinstance(data.get("recent_trades"), list) and data["recent_trades"]:
                         by_id = { (t.get("id") or t.get("timestamp")): t for t in engine.recent_trades if isinstance(t, dict) }
