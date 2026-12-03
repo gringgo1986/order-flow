@@ -2637,7 +2637,9 @@ class BookmapRenderer {
       return this.getThermalColor(pct);
     };
 
-    // 1. Historical Heatmap (CHART_LEFT -> NOW_X) with light 2-slice temporal smoothing (eliminates choppy vertical blocks!)
+    // 1. Historical Heatmap (CHART_LEFT -> NOW_X) — v119.5 Continuous Bookmap Persistence!
+    // Bridges brief HFT re-quote blinks with smooth half-life persistence so liquidity forms long, unbroken horizontal bands
+    // while IMMEDIATELY clearing any wall that price actually trades through!
     if (history && history.length >= 2) {
       const visSlices = [];
       for (let i = 0; i < history.length; i++) {
@@ -2647,59 +2649,116 @@ class BookmapRenderer {
         const x2 = nextSnap ? this.timeToX(nextSnap.timestamp, now) : this.NOW_X;
         if (x2 < this.CHART_LEFT || x1 > this.NOW_X) continue;
         const drawX = Math.max(this.CHART_LEFT, x1);
-        const drawW = Math.max(2.0, Math.min(this.NOW_X, x2) - drawX + 0.8);
-        visSlices.push({ drawX, drawW, bids: snap.bids || {}, asks: snap.asks || {} });
+        const drawW = Math.max(2.2, Math.min(this.NOW_X, x2) - drawX + 1.0);
+        visSlices.push({
+          drawX,
+          drawW,
+          mid: Number(snap.mid_price) || 0,
+          bids: snap.bids || {},
+          asks: snap.asks || {}
+        });
       }
 
       const prevBidMap = {};
       const prevAskMap = {};
+      // Seed initial persistence state from 1 slice before visible window if available
+      if (history.length > visSlices.length && visSlices.length > 0) {
+        const seedSnap = history[Math.max(0, history.length - visSlices.length - 1)];
+        if (seedSnap) {
+          for (const [k, v] of Object.entries(seedSnap.bids || {})) prevBidMap[k] = Number(v) || 0;
+          for (const [k, v] of Object.entries(seedSnap.asks || {})) prevAskMap[k] = Number(v) || 0;
+        }
+      }
+
       for (let i = 0; i < visSlices.length; i++) {
         const sl = visSlices[i];
         const nextSl = visSlices[i + 1] || null;
+        const midP = sl.mid;
 
-        // Draw Bids
-        for (const priceKey of Object.keys(sl.bids)) {
-          const rawV = Number(sl.bids[priceKey]) || 0;
+        // Union of current slice Bids + persisted Bid trails (eliminates broken putus-putus dashes!)
+        const bidKeys = new Set([...Object.keys(sl.bids), ...Object.keys(prevBidMap)]);
+        for (const priceKey of bidKeys) {
+          const pVal = +priceKey;
+          const hasCur = Object.prototype.hasOwnProperty.call(sl.bids, priceKey);
+          const rawV = hasCur ? (Number(sl.bids[priceKey]) || 0) : 0;
           const prevV = prevBidMap[priceKey];
-          const vol = prevV !== undefined ? (prevV * 0.40 + rawV * 0.60) : rawV;
-          prevBidMap[priceKey] = vol;
+
+          // If price swept down through this bid level, immediately consume/clear the trail!
+          if (midP > 0 && pVal >= midP - 0.05 && !hasCur) {
+            delete prevBidMap[priceKey];
+            continue;
+          }
+
+          let vol;
+          if (hasCur && rawV > 0.1) {
+            vol = prevV !== undefined ? (prevV * 0.72 + rawV * 0.28) : rawV;
+            prevBidMap[priceKey] = vol;
+          } else if (prevV !== undefined) {
+            // Smooth Bookmap persistence across brief HFT re-quote blinks (decays gently over ~18 slices)
+            vol = prevV * 0.945;
+            if (vol < 0.35) {
+              delete prevBidMap[priceKey];
+              continue;
+            }
+            prevBidMap[priceKey] = vol;
+          } else {
+            continue;
+          }
+
           const color = mapOfficialColor(vol);
           if (!color) continue;
-          const y = this.priceToY(+priceKey);
+          const y = this.priceToY(pVal);
           if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
           ctx.fillStyle = color;
           ctx.fillRect(sl.drawX, y - drawH * 0.5, sl.drawW, drawH);
 
-          if (vol >= dynPeak * 0.68 && nextSl) {
-            const nextV = Number(nextSl.bids[priceKey]) || 0;
-            if (nextV < vol * 0.50) {
-              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.35));
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-              ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
-            }
+          if (vol >= dynPeak * 0.68 && nextSl && nextSl.mid > 0 && pVal >= nextSl.mid - 0.08) {
+            const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.35));
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
           }
         }
 
-        // Draw Asks
-        for (const priceKey of Object.keys(sl.asks)) {
-          const rawV = Number(sl.asks[priceKey]) || 0;
+        // Union of current slice Asks + persisted Ask trails (eliminates broken putus-putus dashes!)
+        const askKeys = new Set([...Object.keys(sl.asks), ...Object.keys(prevAskMap)]);
+        for (const priceKey of askKeys) {
+          const pVal = +priceKey;
+          const hasCur = Object.prototype.hasOwnProperty.call(sl.asks, priceKey);
+          const rawV = hasCur ? (Number(sl.asks[priceKey]) || 0) : 0;
           const prevV = prevAskMap[priceKey];
-          const vol = prevV !== undefined ? (prevV * 0.40 + rawV * 0.60) : rawV;
-          prevAskMap[priceKey] = vol;
+
+          // If price swept up through this ask level, immediately consume/clear the trail!
+          if (midP > 0 && pVal <= midP + 0.05 && !hasCur) {
+            delete prevAskMap[priceKey];
+            continue;
+          }
+
+          let vol;
+          if (hasCur && rawV > 0.1) {
+            vol = prevV !== undefined ? (prevV * 0.72 + rawV * 0.28) : rawV;
+            prevAskMap[priceKey] = vol;
+          } else if (prevV !== undefined) {
+            vol = prevV * 0.945;
+            if (vol < 0.35) {
+              delete prevAskMap[priceKey];
+              continue;
+            }
+            prevAskMap[priceKey] = vol;
+          } else {
+            continue;
+          }
+
           const color = mapOfficialColor(vol);
           if (!color) continue;
-          const y = this.priceToY(+priceKey);
+          const y = this.priceToY(pVal);
           if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
           ctx.fillStyle = color;
           ctx.fillRect(sl.drawX, y - drawH * 0.5, sl.drawW, drawH);
 
-          if (vol >= dynPeak * 0.68 && nextSl) {
-            const nextV = Number(nextSl.asks[priceKey]) || 0;
-            if (nextV < vol * 0.50) {
-              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.35));
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-              ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
-            }
+          if (vol >= dynPeak * 0.68 && nextSl && nextSl.mid > 0 && pVal <= nextSl.mid + 0.08) {
+            const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.35));
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+            ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
           }
         }
       }
