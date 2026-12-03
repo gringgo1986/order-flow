@@ -6510,38 +6510,18 @@ class BookmapRenderer {
 
 
 
-    // Merge incoming session_vp.buckets monotonically so SVP NEVER drops or flickers when packets arrive
-
-    if (snap.session_vp && Array.isArray(snap.session_vp.buckets)) {
-
+    // v119.8: Mirror authoritative 100% Real 24h Exchange SVP directly from server (no stale monotonic latch!)
+    if (snap.session_vp && Array.isArray(snap.session_vp.buckets) && snap.session_vp.buckets.length > 0) {
+      const freshMap = new Map();
       for (const b of snap.session_vp.buckets) {
-
         if (!b || !Number.isFinite(Number(b.price))) continue;
-
         const bKey = Number(b.price).toFixed(2);
-
-        const prevB = this._persistedSvpBucketsMap.get(bKey);
-
         const inTot = Number(b.total || 0);
-
         const inBuy = Number(b.buy || b.buy_vol || (inTot * 0.5) || 0);
-
-        if (!prevB || inTot >= prevB.total * 0.85) {
-
-          // Smoothly blend or accept higher cumulative volume
-
-          const mergedTot = prevB ? Math.max(inTot, prevB.total * 0.96 + inTot * 0.04) : inTot;
-
-          const mergedBuy = prevB ? (prevB.buy * 0.90 + inBuy * 0.10) : inBuy;
-
-          this._persistedSvpBucketsMap.set(bKey, { price: Number(b.price), total: mergedTot, buy: mergedBuy });
-
-        }
-
+        freshMap.set(bKey, { price: Number(b.price), total: inTot, buy: inBuy });
       }
-
+      this._persistedSvpBucketsMap = freshMap;
     }
-
     const svpBuckets = Array.from(this._persistedSvpBucketsMap.values());
 
     const dpocP = (snap.session_vp && snap.session_vp.dpoc) ? Number(snap.session_vp.dpoc) : 0;
