@@ -238,57 +238,63 @@ def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master
                         _local_signals_reset_ts = master_reset_ts
                         engine.reset_all_signals(reset_ts=master_reset_ts)
 
-                    if data.get("last_price"):
-                        engine.last_price = float(data["last_price"])
-                        engine.current_bid = float(data.get("bid") or engine.last_price)
-                        engine.current_ask = float(data.get("ask") or engine.last_price)
-                        engine.spread = float(data.get("spread") or 0.65)
-                    if data.get("cvd") is not None:
-                        engine.cvd = float(data["cvd"])
-                    if data.get("current_vwap"):
-                        engine.current_vwap = float(data["current_vwap"])
+                    # v119.6 FIX: NEVER mix/overwrite local live Swissquote price & trades with Master's delayed snapshot!
+                    # Only pull chart price/trades/candles from Master if local Swissquote feed is offline or not yet initialized.
+                    local_feed_alive = (
+                        (time.time() - float(getattr(engine, "_last_tick_time", 0.0))) < 12.0
+                        and float(engine.last_price or 0.0) > 1000.0
+                        and len(engine.recent_trades) > 10
+                    )
+                    if not local_feed_alive:
+                        if data.get("last_price"):
+                            engine.last_price = float(data["last_price"])
+                            engine.current_bid = float(data.get("bid") or engine.last_price)
+                            engine.current_ask = float(data.get("ask") or engine.last_price)
+                            engine.spread = float(data.get("spread") or 0.65)
+                        if data.get("cvd") is not None:
+                            engine.cvd = float(data["cvd"])
+                        if data.get("current_vwap"):
+                            engine.current_vwap = float(data["current_vwap"])
+                        if isinstance(data.get("sessions_data"), dict):
+                            engine.sessions_data = data["sessions_data"]
+                        if isinstance(data.get("session_vp_summary"), dict) and data["session_vp_summary"]:
+                            engine.session_vp_summary = data["session_vp_summary"]
+                            m_buckets = data["session_vp_summary"].get("buckets", [])
+                            if isinstance(m_buckets, list) and m_buckets:
+                                for mb in m_buckets:
+                                    if isinstance(mb, dict) and "price" in mb:
+                                        bk_key = f"{float(mb['price']):.2f}"
+                                        engine.session_vp_buckets[bk_key] = {
+                                            "price": round(float(mb["price"]), 2),
+                                            "buy": float(mb.get("buy", mb.get("total", 0) * 0.5)),
+                                            "sell": float(mb.get("sell", mb.get("total", 0) * 0.5)),
+                                            "total": float(mb.get("total", 0))
+                                        }
+                        m_candles = data.get("candles")
+                        if isinstance(m_candles, list) and len(m_candles) > 0:
+                            by_time = {c["time"]: c for c in engine.candles if isinstance(c, dict) and "time" in c}
+                            for mc in m_candles:
+                                if isinstance(mc, dict) and "time" in mc:
+                                    by_time[mc["time"]] = mc
+                            merged_c = [by_time[k] for k in sorted(by_time.keys())]
+                            if data.get("current_candle") and isinstance(data["current_candle"], dict):
+                                cur_t = data["current_candle"].get("time")
+                                merged_c = [c for c in merged_c if c.get("time") != cur_t]
+                                engine.current_candle = data["current_candle"]
+                            engine.candles = merged_c[-1000:]
+                        if isinstance(data.get("recent_trades"), list) and data["recent_trades"]:
+                            by_id = { (t.get("id") or t.get("timestamp")): t for t in engine.recent_trades if isinstance(t, dict) }
+                            for pt in data["recent_trades"]:
+                                if isinstance(pt, dict):
+                                    by_id[pt.get("id") or pt.get("timestamp")] = pt
+                            merged_tr = sorted(by_id.values(), key=lambda x: x.get("timestamp", 0))
+                            engine.recent_trades = merged_tr[-2500:]
 
-                    if isinstance(data.get("sessions_data"), dict):
-                        engine.sessions_data = data["sessions_data"]
-                    if isinstance(data.get("session_vp_summary"), dict) and data["session_vp_summary"]:
-                        engine.session_vp_summary = data["session_vp_summary"]
-                        m_buckets = data["session_vp_summary"].get("buckets", [])
-                        if isinstance(m_buckets, list) and m_buckets:
-                            for mb in m_buckets:
-                                if isinstance(mb, dict) and "price" in mb:
-                                    bk_key = f"{float(mb['price']):.2f}"
-                                    engine.session_vp_buckets[bk_key] = {
-                                        "price": round(float(mb["price"]), 2),
-                                        "buy": float(mb.get("buy", mb.get("total", 0) * 0.5)),
-                                        "sell": float(mb.get("sell", mb.get("total", 0) * 0.5)),
-                                        "total": float(mb.get("total", 0))
-                                    }
-
-                    m_candles = data.get("candles")
-                    if isinstance(m_candles, list) and len(m_candles) > 0:
-                        by_time = {c["time"]: c for c in engine.candles if isinstance(c, dict) and "time" in c}
-                        for mc in m_candles:
-                            if isinstance(mc, dict) and "time" in mc:
-                                by_time[mc["time"]] = mc
-                        merged_c = [by_time[k] for k in sorted(by_time.keys())]
-                        if data.get("current_candle") and isinstance(data["current_candle"], dict):
-                            cur_t = data["current_candle"].get("time")
-                            merged_c = [c for c in merged_c if c.get("time") != cur_t]
-                            engine.current_candle = data["current_candle"]
-                        engine.candles = merged_c[-1000:]
-
-                    # v119.5 FIX: Only fallback to Master order book if local live L2 book is empty (prevents $1.50 basis clash!)
+                    # Only fallback to Master order book if local live L2 book is empty
                     if not engine.order_book_bids and isinstance(data.get("order_book_bids"), dict) and data["order_book_bids"]:
                         engine.order_book_bids = {f"{round(float(k), 2):.2f}": float(v) for k, v in data["order_book_bids"].items() if float(v) > 0}
                     if not engine.order_book_asks and isinstance(data.get("order_book_asks"), dict) and data["order_book_asks"]:
                         engine.order_book_asks = {f"{round(float(k), 2):.2f}": float(v) for k, v in data["order_book_asks"].items() if float(v) > 0}
-                    if isinstance(data.get("recent_trades"), list) and data["recent_trades"]:
-                        by_id = { (t.get("id") or t.get("timestamp")): t for t in engine.recent_trades if isinstance(t, dict) }
-                        for pt in data["recent_trades"]:
-                            if isinstance(pt, dict):
-                                by_id[pt.get("id") or pt.get("timestamp")] = pt
-                        merged_tr = sorted(by_id.values(), key=lambda x: x.get("timestamp", 0))
-                        engine.recent_trades = merged_tr[-2500:]
                     break
             except Exception:
                 continue
