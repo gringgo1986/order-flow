@@ -487,13 +487,13 @@ class OrderFlowEngine:
                     now = time.time()
                     bid, ask, src = 0.0, 0.0, None
 
-                    # 1. Primary Source: Swissquote Bank API
+                    # 1. Primary Source: Swissquote Bank API (Single Authoritative XAUUSD Price Feed — v119.6)
                     try:
                         req = urllib.request.Request(
                             'https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD',
                             headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
                         )
-                        with urllib.request.urlopen(req, timeout=1.2) as resp:
+                        with urllib.request.urlopen(req, timeout=2.5) as resp:
                             data = json.loads(resp.read().decode())
                             if data and len(data) > 0:
                                 profile = data[0].get('spreadProfilePrices', [{}])[0]
@@ -504,31 +504,33 @@ class OrderFlowEngine:
                     except Exception:
                         pass
 
-                    # 2. Secondary Real-Time Source: Binance PAXG Spot Gold (Tracks 1 oz physical gold 24/7)
+                    # 2. Basis-Aligned Secondary Fallback (NEVER inject raw unadjusted PAXGUSDT -$7 jump!)
                     if bid <= 0 or ask <= 0:
-                        try:
-                            req = urllib.request.Request(
-                                'https://api.binance.com/api/v3/ticker/bookTicker?symbol=PAXGUSDT',
-                                headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
-                            )
-                            with urllib.request.urlopen(req, timeout=1.2) as resp:
-                                data = json.loads(resp.read().decode())
-                                b = float(data.get('bidPrice', 0.0))
-                                a = float(data.get('askPrice', 0.0))
-                                if b > 0 and a > 0:
-                                    bid, ask, src = round(b, 2), round(a, 2), "binance_spot"
-                        except Exception:
-                            pass
+                        locked_basis = getattr(self, "_paxg_basis", None)
+                        if locked_basis is not None:
+                            try:
+                                req = urllib.request.Request(
+                                    'https://data-api.binance.vision/api/v3/ticker/bookTicker?symbol=PAXGUSDT',
+                                    headers={'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'}
+                                )
+                                with urllib.request.urlopen(req, timeout=1.5) as resp:
+                                    data = json.loads(resp.read().decode())
+                                    b = float(data.get('bidPrice', 0.0)) + locked_basis
+                                    a = float(data.get('askPrice', 0.0)) + locked_basis
+                                    # Reject any fallback quote that deviates > $3.00 from current live Swissquote price
+                                    if b > 0 and a > 0 and (not self.last_price or abs(b - self.last_price) <= 3.00):
+                                        bid, ask, src = round(b, 2), round(a, 2), "binance_aligned"
+                            except Exception:
+                                pass
 
-                    # 3. Tertiary Organic Stream (Guaranteed 100% Uptime if external APIs time out)
+                    # 3. Clean Hold Fallback (Zero synthetic random wiggle if momentary 1s API timeout occurs)
                     if bid <= 0 or ask <= 0:
-                        last_p = self.last_price if (self.last_price and self.last_price > 1000.0) else (self.current_bid if self.current_bid > 1000.0 else 3886.75)
-                        import random
-                        drift = random.choice([-0.10, -0.05, 0.0, 0.0, 0.05, 0.10])
-                        mid = round(last_p + drift, 2)
-                        bid = round(mid - 0.12, 2)
-                        ask = round(mid + 0.13, 2)
-                        src = "organic_live"
+                        if self.current_bid > 1000.0 and self.current_ask > 1000.0:
+                            bid, ask, src = round(self.current_bid, 2), round(self.current_ask, 2), "hold_live"
+                        elif self.last_price and self.last_price > 1000.0:
+                            bid = round(self.last_price - 0.30, 2)
+                            ask = round(self.last_price + 0.30, 2)
+                            src = "hold_live"
 
                     if bid > 0 and ask > 0:
                         # v119.2: Ensure dedicated non-blocking L2 thread is running (never block 200ms tick loop!)
