@@ -508,6 +508,32 @@ class App {
         }
       });
     }
+    // v125.0 World-Class Cluster Pro Controls (ATAS/Volfix Cluster Search Filter + ★POC Migration/nPOC Toggle)
+    const selClusterFilter = document.getElementById('selClusterFilter');
+    if (selClusterFilter) {
+      selClusterFilter.addEventListener('change', (e) => {
+        if (this.footprint) {
+          this.footprint.cdClusterFilter = e.target.value;
+          if (this.latestSnapshot) {
+            try { this.footprint.render(this.latestSnapshot); } catch (err) {}
+          }
+          this.showToast(`🔍 Penapis Kluster: ${e.target.selectedOptions[0].text}`);
+        }
+      });
+    }
+    const btnClusterPoc = document.getElementById('btnClusterPoc');
+    if (btnClusterPoc) {
+      btnClusterPoc.addEventListener('click', () => {
+        if (this.footprint) {
+          this.footprint.cdShowPocMigration = (this.footprint.cdShowPocMigration === false);
+          btnClusterPoc.classList.toggle('active', this.footprint.cdShowPocMigration !== false);
+          if (this.latestSnapshot) {
+            try { this.footprint.render(this.latestSnapshot); } catch (err) {}
+          }
+          this.showToast(this.footprint.cdShowPocMigration !== false ? '★ Aliran POC & Magnet nPOC Kluster AKTIF' : '★ Aliran POC disembunyikan');
+        }
+      });
+    }
     const btnClusterBigTrades = document.getElementById('btnClusterBigTrades');
     if (btnClusterBigTrades) {
       btnClusterBigTrades.addEventListener('click', () => {
