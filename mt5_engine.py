@@ -223,12 +223,28 @@ class OrderFlowEngine:
         self._start_background_workers()
         
     def _start_background_workers(self):
-        """Starts asynchronous non-blocking thread for 1-second price ingestion"""
+        """Starts asynchronous non-blocking threads for price ingestion & live L2 order book depth (v119.2)"""
         if self._worker_started:
             return
         self._worker_started = True
         self._worker_thread = threading.Thread(target=self._swissquote_poller_loop, daemon=True)
         self._worker_thread.start()
+        self._l2_thread_started = True
+        self._l2_worker_thread = threading.Thread(target=self._l2_depth_poller_loop, daemon=True)
+        self._l2_worker_thread.start()
+
+    def _l2_depth_poller_loop(self):
+        """v119.2: Dedicated non-blocking L2 depth poller (keeps Swissquote tick loop at 200ms with zero 2.5s stalls!)"""
+        while True:
+            try:
+                ref_p = float(self.last_price or 0.0)
+                if ref_p <= 100.0 and self.current_bid > 100.0 and self.current_ask > 100.0:
+                    ref_p = (self.current_bid + self.current_ask) * 0.5
+                if ref_p > 100.0:
+                    self._poll_live_l2_depth_and_trades(ref_p)
+            except Exception:
+                pass
+            time.sleep(1.8)
 
     def _calculate_tick_velocity_volume(self, bid: float, ask: float, broker_base_vol: float = 1.0) -> float:
         """
@@ -322,17 +338,23 @@ class OrderFlowEngine:
                     raw_asks = depth.get("asks", [])
                     if raw_bids and raw_asks:
                         paxg_mid = (float(raw_bids[0][0]) + float(raw_asks[0][0])) * 0.5
+                        # v119.2: Lock exchange basis (re-anchor ONLY if drift > $2.20) so resting walls stay 100% straight horizontal!
+                        live_basis = ref_mid - paxg_mid
+                        prev_basis = getattr(self, "_paxg_basis", None)
+                        if prev_basis is None or abs(live_basis - prev_basis) > 2.20:
+                            self._paxg_basis = round(live_basis * 4.0) / 4.0
+                        basis = self._paxg_basis
                         for p_str, q_str in raw_bids:
-                            offset = float(p_str) - paxg_mid
-                            if -26.0 <= offset <= -0.02:
-                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                            mapped_p = float(p_str) + basis
+                            if (ref_mid - 26.0) <= mapped_p < (ref_mid - 0.02):
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
                                 qty_oz = float(q_str)
                                 if qty_oz > 0:
                                     l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + qty_oz, 2)
                         for p_str, q_str in raw_asks:
-                            offset = float(p_str) - paxg_mid
-                            if 0.02 <= offset <= 26.0:
-                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                            mapped_p = float(p_str) + basis
+                            if (ref_mid + 0.02) < mapped_p <= (ref_mid + 26.0):
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
                                 qty_oz = float(q_str)
                                 if qty_oz > 0:
                                     l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + qty_oz, 2)
@@ -354,17 +376,23 @@ class OrderFlowEngine:
                     raw_asks = okx_data[0].get("asks", [])
                     if raw_bids and raw_asks:
                         xaut_mid = (float(raw_bids[0][0]) + float(raw_asks[0][0])) * 0.5
+                        # v119.2: Lock OKX XAUT-USDT basis (re-anchor ONLY if drift > $2.20) so resting walls never wobble!
+                        live_basis = ref_mid - xaut_mid
+                        prev_basis = getattr(self, "_xaut_basis", None)
+                        if prev_basis is None or abs(live_basis - prev_basis) > 2.20:
+                            self._xaut_basis = round(live_basis * 4.0) / 4.0
+                        basis = self._xaut_basis
                         for row in raw_bids:
-                            offset = float(row[0]) - xaut_mid
-                            if -26.0 <= offset <= -0.02:
-                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                            mapped_p = float(row[0]) + basis
+                            if (ref_mid - 26.0) <= mapped_p < (ref_mid - 0.02):
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
                                 qty_oz = float(row[1])
                                 if qty_oz > 0:
                                     l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + qty_oz, 2)
                         for row in raw_asks:
-                            offset = float(row[0]) - xaut_mid
-                            if 0.02 <= offset <= 26.0:
-                                target_p = round(round((ref_mid + offset) * 10.0) / 10.0, 2)
+                            mapped_p = float(row[0]) + basis
+                            if (ref_mid + 0.02) < mapped_p <= (ref_mid + 26.0):
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
                                 qty_oz = float(row[1])
                                 if qty_oz > 0:
                                     l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + qty_oz, 2)
@@ -503,8 +531,10 @@ class OrderFlowEngine:
                         src = "organic_live"
 
                     if bid > 0 and ask > 0:
-                        # v119.0 FIX: Never permanently disable live L2 polling after transient network hiccups!
-                        self._poll_live_l2_depth_and_trades((bid + ask) * 0.5)
+                        # v119.2: Ensure dedicated non-blocking L2 thread is running (never block 200ms tick loop!)
+                        if not getattr(self, "_l2_thread_started", False):
+                            self._l2_thread_started = True
+                            threading.Thread(target=self._l2_depth_poller_loop, daemon=True).start()
                         vol = self._calculate_tick_velocity_volume(bid, ask, 1.0)
                         self.is_connected = True
                         self.current_bid = bid
@@ -1488,10 +1518,11 @@ class OrderFlowEngine:
 
         live_l2_b = getattr(self, "_live_l2_bids", None) or {}
         live_l2_a = getattr(self, "_live_l2_asks", None) or {}
-        # v119.0 FIX: Force immediate L2 refresh if EITHER side is empty or drifted > $8 away from live price!
-        has_near_bids = any((center_price - 15.0) <= bp < center_price for bp in live_l2_b)
-        has_near_asks = any(center_price < ap <= (center_price + 15.0) for ap in live_l2_a)
-        if (not has_near_bids or not has_near_asks) and (now - getattr(self, "_last_l2_fetch_ts", 0.0) >= 2.5 or not live_l2_b):
+        # v119.2: Ensure dedicated async L2 thread is alive (non-blocking) & only do sync fetch if completely empty at boot
+        if not getattr(self, "_l2_thread_started", False):
+            self._l2_thread_started = True
+            threading.Thread(target=self._l2_depth_poller_loop, daemon=True).start()
+        if not live_l2_b and not live_l2_a and (now - getattr(self, "_last_l2_fetch_ts", 0.0) >= 2.5):
             self._last_l2_fetch_ts = 0.0
             self._poll_live_l2_depth_and_trades(center_price)
             live_l2_b = getattr(self, "_live_l2_bids", None) or {}
