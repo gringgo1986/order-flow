@@ -2616,23 +2616,25 @@ class BookmapRenderer {
     }
     if (visVols.length >= 8) {
       visVols.sort((a, b) => a - b);
-      const p99 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.985))];
-      const targetMax = Math.max(12.0, Math.min(80.0, p99 * 1.05));
-      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.94 + targetMax * 0.06) : targetMax;
+      // v119.7: Calibrate against visible p96 (floor 6.5 oz per $0.10 tick) so Top 3-5 real walls glow Yellow -> Orange -> Red!
+      const p96 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.96))];
+      const targetMax = Math.max(6.5, Math.min(60.0, p96 * 1.02));
+      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.92 + targetMax * 0.08) : targetMax;
     }
-    const dynPeak = Math.max(12.0, this._hmDynamicMax || 20.0);
+    const dynPeak = Math.max(6.5, this._hmDynamicMax || 11.0);
 
-    // Map raw real oz -> 0..100 Official Bookmap Colorbar index using log-soft curve for realistic blue cloud + sharp red peaks
+    // Map raw real oz -> 0..100 Official Bookmap Colorbar index:
+    // - < 45% of peak stays calm Deep Navy -> Ocean Blue -> Steel Blue (zero rainbow clutter!)
+    // - >= 45% climbs crisply through White -> Golden Yellow -> Fiery Orange -> Crimson Red on genuine top walls!
     const mapOfficialColor = (rawOz) => {
       if (rawOz <= 0.12) return null;
       const ratio = Math.min(1.0, rawOz / dynPeak);
-      // Soft sqrt boost for weak blue ambient cloud (< 0.35), linear/crisp climb for strong walls (>= 0.55)
       let pct;
-      if (ratio < 0.35) {
-        pct = 6.0 + (ratio / 0.35) * 44.0;          // 6 .. 50 (Deep Navy -> Ocean Blue -> Steel Blue)
+      if (ratio < 0.45) {
+        pct = 6.0 + (ratio / 0.45) * 48.0;          // 6 .. 54 (Calm Deep Navy -> Ocean Blue -> Steel Blue)
       } else {
-        const hi = (ratio - 0.35) / 0.65;
-        pct = 50.0 + Math.pow(hi, 1.15) * 50.0;     // 50 .. 100 (Cyan -> White -> Yellow -> Orange -> Crimson)
+        const hi = (ratio - 0.45) / 0.55;
+        pct = 54.0 + Math.pow(hi, 0.92) * 46.0;     // 54 .. 100 (Cyan -> White -> Yellow -> Orange -> Crimson)
       }
       return this.getThermalColor(pct);
     };
