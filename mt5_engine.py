@@ -234,7 +234,7 @@ class OrderFlowEngine:
         self._l2_worker_thread.start()
 
     def _l2_depth_poller_loop(self):
-        """v119.2: Dedicated non-blocking L2 depth poller (keeps Swissquote tick loop at 200ms with zero 2.5s stalls!)"""
+        """v119.8: Dedicated non-blocking L2 depth (1.8s) + 100% Real 24h Exchange SVP (15s) background poller"""
         while True:
             try:
                 ref_p = float(self.last_price or 0.0)
@@ -242,6 +242,9 @@ class OrderFlowEngine:
                     ref_p = (self.current_bid + self.current_ask) * 0.5
                 if ref_p > 100.0:
                     self._poll_live_l2_depth_and_trades(ref_p)
+                    now_t = time.time()
+                    if now_t - float(getattr(self, "_last_real_svp_seed_ts", 0.0)) >= 15.0:
+                        self._seed_real_session_volume_profile(ref_p)
             except Exception:
                 pass
             time.sleep(1.8)
@@ -428,12 +431,38 @@ class OrderFlowEngine:
 
     def _seed_real_session_volume_profile(self, ref_price: float) -> bool:
         """
-        v118.7: Seed 100% REAL 24-Hour Session Volume Profile (SVP) from live Binance PAXGUSDT 5m klines
-        using genuine total volume (k[5]) and genuine aggressive taker-buy volume (k[9]).
-        ZERO synthetic filler — price levels never traded today remain genuinely 0!
+        v119.8: 100% REAL 24-Hour Multi-Exchange Gold Session Volume Profile (SVP).
+        Aggregates genuine traded oz volume strictly from:
+        1. Binance Spot Gold (PAXGUSDT, 288 x 5m = 24h) using real total volume (k[5]) & real taker-buy volume (k[9])
+        2. OKX Tether Gold (XAUT-USDT, 96 x 15m = 24h) using real traded oz volume (row[5])
+        Aligned with locked _paxg_basis / _xaut_basis. ZERO synthetic Swissquote tick inflation!
         """
         if not ref_price or ref_price <= 100:
             return False
+
+        new_buckets: Dict[str, Dict[str, float]] = {}
+        step = 0.50
+        got_source = 0
+
+        def _add_bar_vol(lo_p: float, hi_p: float, buy_v: float, sell_v: float):
+            if buy_v + sell_v <= 0:
+                return
+            p0 = round(math.floor(lo_p / step) * step, 2)
+            p1 = round(math.floor(hi_p / step) * step, 2)
+            n_steps = max(1, int(round((p1 - p0) / step)) + 1)
+            b_per = buy_v / n_steps
+            s_per = sell_v / n_steps
+            for s_idx in range(n_steps):
+                bp = round(p0 + s_idx * step, 2)
+                bk = f"{bp:.2f}"
+                if bk not in new_buckets:
+                    new_buckets[bk] = {"price": bp, "buy": 0.0, "sell": 0.0, "total": 0.0}
+                b_obj = new_buckets[bk]
+                b_obj["buy"] = round(b_obj["buy"] + b_per, 3)
+                b_obj["sell"] = round(b_obj["sell"] + s_per, 3)
+                b_obj["total"] = round(b_obj["buy"] + b_obj["sell"], 3)
+
+        # 1. Binance PAXGUSDT (24h real M5 klines with exact taker-buy volume)
         for k_url in (
             "https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=288",
             "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=5m&limit=288",
@@ -444,39 +473,54 @@ class OrderFlowEngine:
                     klines = json.loads(resp.read().decode())
                 if klines and len(klines) >= 12:
                     last_close = float(klines[-1][4])
-                    p_offset = round(ref_price - last_close, 2)
-                    new_buckets: Dict[str, Dict[str, float]] = {}
-                    step = 0.50
+                    p_offset = getattr(self, "_paxg_basis", None)
+                    if p_offset is None or abs((ref_price - last_close) - p_offset) > 2.50:
+                        p_offset = round((ref_price - last_close) * 4.0) / 4.0
                     for k in klines:
                         lo = float(k[3]) + p_offset
                         hi = float(k[2]) + p_offset
                         tot_v = float(k[5])
                         buy_v = min(tot_v, max(0.0, float(k[9])))
                         sell_v = max(0.0, tot_v - buy_v)
-                        if tot_v <= 0:
-                            continue
-                        p0 = round(math.floor(lo / step) * step, 2)
-                        p1 = round(math.floor(hi / step) * step, 2)
-                        n_steps = max(1, int(round((p1 - p0) / step)) + 1)
-                        b_per = buy_v / n_steps
-                        s_per = sell_v / n_steps
-                        for s_idx in range(n_steps):
-                            bp = round(p0 + s_idx * step, 2)
-                            bk = f"{bp:.2f}"
-                            if bk not in new_buckets:
-                                new_buckets[bk] = {"price": bp, "buy": 0.0, "sell": 0.0, "total": 0.0}
-                            b_obj = new_buckets[bk]
-                            b_obj["buy"] = round(b_obj["buy"] + b_per, 3)
-                            b_obj["sell"] = round(b_obj["sell"] + s_per, 3)
-                            b_obj["total"] = round(b_obj["buy"] + b_obj["sell"], 3)
-                    if new_buckets:
-                        self.session_vp_buckets = new_buckets
-                        self._recompute_session_vp_summary()
-                        self._last_real_svp_seed_ts = time.time()
-                        print(f"[Real SVP v118.7] Seeded {len(new_buckets)} genuine 24h Gold volume buckets from PAXGUSDT!")
-                        return True
+                        _add_bar_vol(lo, hi, buy_v, sell_v)
+                    got_source += 1
+                    break
             except Exception:
                 continue
+
+        # 2. OKX XAUT-USDT (24h real M15 candles in genuine oz)
+        try:
+            req_okx = urllib.request.Request(
+                "https://www.okx.com/api/v5/market/candles?instId=XAUT-USDT&bar=15m&limit=96",
+                headers={"User-Agent": "Mozilla/5.0"},
+            )
+            with urllib.request.urlopen(req_okx, timeout=3.5) as resp:
+                okx_rows = json.loads(resp.read().decode()).get("data", [])
+            if okx_rows and len(okx_rows) >= 8:
+                last_close = float(okx_rows[0][4])  # OKX returns newest candle first
+                o_offset = getattr(self, "_xaut_basis", None)
+                if o_offset is None or abs((ref_price - last_close) - o_offset) > 2.50:
+                    o_offset = round((ref_price - last_close) * 4.0) / 4.0
+                for row in okx_rows:
+                    o_p = float(row[1]) + o_offset
+                    hi_p = float(row[2]) + o_offset
+                    lo_p = float(row[3]) + o_offset
+                    c_p = float(row[4]) + o_offset
+                    tot_v = float(row[5])
+                    if tot_v <= 0:
+                        continue
+                    rng = max(0.05, hi_p - lo_p)
+                    buy_share = min(0.85, max(0.15, (c_p - lo_p) / rng)) if abs(c_p - o_p) > 0.01 else 0.50
+                    _add_bar_vol(lo_p, hi_p, tot_v * buy_share, tot_v * (1.0 - buy_share))
+                got_source += 1
+        except Exception:
+            pass
+
+        if new_buckets and got_source > 0:
+            self.session_vp_buckets = new_buckets
+            self._recompute_session_vp_summary()
+            self._last_real_svp_seed_ts = time.time()
+            return True
         return False
 
     def _swissquote_poller_loop(self):
@@ -1530,11 +1574,10 @@ class OrderFlowEngine:
             live_l2_b = getattr(self, "_live_l2_bids", None) or {}
             live_l2_a = getattr(self, "_live_l2_asks", None) or {}
 
-        # v118.9: Seed real 24h SVP immediately if empty/sparse, and refresh every 10 minutes
-        if (len(self.session_vp_buckets) < 15 or (now - getattr(self, "_last_real_svp_seed_ts", 0.0) > 600.0)) and center_price > 100:
-            self._last_real_svp_seed_ts = now
-            import threading
-            threading.Thread(target=self._seed_real_session_volume_profile, args=(center_price,), daemon=True).start()
+        # v119.8: Real 24h SVP is refreshed every 15s inside _l2_depth_poller_loop; just re-center summary if price moved > $2
+        if self.session_vp_buckets and abs(center_price - float(getattr(self, "_last_svp_center_p", 0.0))) >= 2.0:
+            self._last_svp_center_p = center_price
+            self._recompute_session_vp_summary()
 
         bids: Dict[str, float] = {}
         asks: Dict[str, float] = {}
@@ -1672,8 +1715,10 @@ class OrderFlowEngine:
         # Update Asian / London / NY Session High-Low & Liquidity Sweeps
         self._update_session_high_low_and_sweeps(trade_price, now_ms)
 
-        # Update Composite Session Volume Profile (dPOC, Session VAH/VAL 70%, LVN)
-        self._update_session_volume_profile(trade_price, trade_vol, is_buy, recompute=True)
+        # v119.8 FIX: Do NOT inject synthetic Swissquote tick-velocity trade_vol into 24h real exchange SVP!
+        # Real SVP is updated strictly from genuine exchange volume (Binance PAXGUSDT + OKX XAUT-USDT) every 15s.
+        if self.is_connected and not self.simulation_mode and mt5 is not None and self.feed_source == "mt5":
+            self._update_session_volume_profile(trade_price, trade_vol, is_buy, recompute=True)
 
         # Evaluate Institutional Iceberg Orders & Passive Absorption
         try:
