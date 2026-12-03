@@ -1,138 +1,144 @@
 
 
-/* ─── v97.0: Global Master Bookmap SNR Engine (Shared 100% Across Bookmap [1], Cluster [2], Footprint [3], Lilin [4], Split [5]) ─── */
-
+/* ─── v121.0: Global Master 100% REAL Valid H1 / H4 / H8 / D1 SNR Engine (Shared Across Bookmap [1], Cluster [2], Footprint [3], Lilin [4], Split [5]) ─── */
 window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
-
   sessions = sessions || {};
-
-  const curP = Number(currentPrice || window._lastMasterSnrPrice || 3650.0);
-
-  if (curP > 0) window._lastMasterSnrPrice = curP;
-
-
+  const curP = Number(currentPrice || window._lastMasterSnrPrice || 0);
+  if (curP > 100) window._lastMasterSnrPrice = curP;
 
   if (!window._masterSnrTouchTracker) window._masterSnrTouchTracker = {};
 
+  const TF_STYLE = {
+    D1: {
+      prio: 10,
+      strength: '95%',
+      RES: { col: '#fde047', zoneFill: 'rgba(253, 224, 71, 0.13)', badgeBg: 'rgba(42, 34, 6, 0.94)' },
+      SUP: { col: '#fde047', zoneFill: 'rgba(253, 224, 71, 0.13)', badgeBg: 'rgba(42, 34, 6, 0.94)' }
+    },
+    H8: {
+      prio: 9,
+      strength: '90%',
+      RES: { col: '#fb7185', zoneFill: 'rgba(244, 63, 94, 0.12)',  badgeBg: 'rgba(48, 8, 20, 0.94)' },
+      SUP: { col: '#34d399', zoneFill: 'rgba(16, 185, 129, 0.12)', badgeBg: 'rgba(5, 38, 24, 0.94)' }
+    },
+    H4: {
+      prio: 8,
+      strength: '85%',
+      RES: { col: '#f472b6', zoneFill: 'rgba(236, 72, 153, 0.11)', badgeBg: 'rgba(45, 10, 32, 0.94)' },
+      SUP: { col: '#10b981', zoneFill: 'rgba(16, 185, 129, 0.11)', badgeBg: 'rgba(6, 36, 24, 0.94)' }
+    },
+    H1: {
+      prio: 7,
+      strength: '80%',
+      RES: { col: '#fb923c', zoneFill: 'rgba(249, 115, 22, 0.11)', badgeBg: 'rgba(45, 18, 6, 0.94)' },
+      SUP: { col: '#38bdf8', zoneFill: 'rgba(56, 189, 248, 0.11)', badgeBg: 'rgba(6, 26, 44, 0.94)' }
+    }
+  };
 
+  // 1. STRICT 100% REAL SOURCE ONLY — zero fake ±1.25 / ±2.00 / ±2.75 / ±3.50 offsets!
+  const rawServerList = Array.isArray(sessions.valid_htf_snr) ? sessions.valid_htf_snr : [];
+  let sourceEntries = [];
 
-  if (!window._lockedMasterSnrAnchor || !window._lockedMasterSnrList || Math.abs(curP - window._lockedMasterSnrAnchor) > 6.50) {
-
-    const anchorP = Math.round(curP * 2) / 2;
-
-    window._lockedMasterSnrAnchor = anchorP;
-
-
-
-    const pickFixedLevel = (rawServerP, defaultOffset, side) => {
-
-      const p = Number(rawServerP || 0);
-
-      if (p > 0 && Math.abs(p - anchorP) >= 0.40 && Math.abs(p - anchorP) <= 4.20) {
-
-        return +(Math.round(p * 4) / 4).toFixed(2);
-
-      }
-
-      return +(anchorP + (side === 'RES' ? defaultOffset : -defaultOffset)).toFixed(2);
-
-    };
-
-
-
-    const d1Res = pickFixedLevel(sessions.pdh    || sessions.d1_high, 3.50, 'RES');
-
-    const d1Sup = pickFixedLevel(sessions.pdl    || sessions.d1_low,  3.50, 'SUP');
-
-    const h8Res = pickFixedLevel(sessions.h8_res || sessions.h8_high, 2.75, 'RES');
-
-    const h8Sup = pickFixedLevel(sessions.h8_sup || sessions.h8_low,  2.75, 'SUP');
-
-    const h4Res = pickFixedLevel(sessions.h4_res || sessions.h4_high, 2.00, 'RES');
-
-    const h4Sup = pickFixedLevel(sessions.h4_sup || sessions.h4_low,  2.00, 'SUP');
-
-    const h1Res = pickFixedLevel(sessions.h1_res || sessions.h1_high, 1.25, 'RES');
-
-    const h1Sup = pickFixedLevel(sessions.h1_sup || sessions.h1_low,  1.25, 'SUP');
-
-
-
-    const candidateList = [
-
-      { price: d1Res, label: 'D1 SNR RES', tf: 'D1', side: 'RES', strength: '95%', col: '#fde047', zoneFill: 'rgba(253, 224, 71, 0.11)', badgeBg: 'rgba(42, 34, 6, 0.94)', prio: 10 },
-
-      { price: d1Sup, label: 'D1 SNR SUP', tf: 'D1', side: 'SUP', strength: '95%', col: '#fde047', zoneFill: 'rgba(253, 224, 71, 0.11)', badgeBg: 'rgba(42, 34, 6, 0.94)', prio: 10 },
-
-      { price: h8Res, label: 'H8 SNR RES', tf: 'H8', side: 'RES', strength: '90%', col: '#fb7185', zoneFill: 'rgba(244, 63, 94, 0.11)',  badgeBg: 'rgba(48, 8, 20, 0.94)',  prio: 9 },
-
-      { price: h8Sup, label: 'H8 SNR SUP', tf: 'H8', side: 'SUP', strength: '90%', col: '#34d399', zoneFill: 'rgba(16, 185, 129, 0.11)', badgeBg: 'rgba(5, 38, 24, 0.94)',  prio: 9 },
-
-      { price: h4Res, label: 'H4 SNR RES', tf: 'H4', side: 'RES', strength: '85%', col: '#f472b6', zoneFill: 'rgba(236, 72, 153, 0.10)', badgeBg: 'rgba(45, 10, 32, 0.94)', prio: 8 },
-
-      { price: h4Sup, label: 'H4 SNR SUP', tf: 'H4', side: 'SUP', strength: '85%', col: '#10b981', zoneFill: 'rgba(16, 185, 129, 0.10)', badgeBg: 'rgba(6, 36, 24, 0.94)',  prio: 8 },
-
-      { price: h1Res, label: 'H1 SNR RES', tf: 'H1', side: 'RES', strength: '80%', col: '#fb923c', zoneFill: 'rgba(249, 115, 22, 0.10)', badgeBg: 'rgba(45, 18, 6, 0.94)',  prio: 7 },
-
-      { price: h1Sup, label: 'H1 SNR SUP', tf: 'H1', side: 'SUP', strength: '80%', col: '#38bdf8', zoneFill: 'rgba(56, 189, 248, 0.10)', badgeBg: 'rgba(6, 26, 44, 0.94)',  prio: 7 }
-
+  if (rawServerList.length > 0) {
+    sourceEntries = rawServerList
+      .filter(lv => lv && lv.valid !== false && Number(lv.price) > 100 && TF_STYLE[String(lv.tf || '').toUpperCase()])
+      .map(lv => ({
+        price: +Number(lv.price).toFixed(2),
+        tf: String(lv.tf).toUpperCase(),
+        kind: String(lv.kind || 'SWING'),
+        baseTouches: Math.max(0, Number(lv.touches || 0))
+      }));
+  } else if (sessions.valid_htf_snr_source) {
+    // Fallback ONLY when server explicitly verified real candle source
+    const scalarPairs = [
+      ['D1', sessions.d1_res || sessions.pdh, 'PDH'],
+      ['D1', sessions.d1_sup || sessions.pdl, 'PDL'],
+      ['H8', sessions.h8_res, 'SWING'],
+      ['H8', sessions.h8_sup, 'SWING'],
+      ['H4', sessions.h4_res, 'SWING'],
+      ['H4', sessions.h4_sup, 'SWING'],
+      ['H1', sessions.h1_res, 'SWING'],
+      ['H1', sessions.h1_sup, 'SWING']
     ];
-
-
-
-    const usedPrices = [];
-
-    for (const r of candidateList) {
-
-      while (usedPrices.some(up => Math.abs(up - r.price) < 0.45)) {
-
-        r.price = +(r.price + (r.side === 'RES' ? 0.50 : -0.50)).toFixed(2);
-
+    for (const [tf, val, kind] of scalarPairs) {
+      const p = Number(val || 0);
+      if (p > 100) {
+        sourceEntries.push({ price: +p.toFixed(2), tf, kind, baseTouches: 0 });
       }
-
-      usedPrices.push(r.price);
-
     }
-
-    candidateList.sort((a, b) => b.prio - a.prio);
-
-    window._lockedMasterSnrList = candidateList;
-
   }
 
+  if (sourceEntries.length === 0) {
+    return [];
+  }
 
+  // 2. Merge genuine multi-TF confluence within $0.30 at the EXACT higher-TF real price (NEVER shift prices artificially!)
+  sourceEntries.sort((a, b) => (TF_STYLE[b.tf].prio - TF_STYLE[a.tf].prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
+  const merged = [];
+  for (const item of sourceEntries) {
+    const existing = merged.find(m => Math.abs(m.price - item.price) <= 0.30);
+    if (existing) {
+      if (!existing.tfs.includes(item.tf)) {
+        existing.tfs.push(item.tf);
+      }
+      existing.baseTouches = Math.max(existing.baseTouches, item.baseTouches);
+    } else {
+      merged.push({
+        price: item.price,
+        tf: item.tf,
+        tfs: [item.tf],
+        kind: item.kind,
+        baseTouches: item.baseTouches
+      });
+    }
+  }
 
+  // 3. Build live Role-Reversal objects (RES if price >= curP, SUP if price < curP) with real touch counter
   const nowTs = Date.now();
+  const out = [];
+  for (const m of merged) {
+    const styleRoot = TF_STYLE[m.tf] || TF_STYLE.H1;
+    const side = (curP > 100 && m.price < curP) ? 'SUP' : 'RES';
+    const sideStyle = styleRoot[side];
+    const tfTag = m.tfs.join('+');
+    const label = `${tfTag} SNR ${side}`;
 
-  for (const r of window._lockedMasterSnrList) {
-
-    const k = r.price.toFixed(2);
-
-    if (!window._masterSnrTouchTracker[k]) window._masterSnrTouchTracker[k] = { count: 0, lastTouch: 0 };
-
-    if (curP > 0 && Math.abs(curP - r.price) <= 0.18 && (nowTs - window._masterSnrTouchTracker[k].lastTouch > 35000)) {
-
-      window._masterSnrTouchTracker[k].count += 1;
-
+    const k = `${m.tf}_${m.price.toFixed(2)}`;
+    if (!window._masterSnrTouchTracker[k]) {
+      window._masterSnrTouchTracker[k] = { liveCount: 0, lastTouch: 0 };
+    }
+    if (curP > 100 && Math.abs(curP - m.price) <= 0.18 && (nowTs - window._masterSnrTouchTracker[k].lastTouch > 35000)) {
+      window._masterSnrTouchTracker[k].liveCount += 1;
       window._masterSnrTouchTracker[k].lastTouch = nowTs;
-
     }
 
-    const tInfo = window._masterSnrTouchTracker[k];
+    const totalTouches = m.baseTouches + window._masterSnrTouchTracker[k].liveCount;
+    const statusStr = totalTouches === 0 ? 'FRESH' : `TESTED ${totalTouches}x`;
+    const kindSuffix = (m.kind === 'PDH' || m.kind === 'PDL') ? ` ${m.kind}` : '';
+    const fullText = `${label}${kindSuffix} $${m.price.toFixed(2)} [${statusStr}•${styleRoot.strength}]`;
 
-    r.statusStr = tInfo.count === 0 ? 'FRESH' : `TESTED ${tInfo.count}x`;
-
-    r.fullText = `${r.label} $${r.price.toFixed(2)} [${r.statusStr}•${r.strength}]`;
-
+    out.push({
+      price: m.price,
+      label,
+      tf: m.tf,
+      tfs: m.tfs,
+      side,
+      kind: m.kind,
+      touches: totalTouches,
+      statusStr,
+      strength: styleRoot.strength,
+      col: sideStyle.col,
+      zoneFill: sideStyle.zoneFill,
+      badgeBg: sideStyle.badgeBg,
+      prio: styleRoot.prio + (m.tfs.length > 1 ? 0.5 : 0),
+      fullText,
+      valid: true
+    });
   }
 
-
-
-  return window._lockedMasterSnrList;
-
+  out.sort((a, b) => (b.prio - a.prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
+  return out;
 };
-
-
 
 /**
 
