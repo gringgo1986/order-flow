@@ -240,6 +240,7 @@ class FootprintRenderer {
     this.cdCellMode = 'volume'; // 'volume' | 'delta' | 'bid_ask' | 'imbalance'
     this.cdShowPocLine = true;
     this.cdShowPocMigration = true; // Stepped POC Migration Flow Line (Value Acceptance)
+    this.cdClusterFilter = 'all';   // v125.0 ATAS/Volfix Cluster Search: 'all' | 'top25' | 'whale10'
     this.cdShowStackedImb = true;   // Stacked 3x Diagonal Imbalances Highlighter
     this.cdShowClimax = true;       // Delta Climax & Exhaustion Absorption Callouts
     this.cdShowZoneRays = true;
@@ -2672,7 +2673,7 @@ class FootprintRenderer {
   _handleHoverTooltip() {
     const tooltip = document.getElementById('chartTooltip');
     if (!tooltip) return;
-    if (this.viewMode === 'clusterdelta' || !this.hoverCell) {
+    if (!this.hoverCell) {
       tooltip.style.display = 'none';
       return;
     }
@@ -2735,12 +2736,13 @@ class FootprintRenderer {
       const buyImbBadge = c.isBuyImbalance ? `<span style="color:#00e676; font-weight:700;"> ⚡ Buy Imb ${ratioB}</span>` : '';
       const sellImbBadge = c.isSellImbalance ? `<span style="color:#ff3366; font-weight:700;"> ⚡ Sell Imb ${ratioS}</span>` : '';
       const zpBadge = c.isZeroPrint ? '<span style="color:#38bdf8; font-weight:700;"> ✓ 0× Exhaustion</span>' : '';
+      const whaleBadge = c.isBigCluster ? '<span style="color:#f59e0b; font-weight:800;"> 🔥 BIG CLUSTER</span>' : '';
       const pctStr = c.candleSharePct !== undefined ? ` (${c.candleSharePct}% Lilin)` : '';
       const dPctStr = c.deltaPct !== undefined ? ` (${c.deltaPct >= 0 ? '+' : ''}${c.deltaPct}%)` : '';
 
       tooltip.innerHTML = `
         <div style="font-weight:700; color:#fff; border-bottom:1px solid #232b42; padding-bottom:4px; margin-bottom:4px;">
-          Paras Harga: ${c.priceRange} ${pocBadge} ${absorbBadge} ${vaBadge} ${zpBadge}
+          Paras Harga: ${c.priceRange} ${pocBadge} ${whaleBadge} ${absorbBadge} ${vaBadge} ${zpBadge}
         </div>
         <div style="display:flex; justify-content:space-between; gap:18px; font-size:11.5px;">
           <span>Bid (Sell): <b style="color:#ff3366">${Math.round(c.bid)}</b></span>
@@ -3587,6 +3589,7 @@ class FootprintRenderer {
    */
   _renderClusterDelta(ctx, snapshot) {
     ctx.save();
+    this.hoverCell = null;
     const rawCandles = snapshot.candles || [];
     // Authentic ClusterDelta Online default: 14 wide crisp columns for Dual-Column clarity (wheel-zoomable 6..120 bars!)
     const cdMode = this.cdCellMode || this.cdBrickMode || 'vol_delta';
@@ -3871,28 +3874,52 @@ class FootprintRenderer {
     ctx.fillStyle = '#25282c';
     ctx.fillRect(0, 0, this.width, this.height);
 
-    // 4B. Draw Extended Stacked Imbalance & Absorption Horizontal Support/Resistance Rays BEHIND Bricks (Official Video 2 & Video 4!)
+    // 4B. v125.0: Smart Auto-Mitigated Stacked Imbalance & Absorption Rays (Stops/Turns Grey when Broken!)
     if (showRays && zoneRays.length > 0) {
-      // Keep only the most relevant 6 recent rays so chart remains ultra-clean and actionable
-      const activeRays = zoneRays.slice(-6);
+      const activeRays = zoneRays.slice(-8);
       for (const ray of activeRays) {
         const startX = Math.floor((ray.barIdx + 1) * colW);
         if (startX >= chartW - 4) continue;
         const ry = topHeaderH + ray.topR * rowH;
         const rh = Math.max(rowH, (ray.botR - ray.topR + 1) * rowH);
         const isBuyZone = (ray.type === 'STACK_BUY' || ray.type === 'ABSORB_BUY');
+        const zoneTopP = highest - ray.topR * step;
+        const zoneBotP = highest - (ray.botR + 1) * step;
+
+        // Check if any subsequent closed bar broke cleanly through this imbalance/absorption zone
+        let mitigatedIdx = -1;
+        for (let k = ray.barIdx + 1; k < processed.length; k++) {
+          const fc = processed[k].c;
+          if (isBuyZone && fc.close < zoneBotP - step * 0.3) {
+            mitigatedIdx = k;
+            break;
+          }
+          if (!isBuyZone && fc.close > zoneTopP + step * 0.3) {
+            mitigatedIdx = k;
+            break;
+          }
+        }
+        const isMitigated = (mitigatedIdx !== -1);
+        const endX = isMitigated ? Math.min(chartW, Math.floor((mitigatedIdx + 0.5) * colW)) : chartW;
+        if (endX <= startX + 2) continue;
 
         ctx.save();
-        ctx.fillStyle = isBuyZone ? 'rgba(34, 197, 94, 0.24)' : 'rgba(239, 68, 68, 0.24)';
-        ctx.fillRect(startX, ry, chartW - startX, rh);
-        ctx.strokeStyle = isBuyZone ? 'rgba(74, 222, 128, 0.70)' : 'rgba(248, 113, 113, 0.70)';
-        ctx.lineWidth = 0.9;
+        ctx.fillStyle = isMitigated
+          ? 'rgba(148, 163, 184, 0.08)'
+          : (isBuyZone ? 'rgba(34, 197, 94, 0.24)' : 'rgba(239, 68, 68, 0.24)');
+        ctx.fillRect(startX, ry, endX - startX, rh);
+        ctx.strokeStyle = isMitigated
+          ? 'rgba(148, 163, 184, 0.35)'
+          : (isBuyZone ? 'rgba(74, 222, 128, 0.72)' : 'rgba(248, 113, 113, 0.72)');
+        ctx.lineWidth = isMitigated ? 0.7 : 0.95;
+        if (isMitigated) ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(startX, ry + 0.5);
-        ctx.lineTo(chartW, ry + 0.5);
+        ctx.lineTo(endX, ry + 0.5);
         ctx.moveTo(startX, ry + rh - 0.5);
-        ctx.lineTo(chartW, ry + rh - 0.5);
+        ctx.lineTo(endX, ry + rh - 0.5);
         ctx.stroke();
+        ctx.setLineDash([]);
         ctx.restore();
       }
     }
@@ -3904,24 +3931,36 @@ class FootprintRenderer {
     ctx.lineWidth = 1;
     ctx.strokeRect(chartW + 0.5, 0.5, rightPanelW - 1, topHeaderH - 1);
 
-    const chkCx = chartW + rightPanelW / 2;
-    const chkCy = topHeaderH / 2;
+    // v125.0: Crisp Institutional 3-Column Header inside Top-Right Grey Panel (VOL | Δ | HARGA)
+    const hdrTitleY = topHeaderH - 18;
+    ctx.fillStyle = '#1f2937';
+    ctx.font = 'bold 9.5px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PROFIL KOMPOSIT PRO', chartW + rightPanelW / 2, 16);
+    ctx.font = '600 8px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#334155';
+    const filtTag = this.cdClusterFilter === 'whale10' ? 'JERUNG 10%' : (this.cdClusterFilter === 'top25' ? 'TOP 25%' : 'SEMUA SEL');
+    ctx.fillText(`cVA 70% • ${filtTag}`, chartW + rightPanelW / 2, 33);
+
+    // Bottom sub-header bar labeling the 3 exact columns below
+    ctx.fillStyle = '#b9bfc7';
+    ctx.fillRect(chartW, hdrTitleY, rightPanelW, 18);
+    ctx.strokeStyle = '#7e8691';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(chartW + 0.5, hdrTitleY + 0.5, rightPanelW - 1, 17);
     ctx.beginPath();
-    ctx.arc(chkCx, chkCy, 9, 0, Math.PI * 2);
-    ctx.fillStyle = '#65a30d';
-    ctx.fill();
-    ctx.strokeStyle = '#3f6212';
-    ctx.lineWidth = 1.2;
+    ctx.moveTo(chartW + volColW + 0.5, hdrTitleY);
+    ctx.lineTo(chartW + volColW + 0.5, topHeaderH);
+    ctx.moveTo(chartW + volColW + deltaColW + 0.5, hdrTitleY);
+    ctx.lineTo(chartW + volColW + deltaColW + 0.5, topHeaderH);
     ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(chkCx - 4, chkCy + 0.5);
-    ctx.lineTo(chkCx - 1, chkCy + 3.5);
-    ctx.lineTo(chkCx + 4.5, chkCy - 3.5);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.0;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.stroke();
+
+    ctx.font = 'bold 8.5px "Inter", sans-serif';
+    ctx.fillStyle = '#0f172a';
+    ctx.fillText('VOL', chartW + volColW / 2, hdrTitleY + 9);
+    ctx.fillText('DELTA Δ', chartW + volColW + deltaColW / 2, hdrTitleY + 9);
+    ctx.fillText('HARGA', chartW + volColW + deltaColW + priceColW / 2, hdrTitleY + 9);
 
     const dateY = rowVolH + rowDeltaH;
     const timeY = dateY + rowDateH;
@@ -4048,12 +4087,50 @@ class FootprintRenderer {
       const canDual = (w >= 34);
       const halfW = Math.floor((w - 1) / 2);
 
+      const cdFilt = this.cdClusterFilter || 'all';
       for (const cell of pBar.cells) {
         const cy = topHeaderH + cell.r * rowH;
         const ch = Math.max(2, rowH);
         const isPocCell = (cell.r === pBar.pocRow);
         const isLiveCell = (isLastBar && cell.r === liveRowIdx);
         const cRatio = Math.min(1.0, (cell.vol / Math.max(1, p93CellVol)) * 0.82 + (cell.vol / Math.max(1, pBar.pocCellVol || p93CellVol)) * 0.18);
+        const isBigCluster = (cell.vol >= p93CellVol * 0.88) && (cell.vol >= 25);
+        const isDimmedByFilter = !isLiveCell && (
+          (cdFilt === 'whale10' && !isBigCluster && !isPocCell) ||
+          (cdFilt === 'top25' && cRatio < 0.62 && !isPocCell && !cell.isBuyImb && !cell.isSellImb)
+        );
+
+        // v125.0 Interactive Cluster Cell Hover Detection (Unlocks full Institutional Tooltip!)
+        if (
+          this.mousePos.x >= x && this.mousePos.x <= x + w &&
+          this.mousePos.y >= cy && this.mousePos.y <= cy + ch
+        ) {
+          const cellPriceTop = Number((highest - cell.r * step).toFixed(2));
+          const cellPriceBot = Number((cellPriceTop - step).toFixed(2));
+          this.hoverCell = {
+            price: cellPriceBot,
+            priceRange: `$${cellPriceBot.toFixed(2)} - $${cellPriceTop.toFixed(2)}`,
+            bid: cell.bid,
+            ask: cell.ask,
+            delta: cell.delta,
+            total: cell.vol,
+            deltaPct: cell.vol > 0 ? Math.round((cell.delta / cell.vol) * 100) : 0,
+            candleSharePct: pBar.sumV > 0 ? Math.round((cell.vol / pBar.sumV) * 100) : 0,
+            isPOC: isPocCell,
+            isBigCluster: isBigCluster,
+            isAbsorptionNode: Boolean(cell.isBuyAbsorb || cell.isSellAbsorb),
+            inValueArea: false,
+            isBuyImbalance: Boolean(cell.isBuyImb),
+            isSellImbalance: Boolean(cell.isSellImb),
+            buyRatio: cell.isBuyImb ? '3.0+' : null,
+            sellRatio: cell.isSellImb ? '3.0+' : null,
+            screenX: this.mousePos.x,
+            screenY: this.mousePos.y
+          };
+        }
+
+        ctx.save();
+        if (isDimmedByFilter) ctx.globalAlpha = 0.26;
 
         if (cdMode === 'vol_delta' && canDual) {
           // ── MODE 1 (Video 3 Official): VOL (Left 5-Tier Heatmap) | DELTA (Right Green/Red) ──
@@ -4183,12 +4260,21 @@ class FootprintRenderer {
           ctx.fillRect(x + 1.0, cy + 0.5, bodyBarW, Math.max(1.5, ch - 1));
         }
 
-        // Crisp Black Frame around POC Cell of each candle
+        // Crisp Black + Gold Frame around POC Cell of each candle
         if (isPocCell) {
           ctx.strokeStyle = '#000000';
-          ctx.lineWidth = w < 16 ? 0.9 : 1.3;
+          ctx.lineWidth = w < 16 ? 1.1 : 1.6;
           ctx.strokeRect(x + 0.8, cy + 0.5, Math.max(1, w - 1.6), Math.max(1.5, ch - 1.0));
         }
+
+        // v125.0 ATAS/Volfix Big Cluster Whale Climax Highlight Frame!
+        if (isBigCluster && !isLiveCell) {
+          ctx.globalAlpha = 1.0;
+          ctx.strokeStyle = cell.delta >= 0 ? '#00f0ff' : '#facc15';
+          ctx.lineWidth = 1.7;
+          ctx.strokeRect(x + 1.2, cy + 1.0, Math.max(1, w - 2.4), Math.max(2, ch - 2.0));
+        }
+        ctx.restore();
       }
     }
 
@@ -4261,6 +4347,119 @@ class FootprintRenderer {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(pillTxt, bx + 6, by + 7.5);
+        ctx.restore();
+      }
+    }
+
+    // 6.0B v125.0: Stepped POC Migration Flow Line + Untested Naked POC (★ nPOC) Magnet Rays in Cluster [2]!
+    if (this.cdShowPocMigration !== false && processed.length >= 2) {
+      ctx.save();
+      // 1. Stepped Golden POC Migration Flow Line across candles
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.0;
+      ctx.shadowColor = 'rgba(250, 204, 21, 0.45)';
+      ctx.shadowBlur = 5;
+      ctx.beginPath();
+      for (let i = 0; i < processed.length; i++) {
+        const px = Math.floor(i * colW) + colW / 2;
+        const py = topHeaderH + (processed[i].pocRow + 0.5) * rowH;
+        if (i === 0) {
+          ctx.moveTo(px, py);
+        } else {
+          const prevPy = topHeaderH + (processed[i - 1].pocRow + 0.5) * rowH;
+          ctx.lineTo(px, prevPy);
+          ctx.lineTo(px, py);
+        }
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      for (let i = 0; i < processed.length; i++) {
+        const px = Math.floor(i * colW) + colW / 2;
+        const py = topHeaderH + (processed[i].pocRow + 0.5) * rowH;
+        ctx.fillStyle = '#fde047';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // 2. Untested Naked POC (★ nPOC) Magnet Extension Lines (up to 3 closest untested POCs!)
+      const nakedPocs = [];
+      for (let i = processed.length - 2; i >= 0; i--) {
+        const pBar = processed[i];
+        const pocR = pBar.pocRow;
+        const pocP = Number((highest - (pocR + 0.5) * step).toFixed(2));
+        let touched = false;
+        for (let k = i + 1; k < processed.length; k++) {
+          if (processed[k].c.low <= pocP + step * 0.45 && processed[k].c.high >= pocP - step * 0.45) {
+            touched = true;
+            break;
+          }
+        }
+        if (!touched && !nakedPocs.some(n => Math.abs(n.r - pocR) <= 1)) {
+          nakedPocs.push({ barIdx: i, r: pocR, price: pocP });
+        }
+        if (nakedPocs.length >= 3) break;
+      }
+
+      for (const np of nakedPocs) {
+        const sx = Math.floor(np.barIdx * colW) + colW / 2;
+        const ny = topHeaderH + (np.r + 0.5) * rowH;
+        if (ny < topHeaderH + 8 || ny > topHeaderH + chartH - 8) continue;
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.25;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(sx, ny);
+        ctx.lineTo(chartW, ny);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const nTxt = `★ nPOC $${np.price.toFixed(2)}`;
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(nTxt).width) + 10;
+        const bx = chartW - tw - 4;
+        const by = Math.round(ny - 6.5);
+        ctx.fillStyle = 'rgba(42, 34, 6, 0.94)';
+        ctx.fillRect(bx, by, tw, 13);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(bx, by, tw, 13);
+        ctx.fillStyle = '#fde047';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(nTxt, bx + 5, by + 6.5);
+      }
+      ctx.restore();
+    }
+
+    // 6.0C v125.0: Sleek Top-Right Live 5-Module Consensus Radar Pill on Cluster [2]
+    {
+      const c5m = snapshot && snapshot.consensus_5m;
+      if (c5m && c5m.summary && chartW > 240) {
+        ctx.save();
+        const score = Number(c5m.best_score || 0);
+        const isReady = (score >= 5 && Number(c5m.veto_count || 0) === 0);
+        const isClose = (score >= 4 && Number(c5m.veto_count || 0) === 0);
+        const pillTxt = `👑 5-MODUL: ${c5m.summary}`;
+        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        const pw = Math.ceil(ctx.measureText(pillTxt).width) + 14;
+        const ph = 17;
+        const px = Math.max(6, chartW - pw - 6);
+        const py = topHeaderH + 5;
+        ctx.fillStyle = isReady ? 'rgba(6, 78, 59, 0.94)' : (isClose ? 'rgba(66, 32, 6, 0.92)' : 'rgba(15, 23, 42, 0.90)');
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = isReady ? '#22c55e' : (isClose ? '#f59e0b' : '#475569');
+        ctx.lineWidth = isReady ? 1.4 : 1.0;
+        ctx.strokeRect(px, py, pw, ph);
+        ctx.fillStyle = isReady ? '#4ade80' : (isClose ? '#fde047' : '#cbd5e1');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pillTxt, px + 7, py + ph / 2 + 0.5);
         ctx.restore();
       }
     }
@@ -4348,26 +4547,81 @@ class FootprintRenderer {
           ctx.fillRect(x, histMidY, bw, bh);
         }
       }
-      // Label on right grey footer of sub-histogram
+      // v125.0: Overlay Cumulative Volume Delta (CVD) Trend Curve on top of Bar Delta Histogram!
+      let runCvd = 0;
+      const cvdPts = [];
+      let minCvd = Infinity, maxCvd = -Infinity;
+      for (let i = 0; i < processed.length; i++) {
+        runCvd += processed[i].sumD;
+        if (runCvd < minCvd) minCvd = runCvd;
+        if (runCvd > maxCvd) maxCvd = runCvd;
+        cvdPts.push({ x: Math.floor(i * colW) + colW / 2, v: runCvd });
+      }
+      if (cvdPts.length >= 2) {
+        const cvdSpan = Math.max(10, maxCvd - minCvd);
+        ctx.save();
+        ctx.strokeStyle = runCvd >= 0 ? '#fde047' : '#f472b6';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = 0; i < cvdPts.length; i++) {
+          const cy = (histTop + histPaneH - 4) - ((cvdPts[i].v - minCvd) / cvdSpan) * (histPaneH - 8);
+          if (i === 0) ctx.moveTo(cvdPts[i].x, cy);
+          else ctx.lineTo(cvdPts[i].x, cy);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Label on right grey footer of sub-histogram (Delta + Live CVD!)
       ctx.fillStyle = '#c8ccd1';
       ctx.fillRect(chartW, histTop, rightPanelW, histPaneH);
       ctx.strokeStyle = '#7e8691';
       ctx.strokeRect(chartW + 0.5, histTop + 0.5, rightPanelW - 1, histPaneH - 1);
-      ctx.font = 'bold 9px "Inter", sans-serif';
+      ctx.font = 'bold 8.5px "Inter", sans-serif';
       ctx.fillStyle = '#1f2937';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText('DELTA HISTOGRAM', chartW + rightPanelW / 2, histTop + histPaneH / 2);
+      ctx.fillText('DELTA + CVD', chartW + rightPanelW / 2, histTop + 11);
+      ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = runCvd >= 0 ? '#0369a1' : '#b91c1c';
+      ctx.fillText(`CVD: ${runCvd >= 0 ? '+' : ''}${Math.round(runCvd)}`, chartW + rightPanelW / 2, histTop + 24);
     }
 
     // 7. RIGHT 3-COLUMN OFFICIAL CLUSTERDELTA PANEL (Volume Profile with Blue-Purple HVN Climax | Net Delta | Price Axis)
     let maxCompVol = 1;
     let maxCompDeltaAbs = 1;
+    let compPocRow = 0;
+    let compTotalVol = 0;
     for (let r = 0; r < numRows; r++) {
       const cp = compositeByPrice[String(r)];
       if (cp) {
-        if (cp.total > maxCompVol) maxCompVol = cp.total;
+        compTotalVol += cp.total;
+        if (cp.total > maxCompVol) {
+          maxCompVol = cp.total;
+          compPocRow = r;
+        }
         if (Math.abs(cp.delta) > maxCompDeltaAbs) maxCompDeltaAbs = Math.abs(cp.delta);
+      }
+    }
+    // v125.0 Composite 70% Value Area (cVAH / cVAL around cPOC)
+    let cVaTopR = compPocRow;
+    let cVaBotR = compPocRow;
+    let cVaAcc = (compositeByPrice[String(compPocRow)] || { total: 0 }).total;
+    const cVaTarget = compTotalVol * 0.70;
+    while (cVaAcc < cVaTarget && (cVaTopR > 0 || cVaBotR < numRows - 1)) {
+      const upV = cVaTopR > 0 ? ((compositeByPrice[String(cVaTopR - 1)] || { total: 0 }).total) : -1;
+      const dnV = cVaBotR < numRows - 1 ? ((compositeByPrice[String(cVaBotR + 1)] || { total: 0 }).total) : -1;
+      if (upV >= dnV && cVaTopR > 0) {
+        cVaTopR--;
+        cVaAcc += Math.max(0, upV);
+      } else if (cVaBotR < numRows - 1) {
+        cVaBotR++;
+        cVaAcc += Math.max(0, dnV);
+      } else if (cVaTopR > 0) {
+        cVaTopR--;
+        cVaAcc += Math.max(0, upV);
+      } else {
+        break;
       }
     }
 
@@ -4448,6 +4702,47 @@ class FootprintRenderer {
       }
     }
 
+    // v125.0: Crisp Composite POC (cPOC) & 70% Value Area (cVAH / cVAL) Brackets on Right Panel
+    if (compTotalVol > 0) {
+      ctx.save();
+      const yVah = topHeaderH + cVaTopR * rowH;
+      const yVal = topHeaderH + (cVaBotR + 1) * rowH;
+      const yPoc = topHeaderH + (compPocRow + 0.5) * rowH;
+
+      // Left cyan vertical Value Area 70% spine bar on right panel edge
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(panelX, yVah, 3, Math.max(4, yVal - yVah));
+
+      // cVAH & cVAL dashed markers across right Volume column
+      ctx.strokeStyle = '#0284c7';
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.moveTo(panelX, yVah + 0.5);
+      ctx.lineTo(deltaColX, yVah + 0.5);
+      ctx.moveTo(panelX, yVal - 0.5);
+      ctx.lineTo(deltaColX, yVal - 0.5);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Gold cPOC marker on right Volume column
+      ctx.strokeStyle = '#eab308';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(panelX + 1, topHeaderH + compPocRow * rowH + 0.5, volColW - 2, Math.max(2, rowH - 1));
+
+      ctx.font = 'bold 7.2px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#0369a1';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      ctx.fillText('cVAH', panelX + 5, yVah + 1);
+      ctx.textBaseline = 'bottom';
+      ctx.fillText('cVAL', panelX + 5, yVal - 1);
+      ctx.fillStyle = '#854d0e';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('cPOC', panelX + 5, yPoc);
+      ctx.restore();
+    }
+
     // 8. FULL-ROW INTERACTIVE HOVER HIGHLIGHT + PRECISION CROSSHAIR (Official Video 2 Full Row Band!)
     if (hoverRowIdx !== -1) {
       const hy = topHeaderH + hoverRowIdx * rowH;
@@ -4515,7 +4810,7 @@ class FootprintRenderer {
       // Translucent Blue Viewport Scrubber Window on the right (shows active 15-bar window)
       const visRatio = Math.min(0.45, Math.max(0.10, candles.length / Math.max(candles.length, allMini.length)));
       const boxW = Math.round(trackW * visRatio);
-      const offsetFrac = Math.min(1, Math.max(0, (this.scrollOffset || 0) / Math.max(1, allMini.length)));
+      const offsetFrac = Math.min(1, Math.max(0, (this.barOffset || this.scrollOffset || 0) / Math.max(1, allMini.length)));
       const boxX = Math.max(trackX + 1, Math.round(trackX + trackW - boxW - offsetFrac * (trackW - boxW)));
       ctx.fillStyle = 'rgba(56, 189, 248, 0.30)';
       ctx.fillRect(boxX, navY + 3, boxW, bottomStripH - 6);
