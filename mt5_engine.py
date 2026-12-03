@@ -3930,6 +3930,175 @@ class OrderFlowEngine:
                 self._last_bm_signal_dir = "SELL"
                 return
 
+    def _evaluate_bookmap_zon_a_plus_2phase(
+        self,
+        p: float,
+        now: float,
+        now_ms: int,
+        demand_levels: List[Dict[str, Any]],
+        supply_levels: List[Dict[str, Any]],
+        vis_peak_wall: float,
+    ):
+        """
+        v120.1: 24/7 Backend 2-Phase Institutional 'BOOKMAP ZON A+' Signal Engine:
+          Phase 1 (⏳ ZON A+): Detects real $0.25 L2 resting wall (>= 12 oz & >= 52% of visible peak)
+                               overlapping with real 24h SVP HVN & HTF SNR.
+          Phase 2 (⚡ [SAH]):  Confirms when live price tests within <= $0.45 while the resting wall
+                               holds firm for >= 4s (anti-spoofing), price rejects, and all risk shields pass!
+        Emits directly into self.bookmap_signals -> Rekod Signal + Hostless/Enzonic Sync + MT5 Auto-Trade (A_PLUS).
+        """
+        if not hasattr(self, "_zon_a_plus_zones") or self._zon_a_plus_zones is None:
+            self._zon_a_plus_zones = []
+
+        # Aggregate current real L2 bids & asks into $0.25 bands within ±$8.50 of live price
+        bid_bands: Dict[float, float] = {}
+        ask_bands: Dict[float, float] = {}
+        for kp, vol in (self.order_book_bids or {}).items():
+            try:
+                fp, fv = float(kp), float(vol)
+                if fv > 0 and fp <= p + 0.15 and abs(fp - p) <= 8.50:
+                    b25 = round(round(fp * 4.0) / 4.0, 2)
+                    bid_bands[b25] = bid_bands.get(b25, 0.0) + fv
+            except Exception:
+                pass
+        for kp, vol in (self.order_book_asks or {}).items():
+            try:
+                fp, fv = float(kp), float(vol)
+                if fv > 0 and fp >= p - 0.15 and abs(fp - p) <= 8.50:
+                    b25 = round(round(fp * 4.0) / 4.0, 2)
+                    ask_bands[b25] = ask_bands.get(b25, 0.0) + fv
+            except Exception:
+                pass
+
+        peak_w = max(vis_peak_wall, max(bid_bands.values(), default=0.0), max(ask_bands.values(), default=0.0))
+        if peak_w < 10.0:
+            return
+        entry_wall_min = max(12.0, round(peak_w * 0.52, 1))
+        hold_wall_min = max(8.5, round(peak_w * 0.38, 1))
+
+        # 1. Register / update Phase 1 overlapping L2 + SVP (+ optional HTF SNR) zones
+        candidates = []
+        for bp, bw in bid_bands.items():
+            if bw >= entry_wall_min:
+                svp_inf = self._get_local_svp_info(bp)
+                if svp_inf.get("is_strong_svp"):
+                    snr_match = next((d["name"] for d in demand_levels if abs(float(d["p"]) - bp) <= 0.65), None)
+                    candidates.append((bp, False, round(bw, 1), round(float(svp_inf.get("svp_lots", 0.0)), 1), snr_match))
+        for ap, aw in ask_bands.items():
+            if aw >= entry_wall_min:
+                svp_inf = self._get_local_svp_info(ap)
+                if svp_inf.get("is_strong_svp"):
+                    snr_match = next((s["name"] for s in supply_levels if abs(float(s["p"]) - ap) <= 0.65), None)
+                    candidates.append((ap, True, round(aw, 1), round(float(svp_inf.get("svp_lots", 0.0)), 1), snr_match))
+
+        for zp, is_sell, w_lots, s_lots, snr_name in candidates:
+            existing = next(
+                (z for z in self._zon_a_plus_zones if z["is_sell"] == is_sell and abs(z["p"] - zp) <= 0.35),
+                None,
+            )
+            if existing:
+                existing["p"] = zp
+                existing["current_wall"] = w_lots
+                existing["peak_wall"] = max(existing["peak_wall"], w_lots)
+                existing["svp_lots"] = max(existing["svp_lots"], s_lots)
+                if snr_name:
+                    existing["snr_name"] = snr_name
+                    existing["is_a_plus"] = True
+                existing["last_seen"] = now
+                existing["low_since"] = 0.0
+            else:
+                self._zon_a_plus_zones.append({
+                    "p": zp,
+                    "is_sell": is_sell,
+                    "current_wall": w_lots,
+                    "peak_wall": w_lots,
+                    "svp_lots": s_lots,
+                    "snr_name": snr_name or "BOOKMAP COB",
+                    "is_a_plus": bool(snr_name),
+                    "first_seen": now,
+                    "last_seen": now,
+                    "low_since": 0.0,
+                    "triggered": False,
+                })
+
+        # 2. Evaluate Phase 2 [SAH] Confirmation & Anti-Spoofing Lifecycle
+        cur_c = self.current_candle or (self.candles[-1] if self.candles else None)
+        c_open = float(cur_c.get("open", p)) if cur_c else p
+        c_close = float(cur_c.get("close", p)) if cur_c else p
+        c_delta = float(cur_c.get("delta", 0.0)) if cur_c else 0.0
+
+        surviving = []
+        for z in self._zon_a_plus_zones:
+            zp = z["p"]
+            is_sell = z["is_sell"]
+            # Prune out-of-range or broken zones
+            if abs(zp - p) > 8.50:
+                continue
+            if is_sell and p > zp + 0.45:
+                continue
+            if (not is_sell) and p < zp - 0.45:
+                continue
+
+            # Refresh live wall at this band (3.5s grace hysteresis against brief poll blink)
+            live_w = (ask_bands if is_sell else bid_bands).get(zp, 0.0)
+            if live_w >= hold_wall_min:
+                z["current_wall"] = round(live_w, 1)
+                z["peak_wall"] = max(z["peak_wall"], z["current_wall"])
+                z["low_since"] = 0.0
+            else:
+                if z["low_since"] <= 0.0:
+                    z["low_since"] = now
+                if now - z["low_since"] > 3.5:
+                    continue
+
+            # Phase 2 Confirmation: Price testing wall (<= $0.45), wall held >= 4s without pulling, & rejection visible!
+            if not z["triggered"]:
+                dist = abs(p - zp)
+                wall_age = now - z["first_seen"]
+                holding_firm = (z["current_wall"] >= max(11.0, round(z["peak_wall"] * 0.65, 1)))
+                reject_ok = (
+                    (p <= zp + 0.25 and (c_close <= c_open + 0.08 or c_delta <= 0.0))
+                    if is_sell
+                    else (p >= zp - 0.25 and (c_close >= c_open - 0.08 or c_delta >= 0.0))
+                )
+                if dist <= 0.45 and wall_age >= 4.0 and holding_firm and reject_ok:
+                    dir_str = "SELL" if is_sell else "BUY"
+                    snr_tag = z["snr_name"]
+                    zone_lbl = f"BOOKMAP ZON A+ {snr_tag} • BANK {dir_str} {z['current_wall']:.0f} + SVP {z['svp_lots']:.0f}"
+                    if self._can_emit_signal(dir_str, p, zone_lbl, now):
+                        z["triggered"] = True
+                        sig_type = f"⭐ [BOOKMAP ZON A+] {snr_tag} (BANK {dir_str} {z['current_wall']:.0f} + SVP {z['svp_lots']:.0f} [SAH])"
+                        sig = {
+                            "id": f"bmsvp_{now_ms}",
+                            "timestamp": int(now),
+                            "type": sig_type,
+                            "trigger": f"BANK {dir_str} {z['current_wall']:.0f} + SVP {z['svp_lots']:.0f} [SAH]",
+                            "direction": dir_str,
+                            "price": round(p, 2),
+                            "sl": round(p + 5.00 if is_sell else p - 5.00, 2),
+                            "initial_sl": round(p + 5.00 if is_sell else p - 5.00, 2),
+                            "tp1": round(p - 5.00 if is_sell else p + 5.00, 2),
+                            "tp2": round(p - 10.00 if is_sell else p + 10.00, 2),
+                            "tp3": round(p - 15.00 if is_sell else p + 15.00, 2),
+                            "tp4": round(p - 20.00 if is_sell else p + 20.00, 2),
+                            "tp5": round(p - 25.00 if is_sell else p + 25.00, 2),
+                            "zone": zone_lbl,
+                            "wall_lots": z["current_wall"],
+                            "badge": f"{'🔴' if is_sell else '🟢'} [ZON A+ {dir_str} SAH] {z['current_wall']:.0f} + {z['svp_lots']:.0f}",
+                            "status": "ACTIVE",
+                        }
+                        self.bookmap_signals.append(sig)
+                        if len(self.bookmap_signals) > 500:
+                            self.bookmap_signals.pop(0)
+                        self._last_bm_signal_time = now
+                        self._last_bm_signal_dir = dir_str
+
+            surviving.append(z)
+
+        # Keep top 6 strongest active zones
+        surviving.sort(key=lambda x: (1 if x["is_a_plus"] else 0, x["current_wall"] * 2.5 + x["svp_lots"]), reverse=True)
+        self._zon_a_plus_zones = surviving[:6]
+
     def _evaluate_bookmap_signals(self) -> List[Dict[str, Any]]:
         """
         Master Multi-Module Order Flow Engine (v74.0 Institutional A+ Hierarchy):
@@ -4005,6 +4174,12 @@ class OrderFlowEngine:
         ask_wall = self._get_resting_bank_wall("SELL", p)
         vis_peak_wall = self._get_visible_l2_peak_band(p)
         min_req_l2_wall = max(12.0, round(vis_peak_wall * 0.45, 1))
+
+        # ── PRIORITY 1A (v120.1): ⭐ [BOOKMAP ZON A+] 2-Phase Real L2 Wall + 24h SVP [SAH] 24/7 Engine ──
+        try:
+            self._evaluate_bookmap_zon_a_plus_2phase(p, now, now_ms, demand_levels, supply_levels, vis_peak_wall)
+        except Exception:
+            pass
 
         # ── PRIORITY 1 (v120.0): ⭐ [KONFLUENS A+] BOOKMAP — MANDATORY REAL L2 WALL + >= 3 CONFLUENCES! ──
         # Permanently forbids wall=0 / weak-wall entries so ONLY genuine L2 Bookmap absorption walls fire!
