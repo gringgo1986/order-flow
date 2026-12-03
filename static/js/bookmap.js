@@ -1427,18 +1427,20 @@ class BookmapRenderer {
   /* ─── Bookmap Multi-Palette High-Definition Thermal Color Engine ── */
 
   getThermalColor(vol) {
-    // v118.9 FIX: Real Multi-Exchange L2 Depth thresholds (was 20-42 which hid 95% of real L2 levels!)
-    let minCut = 1.2;
+    // v119.4: EXACT Official Bookmap DXFeed Colorbar (input vol is normalized 0..100 ratio!)
+    // Over 58% of the scale is calm Obsidian -> Deep Navy -> Ocean Blue -> Steel Cyan,
+    // reserving White (68%), Yellow (78%), Fiery Orange (88%), and Crimson Red (97%) ONLY for top walls!
+    let minCut = 6.0;
     if (this.bmWallFilterOnly) {
-      minCut = 8.0;
+      minCut = 52.0;
     } else if (this.bmContrastMode === 'HIGH') {
-      minCut = 6.0;
+      minCut = 26.0;
     } else if (this.bmContrastMode === 'MED') {
-      minCut = 1.5;
+      minCut = 7.0;
     } else if (this.bmContrastMode === 'LOW') {
-      minCut = 0.4;
+      minCut = 3.0;
     } else if (this.bmContrastMode === 'AUTO') {
-      minCut = Math.max(0.8, this._autoMinCut || 1.2);
+      minCut = 6.0;
     }
 
     if (vol < minCut) return null;
@@ -1446,32 +1448,33 @@ class BookmapRenderer {
     let stops;
     if (this.bmPaletteMode === 'cyber') {
       stops = [
-        [ 1.2,  22,  18,  72, 0.36],
-        [ 4.0,  48,  82, 210, 0.58],
-        [ 8.0,  56, 189, 248, 0.76],
-        [16.0,   0, 245, 212, 0.88],
-        [28.0, 247,  37, 133, 0.94],
-        [45.0, 255, 240, 250, 0.98]
+        [ 6.0,  14,  18,  52, 0.55],
+        [24.0,  26,  52, 145, 0.78],
+        [48.0,  42, 128, 218, 0.88],
+        [68.0,   0, 235, 210, 0.94],
+        [84.0, 240,  42, 138, 0.97],
+        [97.0, 255, 238, 250, 1.00]
       ];
     } else if (this.bmPaletteMode === 'gold') {
       stops = [
-        [ 1.2,  48,  32,  10, 0.36],
-        [ 4.0, 145,  90,  14, 0.58],
-        [ 8.0, 217, 155,  18, 0.76],
-        [16.0, 250, 204,  21, 0.88],
-        [28.0, 249, 115,  22, 0.94],
-        [45.0, 225,  29,  72, 0.98]
+        [ 6.0,  28,  20,   8, 0.55],
+        [24.0,  96,  62,  14, 0.78],
+        [48.0, 178, 124,  18, 0.88],
+        [68.0, 245, 198,  24, 0.94],
+        [84.0, 249, 115,  22, 0.97],
+        [97.0, 220,  26,  64, 1.00]
       ];
     } else {
-      // Official Bookmap Heatmap Colormap calibrated for 100% Real Combined Binance+OKX L2 Depth
+      // Official Bookmap Reference Colormap (Exact Match: Black -> Navy -> Ocean Blue -> Cyan -> White -> Yellow -> Orange -> Red)
       stops = [
-        [ 1.2,   8,  26,  46, 0.45],  // 1. Dark Navy-Black (Low Real L2 Depth)
-        [ 3.5,   5,  68, 122, 0.72],  // 2. Deep Ocean Blue
-        [ 7.0,   0, 136, 204, 0.88],  // 3. Vivid Bookmap Cyan-Blue
-        [13.0, 248, 250, 252, 0.94],  // 4. Pure White (Center Transition)
-        [20.0, 255, 230,   0, 0.96],  // 5. Vivid Yellow (High Real L2 Liquidity)
-        [32.0, 255, 119,   0, 0.98],  // 6. Fiery Orange (Major Real L2 Wall)
-        [48.0, 230,   0,   0, 0.99]   // 7. Extreme Crimson Red (Maximum Real L2 Wall!)
+        [ 6.0,   7,  24,  44, 0.62],  // 1. Deep Midnight Navy (ambient cloud)
+        [22.0,  11,  56,  96, 0.82],  // 2. Classic Bookmap Dark Ocean Blue
+        [42.0,  18,  98, 152, 0.88],  // 3. Classic Bookmap Steel Blue
+        [58.0,  42, 152, 206, 0.92],  // 4. Crisp Bookmap Cyan-Blue
+        [68.0, 236, 246, 252, 0.95],  // 5. Narrow Pure White Transition
+        [78.0, 255, 224,  18, 0.97],  // 6. Vivid Golden Yellow (Strong Wall)
+        [88.0, 255, 116,   0, 0.99],  // 7. Fiery Bookmap Orange (Major Institutional Wall)
+        [97.0, 218,  22,  22, 1.00]   // 8. Deep Bookmap Crimson Red (Top Extreme Wall!)
       ];
     }
 
@@ -2583,60 +2586,59 @@ class BookmapRenderer {
     ctx.rect(this.CHART_LEFT, this.CHART_TOP, this.CHART_WIDTH, this.CHART_HEIGHT);
     ctx.clip();
 
-    // v119.3: Clean Institutional Bookmap Heatmap — Crisp Slim Bands + Calm Dark Obsidian Background!
-    // Keeps ~70% of canvas clean obsidian black so price line, 3D bubbles & genuine TOP walls stand out unmistakably!
-    const BAND_STEP = 0.25;
-    const pxPerBand = Math.max(4.0, Math.abs(this.priceToY(0) - this.priceToY(BAND_STEP)));
-    // Slim crisp horizontal ribbons (max 7px tall with dark breathing gaps — NEVER stacked 20px rainbow bricks!)
-    const drawH = Math.max(3.0, Math.min(7.5, pxPerBand * 0.44));
+    // v119.4: Official Bookmap DXFeed Style — Razor-Sharp $0.10 Horizontal Bands + Smooth Temporal Continuity!
+    // Renders ~60-80 crisp rows across screen with calm deep Ocean Blue liquidity cloud and ONLY top walls in Yellow/Orange/Red!
+    const PRICE_STEP = 0.10;
+    const pxPerStep = Math.max(2.6, Math.abs(this.priceToY(0) - this.priceToY(PRICE_STEP)));
+    const drawH = Math.max(2.6, Math.min(7.5, pxPerStep * 0.92));
 
-    const bucketToBands = (rawBook) => {
-      const out = {};
-      if (!rawBook) return out;
-      for (const pk of Object.keys(rawBook)) {
-        const v = Number(rawBook[pk]) || 0;
-        if (v <= 0) continue;
-        const bp = (Math.round(Number(pk) * 4) / 4).toFixed(2);
-        out[bp] = (out[bp] || 0) + v;
-      }
-      return out;
-    };
-
-    // Smooth dynamic peak (p98) across visible live $0.25 bands
-    const liveBidsBands = currentOrderBook ? bucketToBands(currentOrderBook.bids) : {};
-    const liveAsksBands = currentOrderBook ? bucketToBands(currentOrderBook.asks) : {};
+    // Collect visible real L2 volumes across live book + sampled history to compute rock-solid p99 peak
     const visVols = [];
-    for (const [pk, v] of Object.entries(liveBidsBands)) {
-      const y = this.priceToY(+pk);
-      if (y >= this.CHART_TOP - 8 && y <= this.CHART_BOTTOM + 8 && v > 0.5) visVols.push(v);
+    const scanDict = (d) => {
+      if (!d) return;
+      for (const pk of Object.keys(d)) {
+        const v = Number(d[pk]) || 0;
+        if (v <= 0.15) continue;
+        const y = this.priceToY(+pk);
+        if (y >= this.CHART_TOP - 8 && y <= this.CHART_BOTTOM + 8) visVols.push(v);
+      }
+    };
+    if (currentOrderBook) {
+      scanDict(currentOrderBook.bids);
+      scanDict(currentOrderBook.asks);
     }
-    for (const [pk, v] of Object.entries(liveAsksBands)) {
-      const y = this.priceToY(+pk);
-      if (y >= this.CHART_TOP - 8 && y <= this.CHART_BOTTOM + 8 && v > 0.5) visVols.push(v);
+    if (history && history.length > 0) {
+      const stepIdx = Math.max(1, Math.floor(history.length / 8));
+      for (let i = 0; i < history.length; i += stepIdx) {
+        scanDict(history[i].bids);
+        scanDict(history[i].asks);
+      }
     }
-    if (visVols.length >= 4) {
+    if (visVols.length >= 8) {
       visVols.sort((a, b) => a - b);
-      const p98 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.98))];
-      const targetMax = Math.max(22.0, Math.min(120.0, p98 * 1.05));
-      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.92 + targetMax * 0.08) : targetMax;
+      const p99 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.985))];
+      const targetMax = Math.max(12.0, Math.min(80.0, p99 * 1.05));
+      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.94 + targetMax * 0.06) : targetMax;
     }
-    const dynPeak = Math.max(22.0, this._hmDynamicMax || 32.0);
-    // Strict institutional noise floor: hide ambient noise (< 32% of peak) in calm obsidian black!
-    // Apply gamma curve (pow 1.65) so medium shelves stay sleek Blue/Cyan and ONLY genuine Top 15% walls glow Yellow -> Orange -> Red!
-    const noiseFloorRatio = this.bmWallFilterOnly ? 0.58 : (this.bmContrastMode === 'HIGH' ? 0.48 : (this.bmContrastMode === 'LOW' ? 0.22 : 0.34));
-    const mapThermalColor = (bandVol) => {
-      const ratio = bandVol / dynPeak;
-      if (ratio < noiseFloorRatio) return null;
-      const adj = Math.min(1.0, Math.max(0.0, (ratio - noiseFloorRatio) / Math.max(0.15, 1.0 - noiseFloorRatio)));
-      const gamma = Math.pow(adj, 1.45);
-      // Map gamma [0..1] cleanly onto official [1.5 .. 48.0] stops (Blue -> Cyan -> White -> Yellow -> Orange -> Crimson)
-      const normVol = 1.5 + gamma * 46.5;
-      return this.getThermalColor(normVol);
+    const dynPeak = Math.max(12.0, this._hmDynamicMax || 20.0);
+
+    // Map raw real oz -> 0..100 Official Bookmap Colorbar index using log-soft curve for realistic blue cloud + sharp red peaks
+    const mapOfficialColor = (rawOz) => {
+      if (rawOz <= 0.12) return null;
+      const ratio = Math.min(1.0, rawOz / dynPeak);
+      // Soft sqrt boost for weak blue ambient cloud (< 0.35), linear/crisp climb for strong walls (>= 0.55)
+      let pct;
+      if (ratio < 0.35) {
+        pct = 6.0 + (ratio / 0.35) * 44.0;          // 6 .. 50 (Deep Navy -> Ocean Blue -> Steel Blue)
+      } else {
+        const hi = (ratio - 0.35) / 0.65;
+        pct = 50.0 + Math.pow(hi, 1.15) * 50.0;     // 50 .. 100 (Cyan -> White -> Yellow -> Orange -> Crimson)
+      }
+      return this.getThermalColor(pct);
     };
 
-    // 1. Historical Heatmap (CHART_LEFT -> NOW_X) rendered in crisp $0.25 horizontal Bookmap bands
+    // 1. Historical Heatmap (CHART_LEFT -> NOW_X) with light 2-slice temporal smoothing (eliminates choppy vertical blocks!)
     if (history && history.length >= 2) {
-      // Pre-bucket only visible slices for fast 60 FPS rendering
       const visSlices = [];
       for (let i = 0; i < history.length; i++) {
         const snap = history[i];
@@ -2644,50 +2646,57 @@ class BookmapRenderer {
         const x1 = this.timeToX(snap.timestamp, now);
         const x2 = nextSnap ? this.timeToX(nextSnap.timestamp, now) : this.NOW_X;
         if (x2 < this.CHART_LEFT || x1 > this.NOW_X) continue;
-        visSlices.push({
-          drawX: Math.max(this.CHART_LEFT, x1),
-          drawW: Math.max(2.2, Math.min(this.NOW_X, x2) - Math.max(this.CHART_LEFT, x1) + 0.9),
-          bids: bucketToBands(snap.bids),
-          asks: bucketToBands(snap.asks),
-        });
+        const drawX = Math.max(this.CHART_LEFT, x1);
+        const drawW = Math.max(2.0, Math.min(this.NOW_X, x2) - drawX + 0.8);
+        visSlices.push({ drawX, drawW, bids: snap.bids || {}, asks: snap.asks || {} });
       }
 
+      const prevBidMap = {};
+      const prevAskMap = {};
       for (let i = 0; i < visSlices.length; i++) {
         const sl = visSlices[i];
         const nextSl = visSlices[i + 1] || null;
 
+        // Draw Bids
         for (const priceKey of Object.keys(sl.bids)) {
-          const vol = sl.bids[priceKey];
-          const color = mapThermalColor(vol);
+          const rawV = Number(sl.bids[priceKey]) || 0;
+          const prevV = prevBidMap[priceKey];
+          const vol = prevV !== undefined ? (prevV * 0.40 + rawV * 0.60) : rawV;
+          prevBidMap[priceKey] = vol;
+          const color = mapOfficialColor(vol);
           if (!color) continue;
           const y = this.priceToY(+priceKey);
-          if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
+          if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
           ctx.fillStyle = color;
           ctx.fillRect(sl.drawX, y - drawH * 0.5, sl.drawW, drawH);
 
-          if (vol >= dynPeak * 0.55 && nextSl) {
-            const nextV = nextSl.bids[priceKey] || 0;
+          if (vol >= dynPeak * 0.68 && nextSl) {
+            const nextV = Number(nextSl.bids[priceKey]) || 0;
             if (nextV < vol * 0.50) {
-              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.4));
+              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.35));
               ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
               ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
             }
           }
         }
 
+        // Draw Asks
         for (const priceKey of Object.keys(sl.asks)) {
-          const vol = sl.asks[priceKey];
-          const color = mapThermalColor(vol);
+          const rawV = Number(sl.asks[priceKey]) || 0;
+          const prevV = prevAskMap[priceKey];
+          const vol = prevV !== undefined ? (prevV * 0.40 + rawV * 0.60) : rawV;
+          prevAskMap[priceKey] = vol;
+          const color = mapOfficialColor(vol);
           if (!color) continue;
           const y = this.priceToY(+priceKey);
-          if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
+          if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
           ctx.fillStyle = color;
           ctx.fillRect(sl.drawX, y - drawH * 0.5, sl.drawW, drawH);
 
-          if (vol >= dynPeak * 0.55 && nextSl) {
-            const nextV = nextSl.asks[priceKey] || 0;
+          if (vol >= dynPeak * 0.68 && nextSl) {
+            const nextV = Number(nextSl.asks[priceKey]) || 0;
             if (nextV < vol * 0.50) {
-              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.4));
+              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.35));
               ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
               ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
             }
@@ -2696,33 +2705,35 @@ class BookmapRenderer {
       }
     }
 
-    // 2. Live Resting Order Book Projection Zone (NOW_X -> CHART_RIGHT) aligned 1-to-1 with LOT BANK rows
+    // 2. Live Resting Order Book Projection Zone (NOW_X -> CHART_RIGHT)
     if (currentOrderBook) {
       const projX = this.NOW_X;
       const projW = this.CHART_RIGHT - this.NOW_X;
-      const bids = liveBidsBands;
-      const asks = liveAsksBands;
+      const bids = currentOrderBook.bids || {};
+      const asks = currentOrderBook.asks || {};
 
       let topAskWall = { p: 0, v: 0 };
       let topBidWall = { p: 0, v: 0 };
 
-      for (const [pKey, vol] of Object.entries(bids)) {
+      for (const [pKey, rawVol] of Object.entries(bids)) {
+        const vol = Number(rawVol) || 0;
         const price = +pKey;
         const y = this.priceToY(price);
-        if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
+        if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
         if (vol > topBidWall.v) topBidWall = { p: price, v: vol };
-        const color = mapThermalColor(vol);
+        const color = mapOfficialColor(vol);
         if (!color) continue;
         ctx.fillStyle = color;
         ctx.fillRect(projX, y - drawH * 0.5, projW, drawH);
       }
 
-      for (const [pKey, vol] of Object.entries(asks)) {
+      for (const [pKey, rawVol] of Object.entries(asks)) {
+        const vol = Number(rawVol) || 0;
         const price = +pKey;
         const y = this.priceToY(price);
-        if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
+        if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
         if (vol > topAskWall.v) topAskWall = { p: price, v: vol };
-        const color = mapThermalColor(vol);
+        const color = mapOfficialColor(vol);
         if (!color) continue;
         ctx.fillStyle = color;
         ctx.fillRect(projX, y - drawH * 0.5, projW, drawH);
