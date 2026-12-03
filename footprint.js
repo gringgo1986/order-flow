@@ -1,11 +1,19 @@
 
-/* ─── v121.0: Global Master 100% REAL Valid H1 / H4 / H8 / D1 SNR Engine (Shared Across Bookmap [1], Cluster [2], Footprint [3], Lilin [4], Split [5]) ─── */
+/* ─── v122.0: Global Master 100% REAL Valid (Berwarna) -> Tak Valid (KELABU) H1 / H4 / H8 / D1 SNR Engine ─── */
 window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
   sessions = sessions || {};
   const curP = Number(currentPrice || window._lastMasterSnrPrice || 0);
   if (curP > 100) window._lastMasterSnrPrice = curP;
 
   if (!window._masterSnrTouchTracker) window._masterSnrTouchTracker = {};
+  if (!window._masterSnrBrokenSet) window._masterSnrBrokenSet = {};
+
+  const BREAK_BUF = { D1: 2.80, H8: 2.00, H4: 1.40, H1: 0.80 };
+  const GREY_STYLE = {
+    col: '#94a3b8',
+    zoneFill: 'rgba(148, 163, 184, 0.06)',
+    badgeBg: 'rgba(30, 41, 59, 0.86)'
+  };
 
   const TF_STYLE = {
     D1: {
@@ -34,35 +42,54 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
     }
   };
 
-  // 1. STRICT 100% REAL SOURCE ONLY — zero fake ±1.25 / ±2.00 / ±2.75 / ±3.50 offsets!
+  // 1. STRICT 100% REAL SERVER SOURCE ONLY — zero fake offsets!
   const rawServerList = Array.isArray(sessions.valid_htf_snr) ? sessions.valid_htf_snr : [];
   let sourceEntries = [];
 
   if (rawServerList.length > 0) {
     sourceEntries = rawServerList
-      .filter(lv => lv && lv.valid !== false && Number(lv.price) > 100 && TF_STYLE[String(lv.tf || '').toUpperCase()])
-      .map(lv => ({
-        price: +Number(lv.price).toFixed(2),
-        tf: String(lv.tf).toUpperCase(),
-        kind: String(lv.kind || 'SWING'),
-        baseTouches: Math.max(0, Number(lv.touches || 0))
-      }));
+      .filter(lv => lv && Number(lv.price) > 100 && TF_STYLE[String(lv.tf || '').toUpperCase()])
+      .map(lv => {
+        const tf = String(lv.tf).toUpperCase();
+        const price = +Number(lv.price).toFixed(2);
+        const origin = String(lv.origin || (lv.side === 'SUP' ? 'LOW' : 'HIGH')).toUpperCase();
+        return {
+          price,
+          tf,
+          origin,
+          kind: String(lv.kind || 'SWING'),
+          baseTouches: Math.max(0, Number(lv.touches || 0)),
+          serverValid: lv.valid !== false,
+          serverBroken: Boolean(lv.broken),
+          invalidReason: String(lv.invalid_reason || ''),
+          breakBuf: Number(lv.break_buf || BREAK_BUF[tf] || 1.00)
+        };
+      });
   } else if (sessions.valid_htf_snr_source) {
-    // Fallback ONLY when server explicitly verified real candle source
     const scalarPairs = [
-      ['D1', sessions.d1_res || sessions.pdh, 'PDH'],
-      ['D1', sessions.d1_sup || sessions.pdl, 'PDL'],
-      ['H8', sessions.h8_res, 'SWING'],
-      ['H8', sessions.h8_sup, 'SWING'],
-      ['H4', sessions.h4_res, 'SWING'],
-      ['H4', sessions.h4_sup, 'SWING'],
-      ['H1', sessions.h1_res, 'SWING'],
-      ['H1', sessions.h1_sup, 'SWING']
+      ['D1', sessions.d1_res || sessions.pdh, 'HIGH', 'PDH'],
+      ['D1', sessions.d1_sup || sessions.pdl, 'LOW',  'PDL'],
+      ['H8', sessions.h8_res, 'HIGH', 'SWING'],
+      ['H8', sessions.h8_sup, 'LOW',  'SWING'],
+      ['H4', sessions.h4_res, 'HIGH', 'SWING'],
+      ['H4', sessions.h4_sup, 'LOW',  'SWING'],
+      ['H1', sessions.h1_res, 'HIGH', 'SWING'],
+      ['H1', sessions.h1_sup, 'LOW',  'SWING']
     ];
-    for (const [tf, val, kind] of scalarPairs) {
+    for (const [tf, val, origin, kind] of scalarPairs) {
       const p = Number(val || 0);
       if (p > 100) {
-        sourceEntries.push({ price: +p.toFixed(2), tf, kind, baseTouches: 0 });
+        sourceEntries.push({
+          price: +p.toFixed(2),
+          tf,
+          origin,
+          kind,
+          baseTouches: 0,
+          serverValid: true,
+          serverBroken: false,
+          invalidReason: '',
+          breakBuf: BREAK_BUF[tf] || 1.00
+        });
       }
     }
   }
@@ -71,37 +98,40 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
     return [];
   }
 
-  // 2. Merge genuine multi-TF confluence within $0.30 at the EXACT higher-TF real price (NEVER shift prices artificially!)
-  sourceEntries.sort((a, b) => (TF_STYLE[b.tf].prio - TF_STYLE[a.tf].prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
+  // 2. Merge genuine multi-TF confluence within $0.30 at the EXACT higher-TF real price
+  //    Valid zones merge with valid zones; invalidated grey zones stay separated if needed.
+  sourceEntries.sort((a, b) => (Number(b.serverValid) - Number(a.serverValid)) || (TF_STYLE[b.tf].prio - TF_STYLE[a.tf].prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
   const merged = [];
   for (const item of sourceEntries) {
     const existing = merged.find(m => Math.abs(m.price - item.price) <= 0.30);
     if (existing) {
-      if (!existing.tfs.includes(item.tf)) {
-        existing.tfs.push(item.tf);
+      if (!existing.tfs.includes(item.tf)) existing.tfs.push(item.tf);
+      if (item.serverValid && !existing.serverValid) {
+        existing.serverValid = true;
+        existing.serverBroken = false;
+        existing.invalidReason = '';
       }
-      existing.baseTouches = Math.max(existing.baseTouches, item.baseTouches);
     } else {
       merged.push({
         price: item.price,
         tf: item.tf,
         tfs: [item.tf],
+        origin: item.origin,
         kind: item.kind,
-        baseTouches: item.baseTouches
+        baseTouches: item.baseTouches,
+        serverValid: item.serverValid,
+        serverBroken: item.serverBroken,
+        invalidReason: item.invalidReason,
+        breakBuf: item.breakBuf
       });
     }
   }
 
-  // 3. Build live Role-Reversal objects (RES if price >= curP, SUP if price < curP) with real touch counter
+  // 3. Evaluate live validity: VALID -> Vivid Color | TAK VALID (Broken or >= 4x Tested) -> AUTOMATIC GREY!
   const nowTs = Date.now();
   const out = [];
   for (const m of merged) {
     const styleRoot = TF_STYLE[m.tf] || TF_STYLE.H1;
-    const side = (curP > 100 && m.price < curP) ? 'SUP' : 'RES';
-    const sideStyle = styleRoot[side];
-    const tfTag = m.tfs.join('+');
-    const label = `${tfTag} SNR ${side}`;
-
     const k = `${m.tf}_${m.price.toFixed(2)}`;
     if (!window._masterSnrTouchTracker[k]) {
       window._masterSnrTouchTracker[k] = { liveCount: 0, lastTouch: 0 };
@@ -111,10 +141,43 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
       window._masterSnrTouchTracker[k].lastTouch = nowTs;
     }
 
+    // Instant live breakout detection -> latches into GREY permanently for this broken zone!
+    if (curP > 100) {
+      if (m.origin === 'HIGH' && curP > m.price + m.breakBuf) {
+        window._masterSnrBrokenSet[k] = 'BROKEN';
+      } else if (m.origin === 'LOW' && curP < m.price - m.breakBuf) {
+        window._masterSnrBrokenSet[k] = 'BROKEN';
+      }
+    }
+
     const totalTouches = m.baseTouches + window._masterSnrTouchTracker[k].liveCount;
-    const statusStr = totalTouches === 0 ? 'FRESH' : `TESTED ${totalTouches}x`;
-    const kindSuffix = (m.kind === 'PDH' || m.kind === 'PDL') ? ` ${m.kind}` : '';
-    const fullText = `${label}${kindSuffix} $${m.price.toFixed(2)} [${statusStr}•${styleRoot.strength}]`;
+    const isBroken = Boolean(m.serverBroken || window._masterSnrBrokenSet[k] === 'BROKEN');
+    const isExhausted = (totalTouches >= 4) || (m.invalidReason === 'EXHAUSTED');
+    const isGreyInvalid = Boolean(isBroken || isExhausted || !m.serverValid);
+
+    const side = isGreyInvalid
+      ? (m.origin === 'HIGH' ? 'RES' : 'SUP')
+      : ((curP > 100 && m.price < curP) ? 'SUP' : 'RES');
+
+    const activeStyle = isGreyInvalid ? GREY_STYLE : styleRoot[side];
+    const tfTag = m.tfs.join('+');
+    const label = `${tfTag} SNR ${side}`;
+
+    let statusStr;
+    if (isBroken) {
+      statusStr = 'TAK VALID';
+    } else if (isExhausted) {
+      statusStr = `TAK VALID ${totalTouches}x`;
+    } else if (totalTouches === 0) {
+      statusStr = 'FRESH';
+    } else {
+      statusStr = `TESTED ${totalTouches}x`;
+    }
+
+    const kindSuffix = (!isGreyInvalid && (m.kind === 'PDH' || m.kind === 'PDL')) ? ` ${m.kind}` : '';
+    const fullText = isGreyInvalid
+      ? `${label} $${m.price.toFixed(2)} [${statusStr}]`
+      : `${label}${kindSuffix} $${m.price.toFixed(2)} [${statusStr}•${styleRoot.strength}]`;
 
     out.push({
       price: m.price,
@@ -122,19 +185,22 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
       tf: m.tf,
       tfs: m.tfs,
       side,
+      origin: m.origin,
       kind: m.kind,
       touches: totalTouches,
       statusStr,
-      strength: styleRoot.strength,
-      col: sideStyle.col,
-      zoneFill: sideStyle.zoneFill,
-      badgeBg: sideStyle.badgeBg,
-      prio: styleRoot.prio + (m.tfs.length > 1 ? 0.5 : 0),
+      strength: isGreyInvalid ? '0%' : styleRoot.strength,
+      col: activeStyle.col,
+      zoneFill: activeStyle.zoneFill,
+      badgeBg: activeStyle.badgeBg,
+      prio: isGreyInvalid ? (styleRoot.prio - 10) : (styleRoot.prio + (m.tfs.length > 1 ? 0.5 : 0)),
       fullText,
-      valid: true
+      valid: !isGreyInvalid,
+      isGreyInvalid
     });
   }
 
+  // Valid colorful zones first (highest TF prio), then grey invalidated zones in background
   out.sort((a, b) => (b.prio - a.prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
   return out;
 };
@@ -1654,10 +1720,10 @@ class FootprintRenderer {
       ctx.fillStyle = lv.zoneFill;
       ctx.fillRect(0, y - zoneHalfH, chartRightX, zoneHalfH * 2);
 
-      ctx.globalAlpha = 0.72;
-      ctx.setLineDash([6, 4]);
+      ctx.globalAlpha = lv.isGreyInvalid ? 0.38 : 0.72;
+      ctx.setLineDash(lv.isGreyInvalid ? [4, 5] : [6, 4]);
       ctx.strokeStyle = lv.col;
-      ctx.lineWidth = (lv.tf === 'D1' || lv.tf === 'H8') ? 1.4 : 1.1;
+      ctx.lineWidth = lv.isGreyInvalid ? 0.9 : ((lv.tf === 'D1' || lv.tf === 'H8') ? 1.4 : 1.1);
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(chartRightX, y);
@@ -3737,9 +3803,9 @@ class FootprintRenderer {
         ctx.lineTo(chartW, sy);
         ctx.stroke();
 
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = lv.isGreyInvalid ? 0.45 : 0.92;
         ctx.strokeStyle = lv.col;
-        ctx.lineWidth = (lv.tf === 'D1' || lv.tf === 'H8') ? 1.5 : 1.2;
+        ctx.lineWidth = lv.isGreyInvalid ? 0.9 : ((lv.tf === 'D1' || lv.tf === 'H8') ? 1.5 : 1.2);
         ctx.beginPath();
         ctx.moveTo(0, sy);
         ctx.lineTo(chartW, sy);
@@ -3786,7 +3852,7 @@ class FootprintRenderer {
 
       // Draw Live ⭐ [4-PILLAR A+] Signal Arrows & Gold Badges right on Cluster [2]
       const bmSigs = Array.isArray(snapshot.bookmap_signals) ? snapshot.bookmap_signals : [];
-      const fourPSigs = bmSigs.filter(s => s && String(s.type || '').includes('4-PILLAR')).slice(-3);
+      const fourPSigs = bmSigs.filter(s => s && (String(s.type || '').includes('5-MODUL') || String(s.type || '').includes('4-PILLAR'))).slice(-3);
       for (const sig of fourPSigs) {
         const sTs = Number(sig.timestamp || 0);
         const sSec = sTs > 1e11 ? Math.floor(sTs / 1000) : Math.floor(sTs);
@@ -3806,7 +3872,7 @@ class FootprintRenderer {
         const sy = topHeaderH + rIdx * rowH + (isBuyS ? rowH + 6 : -6);
 
         ctx.save();
-        const badgeTxt = isBuyS ? '⭐ 4P BUY' : '⭐ 4P SELL';
+        const is5M = String(sig.type || '').includes('5-MODUL'); const badgeTxt = is5M ? (isBuyS ? '👑 5M BUY' : '👑 5M SELL') : (isBuyS ? '⭐ 4P BUY' : '⭐ 4P SELL');
         ctx.font = 'bold 8.5px "Inter", sans-serif';
         const bw = Math.ceil(ctx.measureText(badgeTxt).width) + 10;
         const bh = 15;
@@ -4284,8 +4350,8 @@ class FootprintRenderer {
         ctx.fillStyle = lv.zoneFill;
         ctx.fillRect(0, y - zoneHalfH, chartW, zoneHalfH * 2);
 
-        ctx.globalAlpha = 0.72;
-        ctx.setLineDash([6, 4]);
+        ctx.globalAlpha = lv.isGreyInvalid ? 0.38 : 0.72;
+        ctx.setLineDash(lv.isGreyInvalid ? [4, 5] : [6, 4]);
         ctx.strokeStyle = lv.col;
         ctx.lineWidth = (lv.tf === 'D1' || lv.tf === 'H8') ? 1.25 : 0.95;
         ctx.beginPath();
