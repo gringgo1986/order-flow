@@ -3139,33 +3139,45 @@ class OrderFlowEngine:
             "max_bucket": round(max_b, 1),
             "ratio_max": round(ratio_max, 2),
             "ratio_avg": round(ratio_avg, 2),
-            "is_strong_svp": (effective_svp >= 120.0) or (ratio_max >= 0.42) or (ratio_avg >= 1.15)
+            "is_strong_svp": (best_svp > 0.0) and ((ratio_max >= 0.46) or (ratio_avg >= 1.20))
         }
 
     def _get_resting_bank_wall(self, direction: str, p: float) -> float:
         """
-        Scans resting institutional liquidity walls on Order Book & Persistent Walls near price p (v101.0).
+        v120.0: Aggregates 100% REAL live L2 Order Book into $0.25 bands near price p (±$0.85),
+        matching the exact LOT BANK column displayed on the Bookmap chart 1-to-1!
         """
         is_buy = (direction == "BUY")
-        best_wall = 0.0
         book = self.order_book_bids if is_buy else self.order_book_asks
+        bands: Dict[float, float] = {}
         for kp, vol in book.items():
             try:
                 fp = float(kp)
+                fv = float(vol)
+                if fv <= 0:
+                    continue
                 if abs(fp - p) <= 0.85 and ((is_buy and fp <= p + 0.20) or (not is_buy and fp >= p - 0.20)):
-                    if float(vol) > best_wall:
-                        best_wall = float(vol)
+                    b25 = round(round(fp * 4.0) / 4.0, 2)
+                    bands[b25] = bands.get(b25, 0.0) + fv
             except Exception:
                 pass
-        for wp, wvol in self.persistent_walls.items():
-            try:
-                fp = float(wp)
-                if abs(fp - p) <= 0.85 and ((is_buy and fp <= p + 0.20) or (not is_buy and fp >= p - 0.20)):
-                    if float(wvol) > best_wall:
-                        best_wall = float(wvol)
-            except Exception:
-                pass
+        best_wall = max(bands.values(), default=0.0)
         return round(best_wall, 1)
+
+    def _get_visible_l2_peak_band(self, p: float) -> float:
+        """v120.0: Computes strongest real $0.25 L2 resting wall within ±$10 of live price p"""
+        bands: Dict[float, float] = {}
+        for book in (self.order_book_bids, self.order_book_asks):
+            for kp, vol in book.items():
+                try:
+                    fp = float(kp)
+                    fv = float(vol)
+                    if fv > 0 and abs(fp - p) <= 10.0:
+                        b25 = round(round(fp * 4.0) / 4.0, 2)
+                        bands[b25] = bands.get(b25, 0.0) + fv
+                except Exception:
+                    pass
+        return round(max(bands.values(), default=0.0), 1)
 
     def _get_orderflow_confluences(self, direction: str, p: float, now_ms: int, wall_vol: float = 0.0) -> List[str]:
         """
@@ -3365,8 +3377,10 @@ class OrderFlowEngine:
         if now - self._failed_zone_cooldowns.get(zone_name, 0) < 1200.0:
             return False
 
-        # 5. Global Cadence Cooldown (minimum 120s between same-direction signals)
-        if self._last_bm_signal_dir == direction and (now - self._last_bm_signal_time < 120.0):
+        # 5. v120.0 Anti-Spam Cadence Cooldown (6-min same-direction & 3-min global minimum spacing)
+        if self._last_bm_signal_dir == direction and (now - self._last_bm_signal_time < 360.0):
+            return False
+        if self._last_bm_signal_time > 0 and (now - self._last_bm_signal_time < 180.0):
             return False
 
         # 6. Candle Impulse Rejection Filter (Never enter BUY while candle is crashing at low, or SELL while spiking at high)
@@ -3986,41 +4000,18 @@ class OrderFlowEngine:
         active_demand = next((d for d in demand_levels if abs(d["p"] - p) <= tol), None)
         active_supply = next((s for s in supply_levels if abs(s["p"] - p) <= tol), None)
 
-        # Scan Resting Liquidity Walls on Order Book (Bids & Asks)
-        bid_wall = 0.0
-        for bp, bvol in self.order_book_bids.items():
-            try:
-                fp = float(bp)
-                if abs(fp - p) <= 0.75 and fp <= p + 0.15:
-                    if bvol > bid_wall:
-                        bid_wall = bvol
-            except Exception:
-                pass
-        for wp, wvol in self.persistent_walls.items():
-            if abs(wp - p) <= 0.75 and wp <= p + 0.15:
-                if wvol > bid_wall:
-                    bid_wall = wvol
+        # v120.0: Scan 100% REAL $0.25-aggregated Resting Liquidity Walls (matches LOT BANK column 1-to-1!)
+        bid_wall = self._get_resting_bank_wall("BUY", p)
+        ask_wall = self._get_resting_bank_wall("SELL", p)
+        vis_peak_wall = self._get_visible_l2_peak_band(p)
+        min_req_l2_wall = max(12.0, round(vis_peak_wall * 0.45, 1))
 
-        ask_wall = 0.0
-        for ap, avol in self.order_book_asks.items():
-            try:
-                fp = float(ap)
-                if abs(fp - p) <= 0.75 and fp >= p - 0.15:
-                    if avol > ask_wall:
-                        ask_wall = avol
-            except Exception:
-                pass
-        for wp, wvol in self.persistent_walls.items():
-            if abs(wp - p) <= 0.75 and wp >= p - 0.15:
-                if wvol > ask_wall:
-                    ask_wall = wvol
-
-        # ── PRIORITY 1: ⭐ [KONFLUENS A+] BOOKMAP (Multi-Factor Order Flow at HTF Zone — Highest Win Rate 88%+) ──
-        if active_demand:
+        # ── PRIORITY 1 (v120.0): ⭐ [KONFLUENS A+] BOOKMAP — MANDATORY REAL L2 WALL + >= 3 CONFLUENCES! ──
+        # Permanently forbids wall=0 / weak-wall entries so ONLY genuine L2 Bookmap absorption walls fire!
+        if active_demand and bid_wall >= min_req_l2_wall:
             d_name = active_demand["name"]
             confluences = self._get_orderflow_confluences("BUY", p, now_ms, bid_wall)
-            # Strictly require at least 2 distinct institutional Order Flow confluences (no single bare wall entries)
-            if len(confluences) >= 2 and self._can_emit_signal("BUY", p, d_name, now):
+            if len(confluences) >= 3 and self._can_emit_signal("BUY", p, d_name, now):
                 trigger = " + ".join(confluences[:3])
                 sig = {
                     "id": f"bm_{now_ms}",
@@ -4030,6 +4021,7 @@ class OrderFlowEngine:
                     "direction": "BUY",
                     "price": round(p, 2),
                     "sl": round(p - 5.00, 2),
+                    "initial_sl": round(p - 5.00, 2),
                     "tp1": round(p + 5.00, 2),
                     "tp2": round(p + 10.00, 2),
                     "tp3": round(p + 15.00, 2),
@@ -4046,10 +4038,10 @@ class OrderFlowEngine:
                 self._last_bm_signal_time = now
                 self._last_bm_signal_dir = "BUY"
 
-        if active_supply:
+        if active_supply and ask_wall >= min_req_l2_wall:
             s_name = active_supply["name"]
             confluences = self._get_orderflow_confluences("SELL", p, now_ms, ask_wall)
-            if len(confluences) >= 2 and self._can_emit_signal("SELL", p, s_name, now):
+            if len(confluences) >= 3 and self._can_emit_signal("SELL", p, s_name, now):
                 trigger = " + ".join(confluences[:3])
                 sig = {
                     "id": f"bm_{now_ms}",
@@ -4100,7 +4092,7 @@ class OrderFlowEngine:
                         pb_lvl = "EMA21" if near_ema21 else ("EMA50" if near_ema50 else ("VWAP" if near_vwap else "dPOC"))
                         pb_zone = f"TREND CONT PULLBACK SELL ({pb_lvl})"
                         of_c = self._get_orderflow_confluences("SELL", p, now_ms, ask_wall)
-                        if self._can_emit_signal("SELL", p, pb_zone, now):
+                        if (ask_wall >= 8.0 or len(of_c) >= 2) and self._can_emit_signal("SELL", p, pb_zone, now):
                             trig = " + ".join((of_c[:2] if of_c else ["BEAR DELTA REJECT"]) + [f"{pb_lvl} RETEST"])
                             sig = {
                                 "id": f"pb_{now_ms}",
@@ -4137,7 +4129,7 @@ class OrderFlowEngine:
                         pb_lvl = "EMA21" if near_ema21 else ("EMA50" if near_ema50 else ("VWAP" if near_vwap else "dPOC"))
                         pb_zone = f"TREND CONT PULLBACK BUY ({pb_lvl})"
                         of_c = self._get_orderflow_confluences("BUY", p, now_ms, bid_wall)
-                        if self._can_emit_signal("BUY", p, pb_zone, now):
+                        if (bid_wall >= 8.0 or len(of_c) >= 2) and self._can_emit_signal("BUY", p, pb_zone, now):
                             trig = " + ".join((of_c[:2] if of_c else ["BULL DELTA REJECT"]) + [f"{pb_lvl} RETEST"])
                             sig = {
                                 "id": f"pb_{now_ms}",
