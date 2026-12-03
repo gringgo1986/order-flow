@@ -1542,16 +1542,16 @@ class BookmapRenderer {
 
     this._latestSnapshot = snapshot;
 
-    if (snapshot.server_time_ms && typeof snapshot.server_time_ms === 'number') {
-
+    if (snapshot.server_time_ms && typeof snapshot.server_time_ms === 'number' && snapshot.server_time_ms !== this._lastMeasuredServerMs) {
+      this._lastMeasuredServerMs = snapshot.server_time_ms;
       const skew = snapshot.server_time_ms - Date.now();
-
-      this._serverTimeOffset = (this._serverTimeOffset == null) ? skew : (this._serverTimeOffset * 0.95 + skew * 0.05);
-
+      this._serverTimeOffset = (this._serverTimeOffset == null) ? skew : (this._serverTimeOffset * 0.96 + skew * 0.04);
     }
-
-    const now = Date.now() + (this._serverTimeOffset || 0);
-
+    let now = Date.now() + (this._serverTimeOffset || 0);
+    if (this._lastMonotonicNow && now < this._lastMonotonicNow) {
+      now = this._lastMonotonicNow;
+    }
+    this._lastMonotonicNow = now;
     if (snapshot.last_price && Number.isFinite(snapshot.last_price)) {
 
       this.lastKnownPrice = snapshot.last_price;
@@ -1618,28 +1618,22 @@ class BookmapRenderer {
 
 
 
-    // Adaptive Server Clock Skew Synchronization
-
-    if (snapshot && snapshot.server_time_ms && typeof snapshot.server_time_ms === 'number') {
-
+    // v120.4 FIX: Update _serverTimeOffset ONLY when a genuinely NEW server_time_ms arrives (NEVER 60x/sec on stale snapshot!)
+    // + strict monotonic clock guard so bubbles & Heatmap ONLY glide smoothly right-to-left (NEVER backward to the right!)
+    if (snapshot && snapshot.server_time_ms && typeof snapshot.server_time_ms === 'number' && snapshot.server_time_ms !== this._lastMeasuredServerMs) {
+      this._lastMeasuredServerMs = snapshot.server_time_ms;
       const skew = snapshot.server_time_ms - Date.now();
-
       if (this._serverTimeOffset == null) {
-
         this._serverTimeOffset = skew;
-
       } else {
-
-        this._serverTimeOffset = this._serverTimeOffset * 0.95 + skew * 0.05;
-
+        this._serverTimeOffset = this._serverTimeOffset * 0.96 + skew * 0.04;
       }
-
     }
-
-    const now = Date.now() + (this._serverTimeOffset || 0);
-
-
-
+    let now = Date.now() + (this._serverTimeOffset || 0);
+    if (this._lastMonotonicNow && now < this._lastMonotonicNow) {
+      now = this._lastMonotonicNow;
+    }
+    this._lastMonotonicNow = now;
     // Track latest verified price across all frames
 
     if (snapshot.last_price && Number.isFinite(snapshot.last_price)) {
