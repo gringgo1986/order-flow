@@ -2578,212 +2578,148 @@ class BookmapRenderer {
   /* ─── Continuous Horizontal Liquidity Heatmap + Live Book Projection ─ */
 
   _drawHeatmap(ctx, history, currentOrderBook, now, spoofEvents = []) {
-
     ctx.save();
-
     ctx.beginPath();
-
     ctx.rect(this.CHART_LEFT, this.CHART_TOP, this.CHART_WIDTH, this.CHART_HEIGHT);
-
     ctx.clip();
 
+    // v119.2: Aggregate 100% Real L2 depth into $0.25 Bookmap Liquidity Bands (aligns 1-to-1 with HARGA | LOT BANK | SVP!)
+    // Eliminates skinny 2px broken hairlines & dynamically scales colors so real top walls glow Yellow -> Orange -> Red!
+    const BAND_STEP = 0.25;
+    const pxPerBand = Math.max(4.0, Math.abs(this.priceToY(0) - this.priceToY(BAND_STEP)));
+    const drawH = Math.max(4.0, pxPerBand * 0.94);
 
+    const bucketToBands = (rawBook) => {
+      const out = {};
+      if (!rawBook) return out;
+      for (const pk of Object.keys(rawBook)) {
+        const v = Number(rawBook[pk]) || 0;
+        if (v <= 0) continue;
+        const bp = (Math.round(Number(pk) * 4) / 4).toFixed(2);
+        out[bp] = (out[bp] || 0) + v;
+      }
+      return out;
+    };
 
-    const PRICE_STEP = 0.10;
+    // Compute smooth dynamic visible peak (p96) across live $0.25 bands so real walls ALWAYS use full Bookmap color spectrum
+    const liveBidsBands = currentOrderBook ? bucketToBands(currentOrderBook.bids) : {};
+    const liveAsksBands = currentOrderBook ? bucketToBands(currentOrderBook.asks) : {};
+    const visVols = [];
+    for (const [pk, v] of Object.entries(liveBidsBands)) {
+      const y = this.priceToY(+pk);
+      if (y >= this.CHART_TOP - 8 && y <= this.CHART_BOTTOM + 8 && v > 0.5) visVols.push(v);
+    }
+    for (const [pk, v] of Object.entries(liveAsksBands)) {
+      const y = this.priceToY(+pk);
+      if (y >= this.CHART_TOP - 8 && y <= this.CHART_BOTTOM + 8 && v > 0.5) visVols.push(v);
+    }
+    if (visVols.length >= 4) {
+      visVols.sort((a, b) => a - b);
+      const p96 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.96))];
+      const targetMax = Math.max(18.0, Math.min(120.0, p96 * 1.08));
+      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.88 + targetMax * 0.12) : targetMax;
+    }
+    const dynPeak = Math.max(18.0, this._hmDynamicMax || 32.0);
+    const mapThermalColor = (bandVol) => {
+      if (bandVol <= 0.5) return null;
+      // Scale bandVol relative to live visible peak onto official [1.2 .. 48.0] Bookmap colormap stops
+      const normVol = (bandVol / dynPeak) * 48.0;
+      return this.getThermalColor(normVol);
+    };
 
-    const pxPerStep  = Math.max(2.4, Math.abs(this.priceToY(0) - this.priceToY(PRICE_STEP)));
-
-    const drawH = Math.max(2.4, pxPerStep * 0.96);
-
-
-
-    // 1. Historical Heatmap (CHART_LEFT -> NOW_X) with Authentic MBO Consumption Caps
-
+    // 1. Historical Heatmap (CHART_LEFT -> NOW_X) rendered in crisp $0.25 horizontal Bookmap bands
     if (history && history.length >= 2) {
-
+      // Pre-bucket only visible slices for fast 60 FPS rendering
+      const visSlices = [];
       for (let i = 0; i < history.length; i++) {
-
-        const snap     = history[i];
-
+        const snap = history[i];
         const nextSnap = history[i + 1];
-
-
-
         const x1 = this.timeToX(snap.timestamp, now);
-
         const x2 = nextSnap ? this.timeToX(nextSnap.timestamp, now) : this.NOW_X;
-
-
-
         if (x2 < this.CHART_LEFT || x1 > this.NOW_X) continue;
-
-
-
-        const drawX = Math.max(this.CHART_LEFT, x1);
-
-        const drawW = Math.max(2.2, Math.min(this.NOW_X, x2) - drawX + 0.9);
-
-        const nextBids = (nextSnap && nextSnap.bids) || null;
-
-        const nextAsks = (nextSnap && nextSnap.asks) || null;
-
-
-
-        const bids = snap.bids || {};
-
-        for (const priceKey of Object.keys(bids)) {
-
-          const vol = bids[priceKey];
-
-          const color = this.getThermalColor(vol);
-
-          if (!color) continue;
-
-          const price = +priceKey;
-
-          const y     = this.priceToY(price);
-
-          if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
-
-          ctx.fillStyle = color;
-
-          ctx.fillRect(drawX, y - drawH * 0.5, drawW, drawH);
-
-
-
-          // Bookmap MBO Bright Cap when resting wall gets consumed/eaten by price
-
-          if (vol >= 38.0 && nextBids) {
-
-            const nextV = nextBids[priceKey] || 0;
-
-            if (nextV < vol * 0.52) {
-
-              const capW = Math.min(3.0, Math.max(1.2, drawW * 0.4));
-
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.50)';
-
-              ctx.fillRect(drawX + drawW - capW, y - drawH * 0.5, capW, drawH);
-
-            }
-
-          }
-
-        }
-
-
-
-        const asks = snap.asks || {};
-
-        for (const priceKey of Object.keys(asks)) {
-
-          const vol = asks[priceKey];
-
-          const color = this.getThermalColor(vol);
-
-          if (!color) continue;
-
-          const price = +priceKey;
-
-          const y     = this.priceToY(price);
-
-          if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
-
-          ctx.fillStyle = color;
-
-          ctx.fillRect(drawX, y - drawH * 0.5, drawW, drawH);
-
-
-
-          // Bookmap MBO Bright Cap when resting wall gets consumed/eaten by price
-
-          if (vol >= 38.0 && nextAsks) {
-
-            const nextV = nextAsks[priceKey] || 0;
-
-            if (nextV < vol * 0.52) {
-
-              const capW = Math.min(3.0, Math.max(1.2, drawW * 0.4));
-
-              ctx.fillStyle = 'rgba(255, 255, 255, 0.50)';
-
-              ctx.fillRect(drawX + drawW - capW, y - drawH * 0.5, capW, drawH);
-
-            }
-
-          }
-
-        }
-
+        visSlices.push({
+          drawX: Math.max(this.CHART_LEFT, x1),
+          drawW: Math.max(2.2, Math.min(this.NOW_X, x2) - Math.max(this.CHART_LEFT, x1) + 0.9),
+          bids: bucketToBands(snap.bids),
+          asks: bucketToBands(snap.asks),
+        });
       }
 
+      for (let i = 0; i < visSlices.length; i++) {
+        const sl = visSlices[i];
+        const nextSl = visSlices[i + 1] || null;
+
+        for (const priceKey of Object.keys(sl.bids)) {
+          const vol = sl.bids[priceKey];
+          const color = mapThermalColor(vol);
+          if (!color) continue;
+          const y = this.priceToY(+priceKey);
+          if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
+          ctx.fillStyle = color;
+          ctx.fillRect(sl.drawX, y - drawH * 0.5, sl.drawW, drawH);
+
+          if (vol >= dynPeak * 0.55 && nextSl) {
+            const nextV = nextSl.bids[priceKey] || 0;
+            if (nextV < vol * 0.50) {
+              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.4));
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+              ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
+            }
+          }
+        }
+
+        for (const priceKey of Object.keys(sl.asks)) {
+          const vol = sl.asks[priceKey];
+          const color = mapThermalColor(vol);
+          if (!color) continue;
+          const y = this.priceToY(+priceKey);
+          if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
+          ctx.fillStyle = color;
+          ctx.fillRect(sl.drawX, y - drawH * 0.5, sl.drawW, drawH);
+
+          if (vol >= dynPeak * 0.55 && nextSl) {
+            const nextV = nextSl.asks[priceKey] || 0;
+            if (nextV < vol * 0.50) {
+              const capW = Math.min(3.0, Math.max(1.2, sl.drawW * 0.4));
+              ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+              ctx.fillRect(sl.drawX + sl.drawW - capW, y - drawH * 0.5, capW, drawH);
+            }
+          }
+        }
+      }
     }
 
-
-
-    // 2. Live Resting Order Book Projection Zone (NOW_X -> CHART_RIGHT)
-
+    // 2. Live Resting Order Book Projection Zone (NOW_X -> CHART_RIGHT) aligned 1-to-1 with LOT BANK rows
     if (currentOrderBook) {
-
       const projX = this.NOW_X;
-
       const projW = this.CHART_RIGHT - this.NOW_X;
-
-      const bids = currentOrderBook.bids || {};
-
-      const asks = currentOrderBook.asks || {};
-
-
+      const bids = liveBidsBands;
+      const asks = liveAsksBands;
 
       let topAskWall = { p: 0, v: 0 };
-
       let topBidWall = { p: 0, v: 0 };
 
-
-
       for (const [pKey, vol] of Object.entries(bids)) {
-
         const price = +pKey;
-
         const y = this.priceToY(price);
-
-        if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
-
+        if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
         if (vol > topBidWall.v) topBidWall = { p: price, v: vol };
-
-        const color = this.getThermalColor(vol);
-
+        const color = mapThermalColor(vol);
         if (!color) continue;
-
         ctx.fillStyle = color;
-
         ctx.fillRect(projX, y - drawH * 0.5, projW, drawH);
-
       }
-
-
 
       for (const [pKey, vol] of Object.entries(asks)) {
-
         const price = +pKey;
-
         const y = this.priceToY(price);
-
-        if (y < this.CHART_TOP - 4 || y > this.CHART_BOTTOM + 4) continue;
-
+        if (y < this.CHART_TOP - 6 || y > this.CHART_BOTTOM + 6) continue;
         if (vol > topAskWall.v) topAskWall = { p: price, v: vol };
-
-        const color = this.getThermalColor(vol);
-
+        const color = mapThermalColor(vol);
         if (!color) continue;
-
         ctx.fillStyle = color;
-
         ctx.fillRect(projX, y - drawH * 0.5, projW, drawH);
-
       }
-
-
 
       // Clean Bookmap canvas: Bank lots & SVP lots are marked via boxes in their right-axis columns
 
