@@ -230,7 +230,10 @@ class FootprintRenderer {
     this.verticalZoom = 1.0;
     
     // View Modes: 'bid_ask' | 'delta' | 'volume' | 'clusterdelta' | 'candlestick'
-    this.viewMode = 'delta';
+    this.viewMode = 'bid_ask_profile'; // v124.0 World-Class Default: Dual Bid×Ask + Internal Volume Profile + Imbalance!
+    this.imbThreshold = 3.0;           // Configurable 2.0 (200%) | 3.0 (300%) | 4.0 (400%)
+    this.fpShowNakedPoc = true;        // Exocharts / Sierra Chart Naked POC (nPOC) Magnet Rays
+    this.fpShowStatsTable = true;      // ATAS / Sierra Chart 5-Row Institutional Stats Table (VOL/Δ/Δ%/M-M/CVD)
     this.timeframe = 'M1';
     
     // ClusterDelta Pro Sub-Settings (Adjustable 20-50 Jalur / Columns & Price Rows)
@@ -822,7 +825,7 @@ class FootprintRenderer {
   }
 
   setViewMode(mode) {
-    if (['bid_ask', 'delta', 'volume', 'clusterdelta', 'candlestick'].includes(mode)) {
+    if (['bid_ask', 'bid_ask_profile', 'delta', 'volume', 'clusterdelta', 'candlestick'].includes(mode)) {
       const modeChanged = this.viewMode !== mode;
       this.viewMode = mode;
       if (modeChanged) {
@@ -849,6 +852,22 @@ class FootprintRenderer {
   toggleStackedImbalances() {
     this.showStackedImbalances = !this.showStackedImbalances;
     return this.showStackedImbalances;
+  }
+
+  toggleNakedPoc() {
+    this.fpShowNakedPoc = !this.fpShowNakedPoc;
+    return this.fpShowNakedPoc;
+  }
+
+  toggleFpStats() {
+    this.fpShowStatsTable = !this.fpShowStatsTable;
+    return this.fpShowStatsTable;
+  }
+
+  setImbalanceRatio(ratio) {
+    const r = parseFloat(ratio);
+    this.imbThreshold = (Number.isFinite(r) && r >= 1.5 && r <= 6.0) ? r : 3.0;
+    return this.imbThreshold;
   }
 
   toggleSVP() {
@@ -1437,13 +1456,22 @@ class FootprintRenderer {
     // 2.2. Draw Stepped POC Migration Flow Line across bars
     this._drawFootprintPocMigration(ctx, candles);
 
+    // 2.22. v124.0: Draw Untested Naked POC (nPOC) Institutional Magnet Extension Rays (Exocharts / Sierra Standard!)
+    this._drawFootprintNakedPocs(ctx, candles);
+
     // 2.25. Draw Unfinished Auction Rays across bars
     this._drawFootprintUnfinishedRays(ctx, candles, rightAnchorX);
 
     ctx.restore();
 
-    // 2.28. Draw Cumulative Delta Sparkline
-    this._drawFootprintCvdSparkline(ctx, candles);
+    // 2.27. v124.0: ATAS / Sierra Chart 5-Row Institutional Statistics Table (VOL | Δ | Δ% | M/M | CVD)
+    const use5RowStats = Boolean(this.fpShowStatsTable !== false && !isMobileScreen && (this.height || 600) >= 340);
+    if (use5RowStats) {
+      this._drawFootprintStatsTable(ctx, candles, rightAnchorX, leftMargin, rightMargin + domHistogramReserve);
+    } else {
+      // Compact mobile/minimal mode: show CVD sparkline above slim footer
+      this._drawFootprintCvdSparkline(ctx, candles);
+    }
 
     // 2.3. Draw Strict Location-First Footprint Signals at SNR
     if (this.showFpsignals !== false) {
@@ -2050,15 +2078,29 @@ class FootprintRenderer {
     rawCandle._pocPrice = pocPrice;
     rawCandle._centerX = centerX;
 
-    // Detect Unfinished Auction at extremes of this candle
+    // v124.0: Detect Unfinished Auction (Both Bid>0 & Ask>0) vs Finished Zero-Print Exhaustion (0×) at extremes!
+    rawCandle._unfinishedHigh = null;
+    rawCandle._unfinishedLow = null;
+    rawCandle._zeroPrintHigh = false;
+    rawCandle._zeroPrintLow = false;
     if (sortedKeys.length >= 2) {
       const topNode = grouped[sortedKeys[sortedKeys.length - 1]];
       const btmNode = grouped[sortedKeys[0]];
-      if (topNode && topNode.bid > 0 && topNode.ask > 0 && topNode.total >= 0.4) {
-        rawCandle._unfinishedHigh = topNode.price;
+      if (topNode) {
+        if (topNode.bid > 0 && topNode.ask > 0 && topNode.total >= 0.4) {
+          rawCandle._unfinishedHigh = topNode.price;
+        } else if (topNode.ask === 0 && topNode.bid > 0) {
+          rawCandle._zeroPrintHigh = true;
+          topNode.isZeroPrint = true;
+        }
       }
-      if (btmNode && btmNode.bid > 0 && btmNode.ask > 0 && btmNode.total >= 0.4) {
-        rawCandle._unfinishedLow = btmNode.price;
+      if (btmNode) {
+        if (btmNode.bid > 0 && btmNode.ask > 0 && btmNode.total >= 0.4) {
+          rawCandle._unfinishedLow = btmNode.price;
+        } else if (btmNode.bid === 0 && btmNode.ask > 0) {
+          rawCandle._zeroPrintLow = true;
+          btmNode.isZeroPrint = true;
+        }
       }
     }
 
@@ -2167,13 +2209,15 @@ class FootprintRenderer {
       const boxHeight = Math.max(2, rawBoxH);
       const boxY = Math.min(yTop, yBottom);
 
-      if (boxY < 8 || boxY + boxHeight > this.height - 32) continue;
+      const isMobileFoot = Boolean(this.width && this.width < 600);
+      const bottomGuard = (this.fpShowStatsTable !== false && !isMobileFoot && (this.height || 600) >= 340) ? 78 : 34;
+      if (boxY < 8 || boxY + boxHeight > this.height - bottomGuard) continue;
 
       const isPOC = pocPrice !== null && Math.abs(pocPrice - p) < 0.01;
       const isBuyImbalance = cl.isBuyImbalance;
       const isSellImbalance = cl.isSellImbalance;
 
-      // Mouse Hover check
+      // Mouse Hover check (v124.0 Enriched Institutional Telemetry)
       if (
         this.mousePos.x >= x && this.mousePos.x <= x + this.candleWidth &&
         this.mousePos.y >= boxY && this.mousePos.y <= boxY + boxHeight
@@ -2185,10 +2229,16 @@ class FootprintRenderer {
           ask: cl.ask,
           delta: cl.delta,
           total: cl.total,
+          deltaPct: cl.total > 0 ? Math.round((cl.delta / cl.total) * 100) : 0,
+          candleSharePct: candleTotalVol > 0 ? Math.round((cl.total / candleTotalVol) * 100) : 0,
           isPOC: isPOC,
           inValueArea: !!cl.inValueArea,
           isBuyImbalance: isBuyImbalance,
           isSellImbalance: isSellImbalance,
+          buyRatio: cl.buyRatio || null,
+          sellRatio: cl.sellRatio || null,
+          isZeroPrint: !!cl.isZeroPrint,
+          imbThreshPct: Math.round((this.imbThreshold || 3.0) * 100),
           screenX: this.mousePos.x,
           screenY: this.mousePos.y
         };
@@ -2202,7 +2252,60 @@ class FootprintRenderer {
       const cellW = Math.max(8, this.candleWidth - barGuideReserve);
       const cellHalfW = cellW / 2;
 
-      if (this.viewMode === 'bid_ask') {
+      if (this.viewMode === 'bid_ask_profile') {
+        // --- MODE 4 (v124.0 WORLD-CLASS): BID × ASK + INTERNAL VOLUME PROFILE HISTOGRAM (Quantower / Exocharts Pro!) ---
+        const volRatio = maxTotal > 0 ? Math.min(1.0, cl.total / maxTotal) : 0;
+        const profBarW = Math.max(3, volRatio * cellW);
+
+        // Dark charcoal base + Subtle Value Area tint
+        ctx.fillStyle = cl.inValueArea ? 'rgba(30, 41, 59, 0.56)' : 'rgba(20, 24, 33, 0.48)';
+        ctx.fillRect(cellX, boxY, cellW, boxHeight - 1);
+
+        // Internal Horizontal Volume Histogram (Emerald/Blue if Ask won, Crimson/Rose if Bid won, Gold tint for POC)
+        ctx.fillStyle = isPOC
+          ? 'rgba(250, 204, 21, 0.28)'
+          : (cl.delta >= 0
+            ? `rgba(14, 165, 233, ${0.18 + volRatio * 0.44})`
+            : `rgba(225, 29, 72, ${0.18 + volRatio * 0.44})`);
+        ctx.fillRect(cellX, boxY, profBarW, boxHeight - 1);
+
+        // Vivid Imbalance Cell Highlight (Diagonal 200%/300%/400% Sweep Glow!)
+        if (isSellImbalance) {
+          ctx.fillStyle = 'rgba(239, 68, 68, 0.55)';
+          ctx.fillRect(cellX, boxY, cellHalfW, boxHeight - 1);
+        }
+        if (isBuyImbalance) {
+          ctx.fillStyle = 'rgba(16, 185, 129, 0.55)';
+          ctx.fillRect(cellX + cellHalfW, boxY, cellHalfW, boxHeight - 1);
+        }
+
+        // Crisp center hairline separating Bid | Ask
+        if (cellW >= 18) {
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(cellX + cellHalfW, boxY);
+          ctx.lineTo(cellX + cellHalfW, boxY + boxHeight - 1);
+          ctx.stroke();
+        }
+
+        if (boxHeight >= 9 && cellHalfW >= 14) {
+          const dynFont = Math.min(10, Math.max(7.2, Math.min(boxHeight * 0.60, cellHalfW * 0.38)));
+          const textY = boxY + (boxHeight - 1) / 2;
+          ctx.textBaseline = 'middle';
+          ctx.textAlign = 'center';
+
+          ctx.font = `${isSellImbalance || isPOC ? 'bold ' : '600 '}${dynFont.toFixed(1)}px "JetBrains Mono", monospace`;
+          ctx.fillStyle = isSellImbalance ? '#fef08a' : (cl.bid === 0 ? '#64748b' : '#f1f5f9');
+          ctx.fillText(String(cl.bid), cellX + cellHalfW / 2, textY);
+
+          ctx.font = `${isBuyImbalance || isPOC ? 'bold ' : '600 '}${dynFont.toFixed(1)}px "JetBrains Mono", monospace`;
+          ctx.fillStyle = isBuyImbalance ? '#bbf7d0' : (cl.ask === 0 ? '#64748b' : '#f1f5f9');
+          ctx.fillText(String(cl.ask), cellX + cellHalfW + cellHalfW / 2, textY);
+          ctx.textBaseline = 'alphabetic';
+        }
+
+      } else if (this.viewMode === 'bid_ask') {
         // --- MODE 1: ATAS BID x ASK (Maroon-Red Left Bid | Royal-Blue Right Ask) ---
         const bidRatio = Math.min(1.0, cl.bid / Math.max(12, maxTotal * 0.62));
         ctx.fillStyle = isSellImbalance
@@ -2310,14 +2413,20 @@ class FootprintRenderer {
       ctx.lineWidth = 1.0;
       ctx.strokeRect(cellX, boxY, cellW, boxHeight - 1);
 
-      // ATAS / Quantower Crisp Dark/Black POC Outline Box (Zero ★POC text overlap!)
+      // v124.0: Crisp Golden Institutional POC Highlight Frame
       if (isPOC) {
-        ctx.strokeStyle = '#050608';
-        ctx.lineWidth = 2.2;
-        ctx.strokeRect(cellX + 0.5, boxY + 0.5, cellW - 1, boxHeight - 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(cellX + 1.5, boxY + 1.5, cellW - 3, boxHeight - 4);
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(cellX + 0.6, boxY + 0.6, cellW - 1.2, Math.max(2, boxHeight - 2.2));
+      }
+      // Zero-Print Exhaustion (0×) Micro-Indicator on Extreme Top/Bottom Brick
+      if (cl.isZeroPrint && boxHeight >= 8 && cellW >= 24) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 7px "JetBrains Mono", monospace';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('0×', cellX + cellW - 2, boxY + boxHeight / 2);
+        ctx.textBaseline = 'alphabetic';
       }
     }
 
@@ -2462,11 +2571,34 @@ class FootprintRenderer {
       }
     }
 
-    // 7 & 8. Crisp Institutional Bottom Strip: Bar Net Delta + Total Vol + Time (100% synced with bricks!)
+    // 7 & 8. Store 100% synced per-bar stats for 5-Row Sierra/ATAS Statistics Table
     let barNetDelta = 0;
-    for (const k of sortedKeys) barNetDelta += (grouped[k].delta || 0);
+    let barMinD = 0;
+    let barMaxD = 0;
+    let runningD = 0;
+    for (const k of sortedKeys) {
+      const dStep = (grouped[k].delta || 0);
+      barNetDelta += dStep;
+      runningD += dStep;
+      if (runningD < barMinD) barMinD = runningD;
+      if (runningD > barMaxD) barMaxD = runningD;
+    }
     rawCandle._fpNetDelta = barNetDelta;
     rawCandle._fpTotalVol = candleTotalVol;
+    rawCandle._fpDeltaPct = candleTotalVol > 0 ? Math.round((barNetDelta / candleTotalVol) * 100) : 0;
+    rawCandle._fpMinDelta = Number.isFinite(rawCandle.min_delta) && rawCandle.min_delta !== 0 ? Math.round(rawCandle.min_delta) : Math.round(Math.min(barMinD, barNetDelta));
+    rawCandle._fpMaxDelta = Number.isFinite(rawCandle.max_delta) && rawCandle.max_delta !== 0 ? Math.round(rawCandle.max_delta) : Math.round(Math.max(barMaxD, barNetDelta));
+    rawCandle._fpBoxX = x;
+    rawCandle._fpBoxW = this.candleWidth;
+    rawCandle._fpIsLive = isLive;
+    rawCandle._fpTimeSkip = timeSkip;
+    rawCandle._fpBarIdx = barIdx;
+
+    const isMobileF = Boolean(this.width && this.width < 600);
+    const useFull5Row = Boolean(this.fpShowStatsTable !== false && !isMobileF && (this.height || 600) >= 340);
+    if (useFull5Row) {
+      return; // Rendered cleanly in unified 5-Row Institutional Stats Table!
+    }
 
     const footerH = 30;
     const footerY = (this.height || 600) - footerH - 2;
@@ -2598,20 +2730,24 @@ class FootprintRenderer {
       const pocBadge = c.isPOC ? '<span style="color:#ffb703; font-weight:800;"> ★ POC</span>' : '';
       const absorbBadge = c.isAbsorptionNode ? '<span style="color:#c084fc; font-weight:800;"> 🧱 ABSORPSI</span>' : '';
       const vaBadge = c.inValueArea ? '<span style="color:#38bdf8; font-weight:700;"> [VA 70%]</span>' : '';
-      const buyImbBadge = c.isBuyImbalance ? '<span style="color:#00e676; font-weight:700;"> ⚡ Buy Imb 300%+</span>' : '';
-      const sellImbBadge = c.isSellImbalance ? '<span style="color:#ff3366; font-weight:700;"> ⚡ Sell Imb 300%+</span>' : '';
-      const pctStr = c.candleSharePct !== undefined ? ` (${c.candleSharePct}% Vol Lilin)` : '';
+      const ratioB = c.buyRatio ? `${c.buyRatio}x` : `${c.imbThreshPct || 300}%+`;
+      const ratioS = c.sellRatio ? `${c.sellRatio}x` : `${c.imbThreshPct || 300}%+`;
+      const buyImbBadge = c.isBuyImbalance ? `<span style="color:#00e676; font-weight:700;"> ⚡ Buy Imb ${ratioB}</span>` : '';
+      const sellImbBadge = c.isSellImbalance ? `<span style="color:#ff3366; font-weight:700;"> ⚡ Sell Imb ${ratioS}</span>` : '';
+      const zpBadge = c.isZeroPrint ? '<span style="color:#38bdf8; font-weight:700;"> ✓ 0× Exhaustion</span>' : '';
+      const pctStr = c.candleSharePct !== undefined ? ` (${c.candleSharePct}% Lilin)` : '';
+      const dPctStr = c.deltaPct !== undefined ? ` (${c.deltaPct >= 0 ? '+' : ''}${c.deltaPct}%)` : '';
 
       tooltip.innerHTML = `
         <div style="font-weight:700; color:#fff; border-bottom:1px solid #232b42; padding-bottom:4px; margin-bottom:4px;">
-          Paras Harga: ${c.priceRange} ${pocBadge} ${absorbBadge} ${vaBadge}
+          Paras Harga: ${c.priceRange} ${pocBadge} ${absorbBadge} ${vaBadge} ${zpBadge}
         </div>
         <div style="display:flex; justify-content:space-between; gap:18px; font-size:11.5px;">
           <span>Bid (Sell): <b style="color:#ff3366">${Math.round(c.bid)}</b></span>
           <span>Ask (Buy): <b style="color:#00e676">${Math.round(c.ask)}</b></span>
         </div>
         <div style="display:flex; justify-content:space-between; gap:18px; font-size:11.5px; margin-top:3px;">
-          <span>Delta: <b style="color:${c.delta >= 0 ? '#00e676' : '#ff3366'}">${c.delta >= 0 ? '+' : ''}${Math.round(c.delta)}</b></span>
+          <span>Delta: <b style="color:${c.delta >= 0 ? '#00e676' : '#ff3366'}">${c.delta >= 0 ? '+' : ''}${Math.round(c.delta)}${dPctStr}</b></span>
           <span>Volum: <b style="color:#ffb703">${Math.round(c.total)}${pctStr}</b></span>
         </div>
         ${buyImbBadge || sellImbBadge ? `<div style="margin-top:4px; font-size:11px;">Status Imbalance: ${buyImbBadge} ${sellImbBadge}</div>` : ''}
@@ -2670,6 +2806,225 @@ class FootprintRenderer {
       ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  /* ─── v124.0: Untested Naked POC (nPOC) Institutional Magnet Extension Rays (Exocharts / Sierra Standard) ─ */
+  _drawFootprintNakedPocs(ctx, candles) {
+    if (this.fpShowNakedPoc === false) return;
+    if (!candles || candles.length < 3) return;
+    const step = this._effectiveStep || this.clusterStep || 0.25;
+    const maxChartX = (this._fpScaleStats && this._fpScaleStats.chartRightX) ? (this._fpScaleStats.chartRightX - 4) : (this.width - 170);
+
+    const nakedList = [];
+    // Scan closed bars for POCs that have NEVER been revisited by any subsequent candle!
+    for (let i = candles.length - 2; i >= 0; i--) {
+      const c = candles[i];
+      if (!c || c._pocPrice == null || c._centerX == null) continue;
+      const pocP = Number(c._pocPrice);
+      let mitigated = false;
+      for (let k = i + 1; k < candles.length; k++) {
+        const fc = candles[k];
+        if (fc.low <= pocP + step * 0.45 && fc.high >= pocP - step * 0.45) {
+          mitigated = true;
+          break;
+        }
+      }
+      if (!mitigated) {
+        // Avoid duplicates within 1 step
+        if (!nakedList.some(n => Math.abs(n.price - pocP) < step * 1.1)) {
+          nakedList.push({ price: pocP, startX: c._centerX });
+        }
+      }
+      if (nakedList.length >= 4) break;
+    }
+
+    if (nakedList.length === 0) return;
+
+    ctx.save();
+    for (const np of nakedList) {
+      const y = this.priceToY(np.price + step * 0.5);
+      if (y < 16 || y > (this.height || 600) - 82) continue;
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.82)';
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(np.startX, y);
+      ctx.lineTo(maxChartX, y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const txt = `★ nPOC $${np.price.toFixed(2)}`;
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      const tw = Math.ceil(ctx.measureText(txt).width) + 10;
+      const bx = maxChartX - tw - 2;
+      const by = Math.round(y - 7);
+
+      ctx.fillStyle = 'rgba(42, 34, 6, 0.92)';
+      ctx.fillRect(bx, by, tw, 13);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(bx, by, tw, 13);
+      ctx.fillStyle = '#fde047';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, bx + 5, by + 6.5);
+    }
+    ctx.restore();
+  }
+
+  /* ─── v124.0: Sierra Chart / ATAS 5-Row Institutional Statistics Footer Table (VOL | Δ | Δ% | M/M | CVD) ─ */
+  _drawFootprintStatsTable(ctx, candles, rightAnchorX, leftMargin, rightReserve) {
+    if (!candles || candles.length === 0) return;
+    const h = this.height || 600;
+    const tableH = 74;
+    const topY = h - tableH;
+    const rowH = 12.2;
+    const chartRightX = Math.max(120, this.width - rightReserve);
+
+    // Precompute average volume & running CVD across visible candles
+    let avgVol = 0;
+    let maxAbsDelta = 10;
+    let cumDelta = 0;
+    const cvdArr = [];
+    for (const c of candles) {
+      const v = Number(c._fpTotalVol || c.volume || 0);
+      const d = Number(c._fpNetDelta !== undefined ? c._fpNetDelta : (c.delta || 0));
+      avgVol += v;
+      if (Math.abs(d) > maxAbsDelta) maxAbsDelta = Math.abs(d);
+      cumDelta += d;
+      cvdArr.push(Math.round(cumDelta));
+    }
+    avgVol = Math.max(1, avgVol / candles.length);
+
+    ctx.save();
+    // Solid Obsidian Table Backdrop
+    ctx.fillStyle = '#0b101b';
+    ctx.fillRect(0, topY, chartRightX, tableH);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, topY + 0.5);
+    ctx.lineTo(chartRightX, topY + 0.5);
+    ctx.stroke();
+
+    // Subtle horizontal gridlines for 5 rows + time bar
+    const rowLabels = ['VOL', 'Δ', 'Δ%', 'M/M', 'CVD'];
+    for (let r = 0; r < 5; r++) {
+      const ry = topY + r * rowH;
+      ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.moveTo(0, ry + rowH);
+      ctx.lineTo(chartRightX, ry + rowH);
+      ctx.stroke();
+    }
+
+    // Per-candle aligned 5-row data columns
+    const colW = Math.max(10, this.candleWidth - 2);
+    const pad2 = (n) => String(n).padStart(2, '0');
+
+    for (let i = 0; i < candles.length; i++) {
+      const c = candles[i];
+      if (c._fpBoxX == null) continue;
+      const bx = c._fpBoxX + 1;
+      if (bx + colW < 34 || bx > chartRightX) continue;
+
+      const cx = bx + colW / 2;
+      const vol = Math.round(Number(c._fpTotalVol || c.volume || 0));
+      const dVal = Math.round(Number(c._fpNetDelta !== undefined ? c._fpNetDelta : (c.delta || 0)));
+      const dPct = Number(c._fpDeltaPct !== undefined ? c._fpDeltaPct : (vol > 0 ? Math.round((dVal / vol) * 100) : 0));
+      const minD = Number(c._fpMinDelta !== undefined ? c._fpMinDelta : 0);
+      const maxD = Number(c._fpMaxDelta !== undefined ? c._fpMaxDelta : 0);
+      const cvdV = cvdArr[i] || 0;
+      const isVolClimax = vol >= avgVol * 1.55;
+      const dInt = Math.min(1.0, Math.abs(dVal) / Math.max(10, maxAbsDelta));
+
+      // Row 0: VOL
+      if (isVolClimax) {
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+        ctx.fillRect(bx, topY + 0.5, colW, rowH - 1);
+      }
+      // Row 1: NET DELTA heatmap cell
+      ctx.fillStyle = dVal >= 0
+        ? `rgba(14, 165, 233, ${0.14 + dInt * 0.48})`
+        : `rgba(225, 29, 72, ${0.14 + dInt * 0.48})`;
+      ctx.fillRect(bx, topY + rowH + 0.5, colW, rowH - 1);
+
+      // Row 2: DELTA % tint
+      if (Math.abs(dPct) >= 25) {
+        ctx.fillStyle = dPct > 0 ? 'rgba(16, 185, 129, 0.22)' : 'rgba(244, 63, 94, 0.22)';
+        ctx.fillRect(bx, topY + rowH * 2 + 0.5, colW, rowH - 1);
+      }
+
+      // Column right divider
+      ctx.strokeStyle = c._fpIsLive ? 'rgba(56, 189, 248, 0.55)' : 'rgba(30, 41, 59, 0.65)';
+      ctx.lineWidth = c._fpIsLive ? 1.0 : 0.6;
+      ctx.strokeRect(bx, topY + 0.5, colW, tableH - 1);
+
+      if (colW >= 22) {
+        const fSz = colW >= 46 ? 8.2 : 7.0;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        // Row 0: VOL
+        ctx.font = `${isVolClimax ? 'bold ' : '600 '}${fSz}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = isVolClimax ? '#fde047' : '#cbd5e1';
+        ctx.fillText(String(vol), cx, topY + rowH * 0.5 + 0.5);
+
+        // Row 1: Δ
+        ctx.font = `bold ${fSz}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = dVal >= 0 ? '#7dd3fc' : '#fda4af';
+        ctx.fillText(`${dVal > 0 ? '+' : ''}${dVal}`, cx, topY + rowH * 1.5 + 0.5);
+
+        // Row 2: Δ%
+        ctx.font = `600 ${fSz}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = dPct >= 0 ? '#4ade80' : '#fb7185';
+        ctx.fillText(`${dPct > 0 ? '+' : ''}${dPct}%`, cx, topY + rowH * 2.5 + 0.5);
+
+        // Row 3: Min/Max Delta
+        ctx.font = `600 ${Math.max(6.5, fSz - 0.8)}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = '#94a3b8';
+        const mmTxt = colW >= 54 ? `${minD}/${maxD > 0 ? '+' : ''}${maxD}` : `${minD}`;
+        ctx.fillText(mmTxt, cx, topY + rowH * 3.5 + 0.5);
+
+        // Row 4: Running CVD
+        ctx.font = `bold ${fSz}px "JetBrains Mono", monospace`;
+        ctx.fillStyle = cvdV >= 0 ? '#38bdf8' : '#f43f5e';
+        ctx.fillText(`${cvdV > 0 ? '+' : ''}${cvdV}`, cx, topY + rowH * 4.5 + 0.5);
+      }
+
+      // Row 5 (Bottom 13px): Candle Time
+      const tSkip = c._fpTimeSkip || 1;
+      if ((i % tSkip === 0) || c._fpIsLive) {
+        const dt = new Date((c.time || Date.now() / 1000) * 1000);
+        ctx.font = `${c._fpIsLive ? 'bold ' : '600 '}7.6px "Inter", sans-serif`;
+        ctx.fillStyle = c._fpIsLive ? '#facc15' : '#94a3b8';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`, cx, topY + rowH * 5 + 6.5);
+      }
+    }
+
+    // Pinned Left Row-Header Column (VOL | Δ | Δ% | M/M | CVD)
+    const hdrW = 34;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, topY, hdrW, tableH);
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 1.0;
+    ctx.strokeRect(0.5, topY + 0.5, hdrW - 1, tableH - 1);
+    const hdrCols = ['#fde047', '#38bdf8', '#4ade80', '#94a3b8', '#c084fc'];
+    for (let r = 0; r < 5; r++) {
+      ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
+      ctx.fillStyle = hdrCols[r];
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(rowLabels[r], hdrW / 2, topY + r * rowH + rowH * 0.5 + 0.5);
+    }
+    ctx.font = 'bold 7px "Inter", sans-serif';
+    ctx.fillStyle = '#64748b';
+    ctx.fillText('MASA', hdrW / 2, topY + rowH * 5 + 6.5);
     ctx.restore();
   }
 
@@ -2813,7 +3168,74 @@ class FootprintRenderer {
   }
 
   _drawFootprintSignals(ctx, snapshot, candles, startX) {
-    // v91.0: Signals in Footprint [3] are rendered via authentic ATAS Right-Side Horizontal Tags ([×|10|BUY STP], [×|5|SELL LMT], [×|-5|$31,25], [×|10|BUY LMT])
+    // v124.0: Render authoritative 👑 [5-MODUL S+] signals from server directly on matching Footprint candles + Live 5-Module Consensus Pill!
+    ctx.save();
+    const chartRightX = (this._fpScaleStats && this._fpScaleStats.chartRightX) ? (this._fpScaleStats.chartRightX - 6) : (this.width - 170);
+
+    // 1. Sleek Top-Right Live 5-Module Consensus Radar Pill on Footprint [3]
+    const c5m = snapshot && snapshot.consensus_5m;
+    if (c5m && c5m.summary && chartRightX > 260) {
+      const score = Number(c5m.best_score || 0);
+      const isReady = (score >= 5 && Number(c5m.veto_count || 0) === 0);
+      const isClose = (score >= 4 && Number(c5m.veto_count || 0) === 0);
+      const pillTxt = `👑 5-MODUL: ${c5m.summary}`;
+      ctx.font = 'bold 8.8px "JetBrains Mono", monospace';
+      const pw = Math.ceil(ctx.measureText(pillTxt).width) + 14;
+      const ph = 18;
+      const px = Math.max(8, chartRightX - pw);
+      const py = 6;
+      ctx.fillStyle = isReady ? 'rgba(6, 78, 59, 0.94)' : (isClose ? 'rgba(66, 32, 6, 0.92)' : 'rgba(15, 23, 42, 0.88)');
+      ctx.fillRect(px, py, pw, ph);
+      ctx.strokeStyle = isReady ? '#22c55e' : (isClose ? '#f59e0b' : '#475569');
+      ctx.lineWidth = isReady ? 1.4 : 1.0;
+      ctx.strokeRect(px, py, pw, ph);
+      ctx.fillStyle = isReady ? '#4ade80' : (isClose ? '#fde047' : '#cbd5e1');
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(pillTxt, px + 7, py + ph / 2 + 0.5);
+    }
+
+    // 2. Plot confirmed 👑 [5-MODUL S+] Server Signals on matching Footprint candles
+    const srvSigs = (snapshot && Array.isArray(snapshot.bookmap_signals)) ? snapshot.bookmap_signals : [];
+    const royalSigs = srvSigs.filter(s => s && (String(s.type || '').includes('5-MODUL') || String(s.type || '').includes('S+]'))).slice(-4);
+    if (royalSigs.length > 0 && candles && candles.length > 0) {
+      const firstT = candles[0].time || 0;
+      for (const sig of royalSigs) {
+        const tsRaw = Number(sig.timestamp || 0);
+        const sSec = tsRaw > 1e11 ? Math.floor(tsRaw / 1000) : Math.floor(tsRaw);
+        if (sSec < firstT - 120) continue;
+        let matchC = candles[candles.length - 1];
+        for (let k = candles.length - 1; k >= 0; k--) {
+          if (sSec >= (candles[k].time || 0)) {
+            matchC = candles[k];
+            break;
+          }
+        }
+        if (!matchC || matchC._centerX == null) continue;
+        const isBuy = String(sig.direction || '').toUpperCase() === 'BUY';
+        const sigP = Number(sig.price || matchC.close);
+        const sy = this.priceToY(sigP);
+        if (sy < 18 || sy > (this.height || 600) - 84) continue;
+
+        const badgeTxt = isBuy ? `👑 5M BUY $${sigP.toFixed(2)}` : `👑 5M SELL $${sigP.toFixed(2)}`;
+        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        const bw = Math.ceil(ctx.measureText(badgeTxt).width) + 12;
+        const bh = 16;
+        const bx = Math.max(8, Math.min(chartRightX - bw, matchC._centerX - bw / 2));
+        const by = isBuy ? Math.min((this.height || 600) - 96, this.priceToY(matchC.low) + 8) : Math.max(26, this.priceToY(matchC.high) - 24);
+
+        ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.96)' : 'rgba(136, 19, 55, 0.96)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = '#ffd60a';
+        ctx.lineWidth = 1.3;
+        ctx.strokeRect(bx, by, bw, bh);
+        ctx.fillStyle = '#ffd60a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeTxt, bx + bw / 2, by + bh / 2 + 0.5);
+      }
+    }
+    ctx.restore();
     return;
     if (!candles || candles.length < 2) return;
     const sess = snapshot.sessions || {};
