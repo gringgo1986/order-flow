@@ -2583,11 +2583,12 @@ class BookmapRenderer {
     ctx.rect(this.CHART_LEFT, this.CHART_TOP, this.CHART_WIDTH, this.CHART_HEIGHT);
     ctx.clip();
 
-    // v119.2: Aggregate 100% Real L2 depth into $0.25 Bookmap Liquidity Bands (aligns 1-to-1 with HARGA | LOT BANK | SVP!)
-    // Eliminates skinny 2px broken hairlines & dynamically scales colors so real top walls glow Yellow -> Orange -> Red!
+    // v119.3: Clean Institutional Bookmap Heatmap — Crisp Slim Bands + Calm Dark Obsidian Background!
+    // Keeps ~70% of canvas clean obsidian black so price line, 3D bubbles & genuine TOP walls stand out unmistakably!
     const BAND_STEP = 0.25;
     const pxPerBand = Math.max(4.0, Math.abs(this.priceToY(0) - this.priceToY(BAND_STEP)));
-    const drawH = Math.max(4.0, pxPerBand * 0.94);
+    // Slim crisp horizontal ribbons (max 7px tall with dark breathing gaps — NEVER stacked 20px rainbow bricks!)
+    const drawH = Math.max(3.0, Math.min(7.5, pxPerBand * 0.44));
 
     const bucketToBands = (rawBook) => {
       const out = {};
@@ -2601,7 +2602,7 @@ class BookmapRenderer {
       return out;
     };
 
-    // Compute smooth dynamic visible peak (p96) across live $0.25 bands so real walls ALWAYS use full Bookmap color spectrum
+    // Smooth dynamic peak (p98) across visible live $0.25 bands
     const liveBidsBands = currentOrderBook ? bucketToBands(currentOrderBook.bids) : {};
     const liveAsksBands = currentOrderBook ? bucketToBands(currentOrderBook.asks) : {};
     const visVols = [];
@@ -2615,15 +2616,21 @@ class BookmapRenderer {
     }
     if (visVols.length >= 4) {
       visVols.sort((a, b) => a - b);
-      const p96 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.96))];
-      const targetMax = Math.max(18.0, Math.min(120.0, p96 * 1.08));
-      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.88 + targetMax * 0.12) : targetMax;
+      const p98 = visVols[Math.min(visVols.length - 1, Math.floor(visVols.length * 0.98))];
+      const targetMax = Math.max(22.0, Math.min(120.0, p98 * 1.05));
+      this._hmDynamicMax = this._hmDynamicMax ? (this._hmDynamicMax * 0.92 + targetMax * 0.08) : targetMax;
     }
-    const dynPeak = Math.max(18.0, this._hmDynamicMax || 32.0);
+    const dynPeak = Math.max(22.0, this._hmDynamicMax || 32.0);
+    // Strict institutional noise floor: hide ambient noise (< 32% of peak) in calm obsidian black!
+    // Apply gamma curve (pow 1.65) so medium shelves stay sleek Blue/Cyan and ONLY genuine Top 15% walls glow Yellow -> Orange -> Red!
+    const noiseFloorRatio = this.bmWallFilterOnly ? 0.58 : (this.bmContrastMode === 'HIGH' ? 0.48 : (this.bmContrastMode === 'LOW' ? 0.22 : 0.34));
     const mapThermalColor = (bandVol) => {
-      if (bandVol <= 0.5) return null;
-      // Scale bandVol relative to live visible peak onto official [1.2 .. 48.0] Bookmap colormap stops
-      const normVol = (bandVol / dynPeak) * 48.0;
+      const ratio = bandVol / dynPeak;
+      if (ratio < noiseFloorRatio) return null;
+      const adj = Math.min(1.0, Math.max(0.0, (ratio - noiseFloorRatio) / Math.max(0.15, 1.0 - noiseFloorRatio)));
+      const gamma = Math.pow(adj, 1.45);
+      // Map gamma [0..1] cleanly onto official [1.5 .. 48.0] stops (Blue -> Cyan -> White -> Yellow -> Orange -> Crimson)
+      const normVol = 1.5 + gamma * 46.5;
       return this.getThermalColor(normVol);
     };
 
