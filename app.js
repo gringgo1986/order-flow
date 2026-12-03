@@ -1099,7 +1099,41 @@ class App {
         if (this.footprint && this.footprint.toggleStackedImbalances) {
           const isShown = this.footprint.toggleStackedImbalances();
           btnToggleStackedImb.classList.toggle('active', isShown);
-          this.showToast(isShown ? 'Ketidakseimbangan Bertingkat (Stacked Imb 3x) diaktifkan' : 'Stacked Imb disembunyikan');
+          this.showToast(isShown ? 'Ketidakseimbangan Bertingkat (Stacked Imb) diaktifkan' : 'Stacked Imb disembunyikan');
+        }
+      });
+    }
+
+    // v124.0 World-Class Footprint Pro Controls (Imbalance Ratio 200/300/400%, Naked POC Rays, 5-Row Stats Table)
+    const selFpImbRatio = document.getElementById('selFpImbRatio');
+    if (selFpImbRatio) {
+      selFpImbRatio.addEventListener('change', (e) => {
+        if (this.footprint && this.footprint.setImbalanceRatio) {
+          const r = this.footprint.setImbalanceRatio(e.target.value);
+          this.showToast(`Nisbah Imbalance Footprint ditukar kepada ${Math.round(r * 100)}%`);
+          if (this.latestSnapshot) this.footprint.render(this.latestSnapshot);
+        }
+      });
+    }
+    const btnToggleNakedPoc = document.getElementById('btnToggleNakedPoc');
+    if (btnToggleNakedPoc) {
+      btnToggleNakedPoc.addEventListener('click', () => {
+        if (this.footprint && this.footprint.toggleNakedPoc) {
+          const isShown = this.footprint.toggleNakedPoc();
+          btnToggleNakedPoc.classList.toggle('active', isShown);
+          this.showToast(isShown ? 'Garisan Magnet Naked POC (★nPOC) diaktifkan' : 'Naked POC (★nPOC) disembunyikan');
+          if (this.latestSnapshot) this.footprint.render(this.latestSnapshot);
+        }
+      });
+    }
+    const btnToggleFpStats = document.getElementById('btnToggleFpStats');
+    if (btnToggleFpStats) {
+      btnToggleFpStats.addEventListener('click', () => {
+        if (this.footprint && this.footprint.toggleFpStats) {
+          const isShown = this.footprint.toggleFpStats();
+          btnToggleFpStats.classList.toggle('active', isShown);
+          this.showToast(isShown ? 'Jadual Statistik 5-Baris Institusi (VOL/Δ/Δ%/M-M/CVD) diaktifkan' : 'Jadual 5-Baris dipadatkan');
+          if (this.latestSnapshot) this.footprint.render(this.latestSnapshot);
         }
       });
     }
@@ -1598,11 +1632,11 @@ class App {
         }
       }
       if (this.footprint) {
-        this.footprint.setViewMode('delta');
+        this.footprint.setViewMode('bid_ask_profile');
         this.footprint.centerVertical();
         this.footprint.setClusterStep(0.25, false);
         document.querySelectorAll('.fp-mode-btn').forEach(b => {
-          b.classList.toggle('active', b.dataset.mode === 'delta');
+          b.classList.toggle('active', b.dataset.mode === 'bid_ask_profile');
         });
         document.querySelectorAll('.step-btn').forEach(b => {
           b.classList.toggle('active', b.dataset.step === 'auto');
