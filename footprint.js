@@ -4115,6 +4115,192 @@ class FootprintRenderer {
    *  - Bottom Volume + Delta Sub-Pane with Cumulative Delta (CVD) Trend Line
    *  - Live Price Ray + Real-Time Candle Countdown Timer on Right Price Axis
    */
+  /**
+   * v123.0: Institutional RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Continuation Base Detector
+   * Strictly filters genuine trend-continuation bases on any TF (M1..H4) with 4 anti-fake criteria:
+   *  1. Strong Leg 1 & Leg 2 impulse candles (body >= 52% of range & range >= 1.08x rolling avg14)
+   *  2. Tight 1-3 candle Base (compact body <= 58% of impulse range, max 3 bars)
+   *  3. Full body-close breakout past Base high (RBR) or Base low (DBD)
+   *  4. Automatic VALID (Emerald/Rose) -> TAK VALID (GREY #94a3b8) on full body break OR >= 2x tests!
+   */
+  _detectRbrDbdZones(rawCandles, lastPrice) {
+    if (!Array.isArray(rawCandles) || rawCandles.length < 10) return [];
+    // Work on closed candles (exclude currently forming last candle for confirmed pattern detection)
+    const closedCount = rawCandles.length - 1;
+    if (closedCount < 8) return [];
+
+    // Precompute candle metrics & rolling 14-bar average range
+    const ranges = new Array(closedCount);
+    const bodies = new Array(closedCount);
+    for (let i = 0; i < closedCount; i++) {
+      const c = rawCandles[i];
+      ranges[i] = Math.max(0.05, Number(c.high) - Number(c.low));
+      bodies[i] = Math.abs(Number(c.close) - Number(c.open));
+    }
+
+    const getAvgRange = (idx) => {
+      const s = Math.max(0, idx - 14);
+      let sum = 0;
+      let cnt = 0;
+      for (let k = s; k < idx; k++) {
+        sum += ranges[k];
+        cnt++;
+      }
+      return cnt > 0 ? Math.max(0.10, sum / cnt) : Math.max(0.10, ranges[idx]);
+    };
+
+    const isStrongBull = (idx, avgR) => {
+      const c = rawCandles[idx];
+      return c.close > c.open && bodies[idx] >= ranges[idx] * 0.52 && ranges[idx] >= avgR * 1.08;
+    };
+
+    const isStrongBear = (idx, avgR) => {
+      const c = rawCandles[idx];
+      return c.close < c.open && bodies[idx] >= ranges[idx] * 0.52 && ranges[idx] >= avgR * 1.08;
+    };
+
+    const rawZones = [];
+    const scanStart = Math.max(2, closedCount - 160);
+
+    for (let i = scanStart; i <= closedCount - 3; i++) {
+      const avgR = getAvgRange(i);
+      const leg1Bull = isStrongBull(i, avgR);
+      const leg1Bear = !leg1Bull && isStrongBear(i, avgR);
+      if (!leg1Bull && !leg1Bear) continue;
+
+      const leg1Range = ranges[i];
+
+      // Test 1 to 3 Base candles immediately after Leg 1
+      for (let baseLen = 1; baseLen <= 3; baseLen++) {
+        const leg2Idx = i + baseLen + 1;
+        if (leg2Idx >= closedCount) break;
+
+        let baseValid = true;
+        let baseHigh = -Infinity;
+        let baseLow = Infinity;
+        let baseBodyHigh = -Infinity;
+        let baseBodyLow = Infinity;
+
+        for (let b = i + 1; b <= i + baseLen; b++) {
+          const bc = rawCandles[b];
+          const bBody = bodies[b];
+          const bRng = ranges[b];
+          // Base candle must be a tight pause (not another giant impulse candle)
+          if (bBody > leg1Range * 0.58 || bRng > avgR * 1.35) {
+            baseValid = false;
+            break;
+          }
+          if (bc.high > baseHigh) baseHigh = bc.high;
+          if (bc.low < baseLow) baseLow = bc.low;
+          const bh = Math.max(bc.open, bc.close);
+          const bl = Math.min(bc.open, bc.close);
+          if (bh > baseBodyHigh) baseBodyHigh = bh;
+          if (bl < baseBodyLow) baseBodyLow = bl;
+        }
+        if (!baseValid || (baseHigh - baseLow) > avgR * 1.65) continue;
+
+        const leg2 = rawCandles[leg2Idx];
+        const avgR2 = getAvgRange(leg2Idx);
+
+        let kind = null;
+        let zoneTop = 0;
+        let zoneBot = 0;
+
+        if (leg1Bull && isStrongBull(leg2Idx, avgR2) && leg2.close > baseHigh) {
+          // Confirmed RBR (Rally-Base-Rally): Zone spans Base Low -> Base Body High (or Base High)
+          kind = 'RBR';
+          zoneBot = +Number(baseLow).toFixed(2);
+          zoneTop = +Math.max(baseBodyHigh, baseLow + Math.max(0.15, (baseHigh - baseLow) * 0.65)).toFixed(2);
+        } else if (leg1Bear && isStrongBear(leg2Idx, avgR2) && leg2.close < baseLow) {
+          // Confirmed DBD (Drop-Base-Drop): Zone spans Base Body Low -> Base High
+          kind = 'DBD';
+          zoneTop = +Number(baseHigh).toFixed(2);
+          zoneBot = +Math.min(baseBodyLow, baseHigh - Math.max(0.15, (baseHigh - baseLow) * 0.65)).toFixed(2);
+        }
+
+        if (!kind || zoneTop <= zoneBot) continue;
+
+        // Scan subsequent candles (after Leg 2) + live candle for touches & breakout invalidation!
+        let touches = 0;
+        let inTouch = false;
+        let broken = false;
+        const breakBuf = Math.max(0.12, avgR * 0.15);
+
+        for (let k = leg2Idx + 1; k < rawCandles.length; k++) {
+          const fc = rawCandles[k];
+          const isForming = (k === rawCandles.length - 1);
+          if (kind === 'RBR') {
+            const touching = (fc.low <= zoneTop && fc.high >= zoneBot);
+            if (touching && !inTouch) {
+              touches += 1;
+              inTouch = true;
+            } else if (!touching && fc.low > zoneTop) {
+              inTouch = false;
+            }
+            if ((!isForming && fc.close < zoneBot - breakBuf) || (isForming && lastPrice > 0 && lastPrice < zoneBot - breakBuf * 1.4)) {
+              broken = true;
+              break;
+            }
+          } else {
+            const touching = (fc.high >= zoneBot && fc.low <= zoneTop);
+            if (touching && !inTouch) {
+              touches += 1;
+              inTouch = true;
+            } else if (!touching && fc.high < zoneBot) {
+              inTouch = false;
+            }
+            if ((!isForming && fc.close > zoneTop + breakBuf) || (isForming && lastPrice > 0 && lastPrice > zoneTop + breakBuf * 1.4)) {
+              broken = true;
+              break;
+            }
+          }
+        }
+
+        const isExhausted = (touches >= 2);
+        const isGreyInvalid = Boolean(broken || isExhausted);
+        const statusStr = broken
+          ? 'TAK VALID'
+          : (isExhausted ? `TAK VALID ${touches}x` : (touches === 0 ? 'FRESH' : `TESTED ${touches}x`));
+
+        rawZones.push({
+          kind,
+          direction: kind === 'RBR' ? 'BUY' : 'SELL',
+          baseStartIdx: i + 1,
+          leg2Idx,
+          zoneTop,
+          zoneBot,
+          mid: +((zoneTop + zoneBot) * 0.5).toFixed(2),
+          touches,
+          broken,
+          isGreyInvalid,
+          valid: !isGreyInvalid,
+          statusStr
+        });
+
+        // Advance i past this confirmed base to avoid overlapping duplicates on same swing
+        i = leg2Idx - 1;
+        break;
+      }
+    }
+
+    // Deduplicate overlapping zones of same kind (keep newest & valid preferred)
+    rawZones.sort((a, b) => (Number(b.valid) - Number(a.valid)) || (b.leg2Idx - a.leg2Idx));
+    const deduped = [];
+    for (const z of rawZones) {
+      const overlaps = deduped.some(e =>
+        e.kind === z.kind &&
+        e.valid === z.valid &&
+        !(z.zoneTop < e.zoneBot - 0.15 || z.zoneBot > e.zoneTop + 0.15)
+      );
+      if (!overlaps) deduped.push(z);
+    }
+
+    // Keep cleanest institutional set: up to 4 active VALID zones + up to 2 most recent GREY invalidated zones
+    const validList = deduped.filter(z => z.valid).slice(0, 4);
+    const greyList = deduped.filter(z => z.isGreyInvalid).slice(0, 2);
+    return [...greyList, ...validList]; // Draw grey in back, bright valid in front!
+  }
+
   _renderCandlestickChart(ctx, snapshot) {
     ctx.save();
     try {
@@ -4401,6 +4587,81 @@ class FootprintRenderer {
     const bodyW = Math.max(2, Math.min(26, Math.floor(slotW * 0.72)));
 
     const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
+
+    // 7A. v123.0: Automatic RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Continuation Base Boxes in Lilin [4]
+    //     VALID (FRESH / TESTED 1x) -> Vivid Emerald/Rose | TAK VALID (Broken / >=2x) -> Automatic Muted GREY!
+    {
+      const rbrDbdZones = this._detectRbrDbdZones(rawUpToView, lastPrice);
+      const viewStartIdx = Math.max(0, rawUpToView.length - candles.length);
+      const drawnRightLabelYs = [];
+
+      for (const z of rbrDbdZones) {
+        const yTop = Math.max(mainChartTop + 2, pToY(z.zoneTop));
+        const yBot = Math.min(mainChartBottom - 2, pToY(z.zoneBot));
+        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
+
+        const boxH = Math.max(6, yBot - yTop);
+        const localStart = z.baseStartIdx - viewStartIdx;
+        const xStart = localStart >= 0
+          ? Math.max(0, Math.round(getBarX(localStart) - slotW * 0.5))
+          : 0;
+        const boxW = Math.max(12, chartW - xStart);
+
+        const isRbr = (z.kind === 'RBR');
+        const col = z.isGreyInvalid ? '#94a3b8' : (isRbr ? '#10b981' : '#f43f5e');
+        const fillCol = z.isGreyInvalid
+          ? 'rgba(148, 163, 184, 0.06)'
+          : (isRbr ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)');
+        const badgeBg = z.isGreyInvalid
+          ? 'rgba(30, 41, 59, 0.84)'
+          : (isRbr ? 'rgba(4, 47, 36, 0.92)' : 'rgba(62, 10, 26, 0.92)');
+
+        ctx.save();
+        // Translucent zone rectangle extending from Base candle to right edge
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(xStart, yTop, boxW, boxH);
+
+        // Crisp top & bottom borders (solid for VALID, soft dashed for GREY TAK VALID)
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = z.isGreyInvalid ? 0.38 : 0.78;
+        ctx.lineWidth = z.isGreyInvalid ? 0.85 : 1.15;
+        ctx.setLineDash(z.isGreyInvalid ? [4, 4] : []);
+        ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
+        ctx.setLineDash([]);
+
+        // Right-aligned compact badge inside zone (0% collision with Left-Edge H1/H4/H8/D1 SNR pills!)
+        let tagY = yTop + boxH * 0.5;
+        let tries = 0;
+        while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
+          tagY += (isRbr ? 16 : -16);
+          tries++;
+        }
+        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
+        drawnRightLabelYs.push(tagY);
+
+        const labelTxt = z.isGreyInvalid
+          ? `${z.kind} [${z.statusStr}]`
+          : `${z.kind} ${z.statusStr} [${z.direction}]`;
+        ctx.font = 'bold 8.2px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(labelTxt).width) + 12;
+        const bh = 14;
+        const bx = Math.max(xStart + 4, chartW - tw - 8);
+        const by = Math.round(tagY - bh / 2);
+
+        ctx.globalAlpha = z.isGreyInvalid ? 0.76 : 0.94;
+        ctx.fillStyle = badgeBg;
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 0.95;
+        ctx.strokeRect(bx, by, tw, bh);
+        ctx.fillStyle = col;
+        ctx.fillRect(bx + tw - 2.5, by, 2.5, bh);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(labelTxt, bx + 5, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+    }
 
     // Primary Candlestick Time Axis (Directly below candlesticks) & Bottom Time Axis Strip
     const midTimeY = mainChartBottom;
