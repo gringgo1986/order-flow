@@ -1591,23 +1591,26 @@ class OrderFlowEngine:
         self.order_book_bids = bids
         self.order_book_asks = asks
         
-        # Record heatmap snapshot (throttle history storage to 0.45s intervals so 1500 slices retain ~12 minutes of 24/7 background history)
+        # v120.3: Store compact heatmap slices (±$14, >=0.20 oz, 1-decimal, max 650 slices) to save 75% RAM & prevent Enzonic 3.1MB timeout!
+        hm_bids = {f"{bp:.2f}": round(float(bv), 1) for bp, bv in live_l2_b.items() if bv >= 0.20 and bp < center_price and (center_price - bp) <= 14.0}
+        hm_asks = {f"{ap:.2f}": round(float(av), 1) for ap, av in live_l2_a.items() if av >= 0.20 and ap > center_price and (ap - center_price) <= 14.0}
         last_hm_ts = self.heatmap_history[-1]["timestamp"] if self.heatmap_history else 0
         if now_ms - last_hm_ts >= 450:
             snapshot = {
                 "timestamp": now_ms,
                 "mid_price": center_price,
-                "bids": bids,
-                "asks": asks
+                "bids": hm_bids,
+                "asks": hm_asks
             }
             self.heatmap_history.append(snapshot)
             self._sync_to_cloud_db_if_needed(now)
-            if len(self.heatmap_history) > self.max_heatmap_records:
-                self.heatmap_history.pop(0)
+            max_hm = min(650, int(getattr(self, "max_heatmap_records", 650)))
+            if len(self.heatmap_history) > max_hm:
+                self.heatmap_history = self.heatmap_history[-max_hm:]
         elif self.heatmap_history:
             self.heatmap_history[-1]["mid_price"] = center_price
-            self.heatmap_history[-1]["bids"] = bids
-            self.heatmap_history[-1]["asks"] = asks
+            self.heatmap_history[-1]["bids"] = hm_bids
+            self.heatmap_history[-1]["asks"] = hm_asks
 
 
     def _sync_to_cloud_db_if_needed(self, now: float):
@@ -5401,14 +5404,22 @@ class OrderFlowEngine:
             "market_radar": self._evaluate_market_radar(),
             "account": self.account_info,
             "positions": self.positions,
-            "trades": self.recent_trades[-1200:] if initial else self.recent_trades[-80:],
-            "heatmap": self.heatmap_history[-600:] if initial else (
+            "trades": self.recent_trades[-450:] if initial else self.recent_trades[-80:],
+            "heatmap": (
                 [{
                     "timestamp": h_slice.get("timestamp", 0),
-                    "mid_price": h_slice.get("mid_price", self.last_price or 4008.0),
-                    "bids": {k: v for k, v in h_slice.get("bids", {}).items() if abs(float(k) - (self.last_price or 4008.0)) <= 15.0},
-                    "asks": {k: v for k, v in h_slice.get("asks", {}).items() if abs(float(k) - (self.last_price or 4008.0)) <= 15.0}
-                } for h_slice in self.heatmap_history[-12:]] if self.heatmap_history else []
+                    "mid_price": h_slice.get("mid_price", self.last_price or 3650.0),
+                    "bids": {k: v for k, v in h_slice.get("bids", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0},
+                    "asks": {k: v for k, v in h_slice.get("asks", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0}
+                } for h_slice in (self.heatmap_history[-320::2] if len(self.heatmap_history) > 160 else self.heatmap_history[-160:])]
+                if self.heatmap_history else []
+            ) if initial else (
+                [{
+                    "timestamp": h_slice.get("timestamp", 0),
+                    "mid_price": h_slice.get("mid_price", self.last_price or 3650.0),
+                    "bids": {k: v for k, v in h_slice.get("bids", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0},
+                    "asks": {k: v for k, v in h_slice.get("asks", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0}
+                } for h_slice in self.heatmap_history[-10:]] if self.heatmap_history else []
             ),
             "candles": (self.candles[-60:] + ([self.current_candle] if self.current_candle else [])) if initial else (self.candles[-35:] + ([self.current_candle] if self.current_candle else [])),
             "total_candles_count": len(self.candles) + (1 if self.current_candle else 0),
