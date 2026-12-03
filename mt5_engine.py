@@ -245,6 +245,10 @@ class OrderFlowEngine:
                     now_t = time.time()
                     if now_t - float(getattr(self, "_last_real_svp_seed_ts", 0.0)) >= 15.0:
                         self._seed_real_session_volume_profile(ref_p)
+                    has_real_snr = bool((self.sessions_data or {}).get("valid_htf_snr"))
+                    snr_interval = 300.0 if has_real_snr else 20.0
+                    if now_t - float(getattr(self, "_last_real_htf_snr_ts", 0.0)) >= snr_interval:
+                        self._refresh_real_htf_snr_levels(ref_p)
             except Exception:
                 pass
             time.sleep(1.8)
@@ -971,6 +975,365 @@ class OrderFlowEngine:
             }
         self._init_session_levels(base_price)
 
+    def _extract_valid_snr_from_bars(
+        self,
+        bars: list,
+        tf: str,
+        ref_price: float,
+        merge_tol: float,
+        touch_tol: float,
+        strength: str,
+        prio: int,
+        include_pdhl: bool = False,
+    ) -> list:
+        """
+        v121.0: Extract 100% REAL valid structural SNR swing levels from real OHLC candles.
+        Uses confirmed 3-bar & 5-bar fractal swing highs/lows + real historical test counts.
+        Zero synthetic/arbitrary price offsets.
+        """
+        if not bars or len(bars) < 4:
+            return []
+
+        closed = bars[:-1]
+        n = len(closed)
+        raw_pivots = []
+
+        # 1. Confirmed fractal swing highs & lows (3-bar confirmed + 5-bar major bonus)
+        for i in range(1, n - 1):
+            hi = float(closed[i]["high"])
+            lo = float(closed[i]["low"])
+            prev_hi = float(closed[i - 1]["high"])
+            next_hi = float(closed[i + 1]["high"])
+            prev_lo = float(closed[i - 1]["low"])
+            next_lo = float(closed[i + 1]["low"])
+
+            if hi >= prev_hi and hi >= next_hi:
+                is_major = (i >= 2 and i <= n - 3 and hi >= float(closed[i - 2]["high"]) and hi >= float(closed[i + 2]["high"]))
+                raw_pivots.append({
+                    "price": round(hi, 2),
+                    "idx": i,
+                    "origin": "HIGH",
+                    "major": is_major,
+                    "kind": "SWING",
+                })
+
+            if lo <= prev_lo and lo <= next_lo:
+                is_major = (i >= 2 and i <= n - 3 and lo <= float(closed[i - 2]["low"]) and lo <= float(closed[i + 2]["low"]))
+                raw_pivots.append({
+                    "price": round(lo, 2),
+                    "idx": i,
+                    "origin": "LOW",
+                    "major": is_major,
+                    "kind": "SWING",
+                })
+
+        # 2. Previous closed candle High/Low (for D1: genuine PDH & PDL; for H1/H4/H8: key recent boundary)
+        prev_bar = closed[-1]
+        raw_pivots.append({
+            "price": round(float(prev_bar["high"]), 2),
+            "idx": n - 1,
+            "origin": "HIGH",
+            "major": True,
+            "kind": "PDH" if include_pdhl else "PREV_H",
+        })
+        raw_pivots.append({
+            "price": round(float(prev_bar["low"]), 2),
+            "idx": n - 1,
+            "origin": "LOW",
+            "major": True,
+            "kind": "PDL" if include_pdhl else "PREV_L",
+        })
+
+        # 3. Absolute window extreme High & Low (always genuine major structural boundaries)
+        max_bar_i = max(range(n), key=lambda k: float(closed[k]["high"]))
+        min_bar_i = min(range(n), key=lambda k: float(closed[k]["low"]))
+        raw_pivots.append({
+            "price": round(float(closed[max_bar_i]["high"]), 2),
+            "idx": max_bar_i,
+            "origin": "HIGH",
+            "major": True,
+            "kind": "EXTREME_H",
+        })
+        raw_pivots.append({
+            "price": round(float(closed[min_bar_i]["low"]), 2),
+            "idx": min_bar_i,
+            "origin": "LOW",
+            "major": True,
+            "kind": "EXTREME_L",
+        })
+
+        # 4. Count real subsequent bar reactions/touches at each pivot
+        scored = []
+        for pv in raw_pivots:
+            p = pv["price"]
+            if p <= 100.0:
+                continue
+            touches = 0
+            for j in range(pv["idx"] + 1, n):
+                bh = float(closed[j]["high"])
+                bl = float(closed[j]["low"])
+                if bl <= p + touch_tol and bh >= p - touch_tol:
+                    touches += 1
+            scored.append({
+                "price": p,
+                "idx": pv["idx"],
+                "origin": pv["origin"],
+                "major": pv["major"],
+                "kind": pv["kind"],
+                "touches": touches,
+                "score": (3 if pv["major"] else 1) + min(4, touches) + (2 if pv["kind"] in ("PDH", "PDL") else 0) + (pv["idx"] / max(1.0, float(n))),
+            })
+
+        # 5. Cluster/merge nearby pivots of the SAME timeframe within merge_tol (preserve highest-score real price!)
+        scored.sort(key=lambda x: (-x["score"], abs(x["price"] - ref_price)))
+        clusters = []
+        for item in scored:
+            matched = None
+            for c in clusters:
+                if abs(c["price"] - item["price"]) <= merge_tol:
+                    matched = c
+                    break
+            if matched is None:
+                clusters.append(dict(item))
+            else:
+                matched["touches"] = max(matched["touches"], item["touches"]) + 1
+                if item["kind"] in ("PDH", "PDL") and matched["kind"] not in ("PDH", "PDL"):
+                    matched["kind"] = item["kind"]
+                    matched["price"] = item["price"]
+
+        # 6. Split cleanly by live role (RES >= ref_price, SUP < ref_price) and pick 3 nearest valid on each side
+        res_list = [c for c in clusters if c["price"] >= ref_price + 0.15]
+        sup_list = [c for c in clusters if c["price"] <= ref_price - 0.15]
+        res_list.sort(key=lambda x: (abs(x["price"] - ref_price), -x["score"]))
+        sup_list.sort(key=lambda x: (abs(x["price"] - ref_price), -x["score"]))
+
+        selected = res_list[:3] + sup_list[:3]
+        out = []
+        for item in selected:
+            side = "RES" if item["price"] >= ref_price else "SUP"
+            role_kind = item["kind"]
+            if role_kind == "SWING":
+                if item["origin"] == "LOW" and side == "RES":
+                    role_kind = "SBR"
+                elif item["origin"] == "HIGH" and side == "SUP":
+                    role_kind = "RBS"
+            out.append({
+                "price": round(float(item["price"]), 2),
+                "tf": tf,
+                "side": side,
+                "label": f"{tf} SNR {side}",
+                "kind": role_kind,
+                "touches": int(item["touches"]),
+                "strength": strength,
+                "prio": prio,
+                "valid": True,
+            })
+        return out
+
+    def _fetch_real_tf_bars(self, tf: str, ref_price: float) -> tuple:
+        """
+        Fetch real historical candles for H1, H4, H8, or D1.
+        Priority 1: Live local MT5 XAUUSD rates.
+        Priority 2: Live Binance PAXGUSDT klines aligned via locked _paxg_basis (zero geo-block).
+        Returns (bars_list, source_tag).
+        """
+        tf_cfg = {
+            "H1": ("TIMEFRAME_H1", 16385, "1h", 72),
+            "H4": ("TIMEFRAME_H4", 16388, "4h", 60),
+            "H8": ("TIMEFRAME_H8", 16392, "8h", 48),
+            "D1": ("TIMEFRAME_D1", 16408, "1d", 30),
+        }
+        mt5_attr, mt5_code, b_interval, limit = tf_cfg[tf]
+
+        # Priority 1: Direct MT5 live broker candles
+        if self.is_connected and not self.simulation_mode and mt5 is not None:
+            try:
+                rates = mt5.copy_rates_from_pos(self.symbol, getattr(mt5, mt5_attr, mt5_code), 0, limit)
+                if rates is not None and len(rates) >= 5:
+                    bars = [
+                        {
+                            "time": int(r["time"]),
+                            "open": float(r["open"]),
+                            "high": float(r["high"]),
+                            "low": float(r["low"]),
+                            "close": float(r["close"]),
+                        }
+                        for r in rates
+                    ]
+                    return bars, "MT5_LIVE"
+            except Exception:
+                pass
+
+        # Priority 2: Real Gold Exchange Klines (Binance PAXGUSDT, basis-aligned to live XAUUSD spot)
+        urls = [
+            f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={b_interval}&limit={limit}",
+            f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={b_interval}&limit={limit}",
+        ]
+        for url in urls:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                with urllib.request.urlopen(req, timeout=4.0) as resp:
+                    if resp.status != 200:
+                        continue
+                    data = json.loads(resp.read().decode("utf-8"))
+                if not isinstance(data, list) or len(data) < 5:
+                    continue
+                last_close = float(data[-1][4])
+                if last_close <= 100.0:
+                    continue
+                basis = getattr(self, "_paxg_basis", None)
+                if basis is None or abs((ref_price - last_close) - float(basis)) > 15.0:
+                    basis = round((ref_price - last_close) * 4.0) / 4.0
+                    if getattr(self, "_paxg_basis", None) is None:
+                        self._paxg_basis = basis
+                basis = float(basis)
+                bars = []
+                for k in data:
+                    bars.append({
+                        "time": int(int(k[0]) // 1000),
+                        "open": round(float(k[1]) + basis, 2),
+                        "high": round(float(k[2]) + basis, 2),
+                        "low": round(float(k[3]) + basis, 2),
+                        "close": round(float(k[4]) + basis, 2),
+                    })
+                return bars, "EXCHANGE_REAL_KLINES"
+            except Exception:
+                continue
+
+        return [], ""
+
+    def _sync_scalar_snr_from_valid_list(self, price: float):
+        """
+        v121.0: Keep sessions_data scalar h1/h4/h8/d1 RES & SUP fields synchronized
+        100% with the REAL valid_htf_snr structural list (live SBR/RBS role reversal).
+        NEVER writes fake hardcoded offsets!
+        """
+        valid_list = (self.sessions_data or {}).get("valid_htf_snr") or []
+        if not valid_list or price <= 100.0:
+            return
+
+        by_tf = {"H1": [], "H4": [], "H8": [], "D1": []}
+        for lv in valid_list:
+            p = float(lv.get("price", 0.0) or 0.0)
+            tf = str(lv.get("tf", "")).upper()
+            if p <= 100.0 or tf not in by_tf:
+                continue
+            new_side = "RES" if p >= price else "SUP"
+            lv["side"] = new_side
+            lv["label"] = f"{tf} SNR {new_side}"
+            by_tf[tf].append(lv)
+
+        def pick_nearest(tf_key: str):
+            items = by_tf.get(tf_key, [])
+            above = sorted([x["price"] for x in items if x["price"] >= price + 0.10])
+            below = sorted([x["price"] for x in items if x["price"] <= price - 0.10], reverse=True)
+            res_p = above[0] if above else 0.0
+            sup_p = below[0] if below else 0.0
+            return res_p, sup_p
+
+        h1_r, h1_s = pick_nearest("H1")
+        h4_r, h4_s = pick_nearest("H4")
+        h8_r, h8_s = pick_nearest("H8")
+        d1_r, d1_s = pick_nearest("D1")
+
+        if h1_r > 0:
+            self.sessions_data["h1_res"] = round(h1_r, 2)
+        if h1_s > 0:
+            self.sessions_data["h1_sup"] = round(h1_s, 2)
+        if h4_r > 0:
+            self.sessions_data["h4_res"] = round(h4_r, 2)
+        if h4_s > 0:
+            self.sessions_data["h4_sup"] = round(h4_s, 2)
+        if h8_r > 0:
+            self.sessions_data["h8_res"] = round(h8_r, 2)
+        if h8_s > 0:
+            self.sessions_data["h8_sup"] = round(h8_s, 2)
+        if d1_r > 0:
+            self.sessions_data["d1_res"] = round(d1_r, 2)
+            if self.sessions_data.get("pdh", 0.0) <= 0:
+                self.sessions_data["pdh"] = round(d1_r, 2)
+        if d1_s > 0:
+            self.sessions_data["d1_sup"] = round(d1_s, 2)
+            if self.sessions_data.get("pdl", 0.0) <= 0:
+                self.sessions_data["pdl"] = round(d1_s, 2)
+
+    def _refresh_real_htf_snr_levels(self, ref_price: float) -> bool:
+        """
+        v121.0: Refresh 100% REAL valid H1, H4, H8 & D1 SNR zones from real OHLC candles.
+        Populates sessions_data['valid_htf_snr'] + real scalar fields across all 4 modules.
+        """
+        if ref_price <= 100.0:
+            return False
+        self._last_real_htf_snr_ts = time.time()
+
+        specs = [
+            ("D1", 2.50, 1.60, "95%", 10, True),
+            ("H8", 1.80, 1.15, "90%", 9, False),
+            ("H4", 1.25, 0.80, "85%", 8, False),
+            ("H1", 0.65, 0.45, "80%", 7, False),
+        ]
+
+        all_valid = []
+        used_source = ""
+        d1_pdh = 0.0
+        d1_pdl = 0.0
+        d1_open = 0.0
+        tf_prev_hl = {}
+
+        for tf, merge_tol, touch_tol, strength, prio, is_d1 in specs:
+            bars, src_tag = self._fetch_real_tf_bars(tf, ref_price)
+            if not bars:
+                continue
+            if src_tag:
+                used_source = src_tag
+            if len(bars) >= 2:
+                prev_b = bars[-2]
+                tf_prev_hl[tf] = (round(float(prev_b["high"]), 2), round(float(prev_b["low"]), 2))
+                if is_d1:
+                    d1_pdh = round(float(prev_b["high"]), 2)
+                    d1_pdl = round(float(prev_b["low"]), 2)
+                    d1_open = round(float(bars[-1]["open"]), 2)
+
+            extracted = self._extract_valid_snr_from_bars(
+                bars=bars,
+                tf=tf,
+                ref_price=ref_price,
+                merge_tol=merge_tol,
+                touch_tol=touch_tol,
+                strength=strength,
+                prio=prio,
+                include_pdhl=is_d1,
+            )
+            all_valid.extend(extracted)
+
+        if not all_valid:
+            return False
+
+        # Sort by TF priority descending, then closest to current price
+        all_valid.sort(key=lambda x: (-int(x.get("prio", 0)), abs(float(x["price"]) - ref_price)))
+
+        if not isinstance(self.sessions_data, dict):
+            self.sessions_data = {}
+
+        self.sessions_data["valid_htf_snr"] = all_valid
+        self.sessions_data["valid_htf_snr_source"] = used_source or "EXCHANGE_REAL_KLINES"
+        self.sessions_data["valid_htf_snr_updated_ts"] = int(time.time())
+
+        if d1_pdh > 0:
+            self.sessions_data["pdh"] = d1_pdh
+        if d1_pdl > 0:
+            self.sessions_data["pdl"] = d1_pdl
+        if d1_open > 0:
+            self.sessions_data["daily_open"] = d1_open
+
+        for tf_k, (ph, pl) in tf_prev_hl.items():
+            low_k = tf_k.lower()
+            self.sessions_data[f"{low_k}_high"] = ph
+            self.sessions_data[f"{low_k}_low"] = pl
+
+        self._sync_scalar_snr_from_valid_list(ref_price)
+        return True
+
     def _init_session_levels(self, base_price: float):
         """Initialize Asian, London, NY session High/Low, PDH, PDL, Daily Open, H1 & H4 SNR levels & seed Composite SVP"""
         ah = round(base_price + 2.40, 2)
@@ -979,35 +1342,35 @@ class OrderFlowEngine:
         ll = round(base_price - 3.20, 2)
         nh = round(base_price + 1.80, 2)
         nl = round(base_price - 1.60, 2)
-        pdh = round(base_price + 4.80, 2)
-        pdl = round(base_price - 4.50, 2)
+        pdh = 0.0
+        pdl = 0.0
         pwh = round(base_price + 9.60, 2)
         pwl = round(base_price - 9.20, 2)
         eqh = round(base_price + 3.10, 2)
         eql = round(base_price - 2.90, 2)
         daily_open = round(base_price - 0.90, 2)
 
-        # Higher Timeframe M15, M30, H1, H4 & H8 SNR Defaults
-        m15_high = round(base_price + 1.20, 2)
-        m15_low = round(base_price - 1.10, 2)
-        m15_res = round(base_price + 1.80, 2)
-        m15_sup = round(base_price - 1.60, 2)
-        m30_high = round(base_price + 1.90, 2)
-        m30_low = round(base_price - 1.80, 2)
-        m30_res = round(base_price + 2.90, 2)
-        m30_sup = round(base_price - 2.60, 2)
-        h1_high = round(base_price + 2.80, 2)
-        h1_low = round(base_price - 2.50, 2)
-        h1_res = round(base_price + 4.20, 2)
-        h1_sup = round(base_price - 3.80, 2)
-        h4_high = round(base_price + 5.50, 2)
-        h4_low = round(base_price - 5.20, 2)
-        h4_res = round(base_price + 8.50, 2)
-        h4_sup = round(base_price - 8.20, 2)
-        h8_high = round(base_price + 8.20, 2)
-        h8_low = round(base_price - 7.90, 2)
-        h8_res = round(base_price + 12.00, 2)
-        h8_sup = round(base_price - 11.50, 2)
+        # v121.0: ZERO fake hardcoded H1/H4/H8/D1 offsets — initialized to 0.0 until REAL OHLC candles load!
+        m15_high = 0.0
+        m15_low = 0.0
+        m15_res = 0.0
+        m15_sup = 0.0
+        m30_high = 0.0
+        m30_low = 0.0
+        m30_res = 0.0
+        m30_sup = 0.0
+        h1_high = 0.0
+        h1_low = 0.0
+        h1_res = 0.0
+        h1_sup = 0.0
+        h4_high = 0.0
+        h4_low = 0.0
+        h4_res = 0.0
+        h4_sup = 0.0
+        h8_high = 0.0
+        h8_low = 0.0
+        h8_res = 0.0
+        h8_sup = 0.0
 
         self.session_vp_buckets = {}
 
@@ -1135,8 +1498,15 @@ class OrderFlowEngine:
             "h8_low": h8_low,
             "h8_res": h8_res,
             "h8_sup": h8_sup,
+            "d1_res": pdh,
+            "d1_sup": pdl,
+            "valid_htf_snr": [],
+            "valid_htf_snr_source": "",
+            "valid_htf_snr_updated_ts": 0,
             "sweep_alert": None
         }
+        # v121.0: Immediately load 100% REAL valid H1, H4, H8 & D1 SNR zones from real candles
+        self._refresh_real_htf_snr_levels(base_price)
 
     def _update_session_volume_profile(self, price: float, volume: float, is_buy: bool, recompute: bool = True):
         """Accumulates intraday volume into $0.50 price buckets for Composite Session Volume Profile (SVP)"""
@@ -1382,20 +1752,8 @@ class OrderFlowEngine:
         if 0 < price < self.sessions_data.get("h8_low", 999999):
             self.sessions_data["h8_low"] = round(price, 2)
 
-        # Dynamic SNR Re-anchoring: If market drifts > $5.00 from H1 SNR midpoint,
-        # roll SNR levels so that active H1, H4, M30, M15 levels constantly orbit current price action
-        cur_h1_mid = (self.sessions_data.get("h1_res", 0) + self.sessions_data.get("h1_sup", 0)) / 2.0
-        if cur_h1_mid <= 0 or abs(price - cur_h1_mid) > 5.50:
-            self.sessions_data["m15_res"] = round(price + 1.60, 2)
-            self.sessions_data["m15_sup"] = round(price - 1.50, 2)
-            self.sessions_data["m30_res"] = round(price + 2.80, 2)
-            self.sessions_data["m30_sup"] = round(price - 2.60, 2)
-            self.sessions_data["h1_res"] = round(price + 4.20, 2)
-            self.sessions_data["h1_sup"] = round(price - 3.80, 2)
-            self.sessions_data["h4_res"] = round(price + 8.50, 2)
-            self.sessions_data["h4_sup"] = round(price - 8.20, 2)
-            self.sessions_data["h8_res"] = round(price + 12.00, 2)
-            self.sessions_data["h8_sup"] = round(price - 11.50, 2)
+        # v121.0: ZERO fake offset re-anchoring! Dynamically sync scalar H1/H4/H8/D1 from REAL valid_htf_snr!
+        self._sync_scalar_snr_from_valid_list(price)
 
         # Dynamically compute Equal High (EQH) & Equal Low (EQL) from recent closed candles
         if len(self.candles) >= 6:
@@ -5382,6 +5740,10 @@ class OrderFlowEngine:
                 "h4_low": self.sessions_data.get("h4_low", 0.0),
                 "h8_high": self.sessions_data.get("h8_high", 0.0),
                 "h8_low": self.sessions_data.get("h8_low", 0.0),
+                "d1_res": self.sessions_data.get("d1_res", self.sessions_data.get("pdh", 0.0)),
+                "d1_sup": self.sessions_data.get("d1_sup", self.sessions_data.get("pdl", 0.0)),
+                "valid_htf_snr": self.sessions_data.get("valid_htf_snr", []),
+                "valid_htf_snr_source": self.sessions_data.get("valid_htf_snr_source", ""),
             },
             "macro_news": self._evaluate_macro_news_engine(),
             "news_shield": self._evaluate_news_shield(),
