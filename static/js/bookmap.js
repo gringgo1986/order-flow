@@ -3868,101 +3868,68 @@ class BookmapRenderer {
 
 
 
-    // 1. Fixed-Window Time Slice Aggregator (Merges Bid & Ask ticks within 9px into their volume-weighted Mid-Price!)
-
-    const timeSorted = [...trades].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-
-    const mergedNodes = [];
-
-    let cur = null;
-
-
-
-    for (const t of timeSorted) {
-
-      const tMs = (t.timestamp && t.timestamp < 1e11) ? t.timestamp * 1000 : (t.timestamp || 0);
-
-      const cx = this.timeToX(tMs, now);
-
-      if (cx < this.CHART_LEFT - 25 || cx > this.CHART_RIGHT - 4) continue;
-
-
-
-      const buyV  = t.buy_vol  !== undefined ? t.buy_vol  : (t.side === 'buy' ? t.volume : 0);
-
-      const sellV = t.sell_vol !== undefined ? t.sell_vol : (t.side === 'sell' ? t.volume : 0);
-
-      const tVol  = Math.max(0.2, buyV + sellV);
-
-
-
-      if (cur && Math.abs(cx - cur.startX) < 9.0) {
-
-        const newBuy = cur.buy_vol + buyV;
-
-        const newSell = cur.sell_vol + sellV;
-
-        const totalRaw = Math.max(0.1, newBuy + newSell);
-
-        // Volume-weighted Mid-Price eliminates Bid-Ask spread oscillation!
-
-        cur.price = +((cur.price * cur.rawSum + t.price * tVol) / (cur.rawSum + tVol)).toFixed(2);
-
-        cur.rawSum += tVol;
-
-        if (tVol > cur.maxSingle) cur.maxSingle = tVol;
-
-        cur.count += 1;
-
-        const trueVol = Math.min(115.0, cur.maxSingle + (totalRaw - cur.maxSingle) * 0.14);
-
-        cur.volume = +trueVol.toFixed(1);
-
-        cur.buy_vol = +(cur.volume * (newBuy / totalRaw)).toFixed(1);
-
-        cur.sell_vol = +(cur.volume - cur.buy_vol).toFixed(1);
-
-        cur.is_large = cur.volume >= 30.0;
-
-        continue;
-
-      }
-
-
-
-      if (cur) mergedNodes.push(cur);
-
-      cur = {
-
-        id: t.id || `${tMs}_${t.price}`,
-
-        timestamp: tMs,
-
-        startX: cx,
-
-        price: t.price,
-
-        rawSum: tVol,
-
-        volume: tVol,
-
-        maxSingle: tVol,
-
-        count: 1,
-
-        buy_vol: buyV,
-
-        sell_vol: sellV,
-
-        is_large: t.is_large || tVol >= 30.0
-
-      };
-
+    // 1. v120.2 FIX: Immutable Wall-Clock Time-Slot Aggregator (ZERO Bubble Blinking / ZERO Domino Re-Clustering!)
+    // Groups trades by fixed absolute clock slots (Math.floor(tMs / bucketMs)) so a trade's cluster NEVER shifts
+    // or disappears when older trades scroll off the left edge of the chart!
+    const histW = Math.max(200, (this.NOW_X || this.CHART_RIGHT) - this.CHART_LEFT);
+    const winMs = Math.max(30000, this.timeWindowMs || 180000);
+    const rawBucketMs = (10.5 / histW) * winMs;
+    // Snap to clean fixed clock intervals (1.5s, 2s, 3s, 5s, 10s, 15s, 30s) so slot boundaries NEVER drift!
+    const snapSteps = [1500, 2000, 3000, 5000, 10000, 15000, 30000, 60000];
+    let bucketMs = snapSteps[snapSteps.length - 1];
+    for (const st of snapSteps) {
+      if (rawBucketMs <= st) { bucketMs = st; break; }
     }
+    const windowEndMs = now - (this.timeOffsetMs || 0);
+    const windowStartMs = windowEndMs - winMs;
+    const minKeepMs = windowStartMs - bucketMs * 3;
+    const maxKeepMs = windowEndMs + bucketMs * 2;
 
-    if (cur) mergedNodes.push(cur);
+    const slotMap = new Map();
+    for (const t of trades) {
+      const tMs = (t.timestamp && t.timestamp < 1e11) ? t.timestamp * 1000 : (t.timestamp || 0);
+      if (!tMs || tMs < minKeepMs || tMs > maxKeepMs) continue;
+      const slotKey = Math.floor(tMs / bucketMs);
+      const buyV  = t.buy_vol  !== undefined ? Number(t.buy_vol)  : (t.side === 'buy' ? Number(t.volume) : 0);
+      const sellV = t.sell_vol !== undefined ? Number(t.sell_vol) : (t.side === 'sell' ? Number(t.volume) : 0);
+      const tVol  = Math.max(0.2, buyV + sellV);
+      const tPrice = Number(t.price) || 0;
+      if (tPrice <= 0) continue;
 
-
+      let node = slotMap.get(slotKey);
+      if (!node) {
+        node = {
+          id: `slot_${slotKey}`,
+          slotKey,
+          timestamp: slotKey * bucketMs + Math.round(bucketMs * 0.5),
+          price: tPrice,
+          rawSum: tVol,
+          rawBuy: buyV,
+          rawSell: sellV,
+          volume: tVol,
+          maxSingle: tVol,
+          count: 1,
+          buy_vol: buyV,
+          sell_vol: sellV,
+          is_large: t.is_large || tVol >= 30.0
+        };
+        slotMap.set(slotKey, node);
+      } else {
+        node.price = +((node.price * node.rawSum + tPrice * tVol) / (node.rawSum + tVol)).toFixed(2);
+        node.rawSum += tVol;
+        node.rawBuy += buyV;
+        node.rawSell += sellV;
+        if (tVol > node.maxSingle) node.maxSingle = tVol;
+        node.count += 1;
+        const totalRaw = Math.max(0.1, node.rawBuy + node.rawSell);
+        const trueVol = Math.min(115.0, node.maxSingle + (totalRaw - node.maxSingle) * 0.14);
+        node.volume = +trueVol.toFixed(1);
+        node.buy_vol = +(node.volume * (node.rawBuy / totalRaw)).toFixed(1);
+        node.sell_vol = +(node.volume - node.buy_vol).toFixed(1);
+        node.is_large = node.volume >= 30.0;
+      }
+    }
+    const mergedNodes = Array.from(slotMap.values()).sort((a, b) => a.slotKey - b.slotKey);
 
     // 2. Smooth 3-Point Moving Average Mid-Price Trajectory (Completely eliminates the vertical Bid-Ask comb/barcode!)
 
@@ -4028,7 +3995,7 @@ class BookmapRenderer {
 
     const filtered = mergedNodes.filter(b => b.volume >= minVol);
 
-    const bySizeDesc = [...filtered].sort((a, b) => b.volume - a.volume);
+    const bySizeDesc = [...filtered].sort((a, b) => (b.volume - a.volume) || (a.timestamp - b.timestamp));
 
     const placed = [];
 
