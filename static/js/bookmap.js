@@ -6530,9 +6530,9 @@ class BookmapRenderer {
 
     const rows = [];
 
-    let maxBankLots = 50;
-
-    let maxSvpLots = 120;
+    // v120.1 FIX: Start at 0 (was hardcoded 50/120 which locked ZON A+ cutoff at >=28 and killed all real L2 walls!)
+    let maxBankLots = 0;
+    let maxSvpLots = 0;
 
     let peakBankAsk = { p: 0, v: 0 };
 
