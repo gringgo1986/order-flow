@@ -6756,7 +6756,7 @@ class BookmapRenderer {
 
     // v107.0 Hysteresis Threshold: Enter at >=55-75L, Hold steady unless wall genuinely collapses below 38L!
 
-    const minActiveBankWall = 38;
+    const minActiveBankWall = Math.max(8, Math.round(maxBankLots * 0.40)); // v120.0 Dynamic real L2 threshold
 
 
 
@@ -6886,109 +6886,17 @@ class BookmapRenderer {
 
 
 
-      // D. Phase 1 -> Phase 2 Confirmed [SAH] Trigger Check:
-
-      //    When live price tests within <= $0.42 of the wall while Bank Lots hold firm (>= 55L) and price is rejecting:
-
+      // D. Phase 1 -> Phase 2 Confirmed [SAH] On-Chart Visual Trigger (v120.0 Dynamic Real L2 Thresholds):
+      //    When live price tests within <= $0.45 of a genuine top L2 wall while orders hold firm & price rejects:
       const distToWall = Math.abs(effectivePrice - s.p);
-
-      const holdingFirm = (s.bankLots >= Math.max(55, minActiveBankWall));
-
+      const holdingFirm = (s.bankLots >= Math.max(12, Math.round(maxBankLots * 0.50)));
       const rejectingOk = s.isSell ? (effectivePrice <= s.p + 0.25) : (effectivePrice >= s.p - 0.25);
-
-      if (distToWall <= 0.42 && holdingFirm && rejectingOk) {
-
+      if (distToWall <= 0.45 && holdingFirm && rejectingOk) {
         s.wasTriggered = true;
-
         if (!s.triggeredAt) s.triggeredAt = nowMs;
-
-
-
-        // E. Bridge Confirmed [SAH] BANK SELL / BANK BUY directly into Rekod Signal Journal (WITH 2-SL Circuit Breaker & Macro Trend Lock!)
-
-        if (!s.emittedToJournal && typeof window !== 'undefined' && window.app && typeof window.app.addSignal === 'function') {
-
-          const dirStr = s.isSell ? 'SELL' : 'BUY';
-
-          const sigList = Array.isArray(window.app.signalsList) ? window.app.signalsList : [];
-
-          // Rule 1: 2-SL Same-Direction Circuit Breaker (45-min lockout after 2 SL hits on same direction!)
-
-          const recentSameSl = sigList.filter(x =>
-
-            x && x.direction === dirStr && x.status === 'LOSS' && (nowMs - (x.timestamp || 0) <= 45 * 60 * 1000)
-
-          ).length;
-
-          // Rule 2: No duplicate ACTIVE signal in same direction within 12 minutes or $4.00
-
-          const hasActiveSame = sigList.some(x =>
-
-            x && x.direction === dirStr && x.status === 'ACTIVE' &&
-
-            ((nowMs - (x.timestamp || 0) <= 12 * 60 * 1000) || Math.abs((x.entryPrice || 0) - s.p) <= 4.0)
-
-          );
-
-          // Rule 3: Macro Trend Lock (Do NOT catch falling knives BUY when BEARS >= 65% or SELL when BULLS >= 65%)
-
-          const radar = (this.lastSnapshot && this.lastSnapshot.market_radar) ? this.lastSnapshot.market_radar : null;
-
-          const radarBias = radar ? String(radar.bias || '').toUpperCase() : '';
-
-          const radarStr = radar ? Number(radar.strength || 50) : 50;
-
-          const isCounterTrendTrap = (dirStr === 'BUY' && radarBias === 'SELL' && radarStr >= 65) ||
-
-                                     (dirStr === 'SELL' && radarBias === 'BUY' && radarStr >= 65);
-
-
-
-          // Rule 0 (v118.0): High-Impact USD News Freeze (-5m before -> +10m after)
-
-          const isNewsFrozen = Boolean(this.lastSnapshot && this.lastSnapshot.news_shield && this.lastSnapshot.news_shield.is_blocked);
-
-          if (isNewsFrozen || recentSameSl >= 2 || hasActiveSame || isCounterTrendTrap) {
-
-            s.emittedToJournal = true; // Suppressed cleanly by v114.0 Anti-Loss Shield
-
-          } else {
-
-            s.emittedToJournal = true;
-
-            const tfTag = s.snrTf ? `${s.snrTf} SNR` : 'BOOKMAP COB';
-
-            const aPlusTag = s.isAPlus ? '⭐ [KONFLUENS A+]' : '🎯 [BOOKMAP]';
-
-            window.app.addSignal({
-
-            id: `bmsvp_${Math.round(s.p * 100)}_${Math.floor(nowMs / 60000)}`,
-
-            type: `${aPlusTag} ${tfTag} (BANK ${dirStr} ${s.bankLots}L + SVP ${s.svpLots}L [SAH])`,
-
-            direction: dirStr,
-
-            entryPrice: s.p,
-
-            slPrice: +(s.isSell ? s.p + 5.00 : s.p - 5.00).toFixed(2),
-
-            tpPrice: +(s.isSell ? s.p - 5.00 : s.p + 5.00).toFixed(2),
-
-            zone: `${tfTag} • BANK ${s.bankLots}L + SVP ${s.svpLots}L`,
-
-            timestamp: nowMs,
-
-            status: 'ACTIVE'
-
-            });
-
-          }
-
-        }
-
+        // Note: Journal & MT5 Auto-Trade signals are emitted exclusively by the 24/7 Server Engine (mt5_engine.py)
+        // so records stay 100% synced across Hostless, Enzonic, and MT5 EA with zero ghost browser signals.
       }
-
-
 
       // Refresh A+ SNR confluence flag
 
