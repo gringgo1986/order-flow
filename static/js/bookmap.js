@@ -5758,6 +5758,10 @@ class BookmapRenderer {
 
             id: bs.id,
 
+            type: bs.type,
+
+            module_tier: bs.module_tier,
+
             time: (bs.timestamp * 1000) || now,
 
             price: bs.price,
@@ -5784,19 +5788,25 @@ class BookmapRenderer {
 
 
 
-          // Trigger sound and toast
+          // v127.2: Only play sound, voice & toast if allowed by user's App Signal Mode (ALL vs A_PLUS)!
 
-          this.playZoneSound();
+          const sigAllowed = (!window.isAppSignalAllowed || window.isAppSignalAllowed(bs));
 
-          if (this.speakAlert) {
+          if (sigAllowed) {
 
-            this.speakAlert(`Isyarat Bookmap: ${bs.direction === 'BUY' ? 'Belian' : 'Jualan'} dikesan di zon ${bs.zone}.`);
+            this.playZoneSound();
 
-          }
+            if (this.speakAlert) {
 
-          if (window.orderFlowApp && window.orderFlowApp.showToast) {
+              this.speakAlert(`Isyarat ${bs.direction === 'BUY' ? 'Belian' : 'Jualan'} dikesan di zon ${bs.zone}.`);
 
-            window.orderFlowApp.showToast(`🎯 [BOOKMAP ISYARAT] ${bs.direction} [${bs.zone}] @ $${bs.price.toFixed(2)} | TP1: $${bs.tp1.toFixed(2)}`);
+            }
+
+            if (window.orderFlowApp && window.orderFlowApp.showToast) {
+
+              window.orderFlowApp.showToast(`${bs.type || ('🎯 [BOOKMAP] ' + bs.zone)} @ $${bs.price.toFixed(2)} | TP1: $${bs.tp1.toFixed(2)}`);
+
+            }
 
           }
 
@@ -5806,13 +5816,15 @@ class BookmapRenderer {
 
               id: bs.id,
 
-              type: `🎯 [BOOKMAP] ${bs.zone}`,
+              type: bs.type || `🎯 [BOOKMAP] ${bs.zone}`,
 
               direction: bs.direction,
 
               entryPrice: bs.price,
 
-              slPrice: bs.sl,
+              slPrice: bs.initial_sl || bs.sl,
+
+              initialSlPrice: bs.initial_sl || bs.sl,
 
               tpPrice: bs.tp1,
 
@@ -5826,7 +5838,11 @@ class BookmapRenderer {
 
               tp5: bs.tp5,
 
-              slPips: 50,
+              zone: bs.zone,
+
+              timestamp: bs.timestamp,
+
+              slPips: bs.sl_pips || 60,
 
               tpPips: 50
 
@@ -5854,7 +5870,9 @@ class BookmapRenderer {
 
     ctx.save();
 
-    const latestActiveList = this._bmSignalsHistory.filter(s => s.status === 'ACTIVE' || (now - s.time < 45000)).slice(-1);
+    const latestActiveList = this._bmSignalsHistory
+      .filter(s => (!window.isAppSignalAllowed || window.isAppSignalAllowed(s)) && (s.status === 'ACTIVE' || (now - s.time < 45000)))
+      .slice(-1);
 
     for (const sig of latestActiveList) {
 
