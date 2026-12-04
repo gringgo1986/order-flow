@@ -5177,9 +5177,20 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     if (btnToggle) btnToggle.addEventListener('click', toggleFn);
     if (btnSideToggle) btnSideToggle.addEventListener('click', toggleFn);
 
+    const selSideFilter = document.getElementById('selSidebarAutoFilter');
     if (selFilter) {
       selFilter.addEventListener('change', () => {
+        if (selSideFilter) selSideFilter.value = selFilter.value;
         this._pushAutoTradeConfig({ filter_mode: selFilter.value });
+      });
+    }
+    if (selSideFilter) {
+      selSideFilter.addEventListener('change', () => {
+        if (selFilter) selFilter.value = selSideFilter.value;
+        this._pushAutoTradeConfig({ filter_mode: selSideFilter.value });
+        this.showToast(selSideFilter.value === 'A_PLUS'
+          ? '⭐ Auto-Trade MT5: Mod A_PLUS (5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+ Sahaja)'
+          : '🎯 Auto-Trade MT5: Mod ALL (Semua 7 Kategori Modul Aktif)');
       });
     }
     if (inpLot) {
@@ -5271,6 +5282,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const selFilter = document.getElementById('selAutoTradeFilter');
     if (selFilter && at.filter_mode && document.activeElement !== selFilter) {
       selFilter.value = at.filter_mode;
+    }
+    const selSideFilter = document.getElementById('selSidebarAutoFilter');
+    if (selSideFilter && at.filter_mode) {
+      if (document.activeElement !== selSideFilter) {
+        selSideFilter.value = at.filter_mode;
+      }
+      const isAPlus = (at.filter_mode === 'A_PLUS');
+      selSideFilter.style.color = isAPlus ? '#fde047' : '#38bdf8';
+      selSideFilter.style.borderColor = isAPlus ? '#facc15' : '#38bdf8';
     }
     const inpLot = document.getElementById('inputAutoTradeLot');
     if (inpLot && at.lot_size && document.activeElement !== inpLot) {
