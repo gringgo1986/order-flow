@@ -3829,6 +3829,19 @@ class OrderFlowEngine:
         if has_opposing_active:
             return False
 
+        # 1B. v126.1 Anti-Double-Entry Guard: NEVER stack a second same-direction signal while an earlier
+        #     same-direction signal is still ACTIVE (has NOT yet locked Break-Even at TP1 +50p)!
+        #     Prevents double-SL losses (-60p x 2) on a single swing!
+        has_same_dir_live_risk = any(
+            s.get("direction") == direction
+            and s.get("status") == "ACTIVE"
+            and not s.get("is_be_active")
+            and (now - float(s.get("timestamp") or 0) < 3600.0)
+            for s in self.bookmap_signals[-20:]
+        )
+        if has_same_dir_live_risk:
+            return False
+
         # 2. One Active Signal Per Zone Lockout + Anti-Cluster Price Radius Shield (±$4.00 for 20 minutes)
         for s in self.bookmap_signals[-30:]:
             s_dir = s.get("direction")
@@ -4955,17 +4968,24 @@ class OrderFlowEngine:
                 snr_tag = ev["snr_tag"] or "HTF SNR VALID"
                 zone_lbl = f"{snr_tag} • BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% + {ev['fp_tag']}"
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
-                    sl_p = round(p - 5.00, 2) if d_str == "BUY" else round(p + 5.00, 2)
+                    # v126.1 Smart Dynamic SL based on SNR Timeframe & Gold Volatility ($3700+):
+                    #   - H4 / H8 / D1 Macro SNR Zone -> 75 pips ($7.50) (absorbs H1 liquidity sweep wicks!)
+                    #   - H1 Intraday SNR Zone        -> 60 pips ($6.00) (clears M15 max wick 60p while keeping crisp R:R!)
+                    is_macro_tf = any(tf_k in snr_tag.upper() for tf_k in ("D1 ", "H8 ", "H4 "))
+                    sl_dist = 7.50 if is_macro_tf else 6.00
+                    sl_pips_val = round(sl_dist * 10.0, 1)
+                    sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
                     tp_step = 5.00 if d_str == "BUY" else -5.00
                     sig = {
                         "id": f"s5m_{now_ms}",
                         "timestamp": int(now),
                         "type": f"👑 [5-MODUL S+] {snr_tag} (LN✓ BM✓ CL✓ FP✓ DOM✓)",
-                        "trigger": f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}%)",
+                        "trigger": f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)",
                         "direction": d_str,
                         "price": round(p, 2),
                         "sl": sl_p,
                         "initial_sl": sl_p,
+                        "sl_pips": sl_pips_val,
                         "tp1": round(p + tp_step * 1, 2),
                         "tp2": round(p + tp_step * 2, 2),
                         "tp3": round(p + tp_step * 3, 2),
@@ -5143,16 +5163,22 @@ class OrderFlowEngine:
                 if not sig.get("closed_at"):
                     sig["closed_at"] = int(sig.get("timestamp", now_ts)) + (highest_tier * 180)
 
-            # 3. Break-Even or SL exit checks
+            # 3. Break-Even or Dynamic SL exit checks (v126.1: honors each signal's exact 60p H1 / 75p H4-D1 SL!)
+            sig_sl_pips = float(sig.get("sl_pips") or 0.0)
+            if sig_sl_pips < 25.0:
+                sig_sl_pips = round(abs(entry - float(sig["initial_sl"])) * 10.0, 1)
+            if sig_sl_pips < 25.0:
+                sig_sl_pips = 60.0
+
             if sig.get("is_be_active") and gain_pips <= 0.0:
                 if not sig.get("status", "").startswith("TP"):
                     sig["status"] = "BE_HIT"
                     sig["result_pips"] = 0.0
                     sig["close_price"] = entry
                     sig["closed_at"] = now_ts
-            elif not sig.get("is_be_active") and gain_pips <= -50.0:
+            elif not sig.get("is_be_active") and gain_pips <= -sig_sl_pips:
                 sig["status"] = "SL_HIT"
-                sig["result_pips"] = -50.0
+                sig["result_pips"] = -sig_sl_pips
                 sig["close_price"] = sig["initial_sl"]
                 sig["closed_at"] = now_ts
                 z_name = sig.get("zone")
@@ -5372,7 +5398,9 @@ class OrderFlowEngine:
 
             direction = sig.get("direction", "BUY")
             lot_size = float(cfg.get("lot_size", 0.05))
-            sl_pips = float(cfg.get("sl_pips", 50.0))
+            cfg_sl = float(cfg.get("sl_pips", 60.0))
+            sig_sl = float(sig.get("sl_pips") or 60.0)
+            sl_pips = sig_sl if cfg_sl <= 55.0 else cfg_sl
             tp_pips = float(cfg.get("tp_pips", 100.0))
 
             self._auto_executed_signal_ids.add(sig_id)
@@ -5440,7 +5468,7 @@ class OrderFlowEngine:
                 "direction": sig.get("direction", "BUY"),
                 "entry_price": sig.get("price", self.last_price),
                 "lot_size": cfg.get("lot_size", 0.05),
-                "sl_pips": int(cfg.get("sl_pips", 50)),
+                "sl_pips": int(sig.get("sl_pips") or 60) if float(cfg.get("sl_pips", 50)) <= 55.0 else int(cfg.get("sl_pips", 60)),
                 "tp_pips": int(cfg.get("tp_pips", 100)),
                 "max_positions": int(cfg.get("max_positions", 2)),
                 "auto_be": bool(cfg.get("auto_be", True)),
