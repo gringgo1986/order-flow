@@ -5958,6 +5958,74 @@ class OrderFlowEngine:
             res.append(self.current_candle)
         return res
 
+    def get_candles_for_timeframe(self, tf_str: str, limit: int = 300) -> List[Dict[str, Any]]:
+        """
+        v128.0: Read-only per-device timeframe candles loader (NEVER mutates global self.timeframe / self.candles!).
+        Allows PC (M1), Phone (M15), and Tablet (H1) to view independent timeframes simultaneously with zero tug-of-war!
+        """
+        tf_u = (tf_str or self.timeframe or "M1").upper().strip()
+        if tf_u == (self.timeframe or "M1").upper():
+            return self.get_historical_candles(limit=limit)
+
+        b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h"}
+        b_int = b_map.get(tf_u)
+        if not b_int:
+            return self.get_historical_candles(limit=limit)
+
+        cache = getattr(self, "_tf_candles_cache", None)
+        if cache is None:
+            cache = {}
+            self._tf_candles_cache = cache
+
+        now_t = time.time()
+        entry = cache.get(tf_u)
+        if entry and (now_t - float(entry.get("ts", 0.0))) < 20.0 and entry.get("candles"):
+            out = list(entry["candles"][-max(50, min(1000, limit)):])
+            live_p = float(self.last_price or 0.0)
+            if out and live_p > 100.0:
+                last_b = dict(out[-1])
+                last_b["close"] = round(live_p, 2)
+                last_b["high"] = round(max(float(last_b.get("high", live_p)), live_p), 2)
+                last_b["low"] = round(min(float(last_b.get("low", live_p)), live_p), 2)
+                out[-1] = last_b
+            return out
+
+        fetch_lim = max(60, min(300, int(limit or 300)))
+        ref_p = float(self.last_price or self.current_bid or 0.0)
+        urls = [
+            f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={b_int}&limit={fetch_lim}",
+            f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={b_int}&limit={fetch_lim}",
+        ]
+        for url in urls:
+            try:
+                data = self._fetch_json_keepalive(url, timeout=4.0)
+                if not isinstance(data, list) or len(data) < 5:
+                    continue
+                last_close = float(data[-1][4])
+                basis = getattr(self, "_paxg_basis", None)
+                if basis is None or (ref_p > 100.0 and abs((ref_p - last_close) - float(basis)) > 15.0):
+                    basis = round((ref_p - last_close) * 4.0) / 4.0 if ref_p > 100.0 else 0.0
+                basis = float(basis)
+                built = []
+                for k in data:
+                    t_sec = int(int(k[0]) // 1000)
+                    o = round(float(k[1]) + basis, 2)
+                    h = round(float(k[2]) + basis, 2)
+                    l = round(float(k[3]) + basis, 2)
+                    c = round(float(k[4]) + basis, 2)
+                    v = max(10.0, float(k[5]))
+                    built.append(self._generate_footprint_from_ohlc(t_sec, o, h, l, c, v))
+                if built and ref_p > 100.0:
+                    built[-1]["close"] = round(ref_p, 2)
+                    built[-1]["high"] = round(max(built[-1]["high"], ref_p), 2)
+                    built[-1]["low"] = round(min(built[-1]["low"], ref_p), 2)
+                cache[tf_u] = {"ts": now_t, "candles": built}
+                return built
+            except Exception:
+                continue
+
+        return self.get_historical_candles(limit=limit)
+
     def get_full_snapshot(self, initial: bool = False) -> Dict[str, Any]:
         """Returns the full state payload to send to the browser UI"""
         now = time.time()
