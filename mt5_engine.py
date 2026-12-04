@@ -4920,6 +4920,13 @@ class OrderFlowEngine:
             mods["dom"] = {"pass": m5_pass, "detail": m5_detail, "pct": round(dom_pct, 1)}
 
             score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
+            is_5_of_5 = (score == 5 and len(vetoes) == 0)
+            is_4_of_5_aplus = (
+                score == 4
+                and len(vetoes) == 0
+                and mods["lilin"]["pass"]
+                and mods["bookmap"]["pass"]
+            )
             return {
                 "direction": direction,
                 "score": score,
@@ -4929,7 +4936,8 @@ class OrderFlowEngine:
                 "wall": round(w_val, 1),
                 "dom_pct": round(dom_pct, 1),
                 "fp_tag": m4_tag or "FP✓",
-                "qualified": (score == 5 and len(vetoes) == 0),
+                "qualified": is_5_of_5,
+                "qualified_aplus": is_4_of_5_aplus,
             }
 
         buy_eval = evaluate_side("BUY")
@@ -4961,11 +4969,20 @@ class OrderFlowEngine:
             "updated_ts": int(now),
         }
 
-        # Emit ONLY if strict 5/5 ALL MODULES PASS + 0 VETO!
-        for ev in (buy_eval, sell_eval):
-            if ev["qualified"]:
+        # v126.2 Dual Institutional Tier Emission (Both 0-Veto + Protected by Dynamic SL 60p/75p & Anti-Double-Entry!):
+        #   Tier 1: 👑 [5-MODUL S+]    -> 5/5 ALL MODULES PASS + 0 VETO
+        #   Tier 2: ⭐ [KONFLUENS A+]  -> 4/5 MODULES PASS (Mandatory LN✓ Valid SNR + BM✓ L2 Wall >=4s) + 0 VETO
+        ordered_candidates = sorted(
+            (buy_eval, sell_eval),
+            key=lambda x: (1 if x["qualified"] else 0, 1 if x["qualified_aplus"] else 0, x["score"]),
+            reverse=True,
+        )
+        for ev in ordered_candidates:
+            if ev["qualified"] or ev["qualified_aplus"]:
+                is_s_plus = bool(ev["qualified"])
                 d_str = ev["direction"]
                 snr_tag = ev["snr_tag"] or "HTF SNR VALID"
+                ticks_str = fmt_ticks(ev)
                 zone_lbl = f"{snr_tag} • BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% + {ev['fp_tag']}"
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
                     # v126.1 Smart Dynamic SL based on SNR Timeframe & Gold Volatility ($3700+):
@@ -4976,11 +4993,21 @@ class OrderFlowEngine:
                     sl_pips_val = round(sl_dist * 10.0, 1)
                     sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
                     tp_step = 5.00 if d_str == "BUY" else -5.00
+                    if is_s_plus:
+                        sig_id = f"s5m_{now_ms}"
+                        sig_type = f"👑 [5-MODUL S+] {snr_tag} ({ticks_str})"
+                        sig_trig = f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)"
+                        sig_badge = f"👑 [5M S+ {d_str}] {snr_tag}"
+                    else:
+                        sig_id = f"ka_{now_ms}"
+                        sig_type = f"⭐ [KONFLUENS A+] {snr_tag} ({ticks_str})"
+                        sig_trig = f"4/5 KONFLUENS A+ (LN✓ BM✓ + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)"
+                        sig_badge = f"⭐ [A+ {d_str}] {snr_tag}"
                     sig = {
-                        "id": f"s5m_{now_ms}",
+                        "id": sig_id,
                         "timestamp": int(now),
-                        "type": f"👑 [5-MODUL S+] {snr_tag} (LN✓ BM✓ CL✓ FP✓ DOM✓)",
-                        "trigger": f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)",
+                        "type": sig_type,
+                        "trigger": sig_trig,
                         "direction": d_str,
                         "price": round(p, 2),
                         "sl": sl_p,
@@ -4993,10 +5020,10 @@ class OrderFlowEngine:
                         "tp5": round(p + tp_step * 5, 2),
                         "zone": zone_lbl,
                         "wall_lots": ev["wall"],
-                        "badge": f"👑 [5M S+ {d_str}] {snr_tag}",
+                        "badge": sig_badge,
                         "consensus_5m": {
-                            "score": 5,
-                            "ticks": fmt_ticks(ev),
+                            "score": ev["score"],
+                            "ticks": ticks_str,
                             "modules": {k: v["detail"] for k, v in ev["modules"].items()},
                         },
                         "status": "ACTIVE",
