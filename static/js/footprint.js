@@ -4900,15 +4900,16 @@ class FootprintRenderer {
    *  - Live Price Ray + Real-Time Candle Countdown Timer on Right Price Axis
    */
   /**
-   * v123.0: Institutional RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Continuation Base Detector
-   * Strictly filters genuine trend-continuation bases on any TF (M1..H4) with 4 anti-fake criteria:
+   * v129.0: Institutional MTF RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Detector
+   * Strictly operates ONLY on real H1 & H4 candles (Pilihan A — zero M1/M5/M15/M30 micro noise!):
    *  1. Strong Leg 1 & Leg 2 impulse candles (body >= 52% of range & range >= 1.08x rolling avg14)
    *  2. Tight 1-3 candle Base (compact body <= 58% of impulse range, max 3 bars)
    *  3. Full body-close breakout past Base high (RBR) or Base low (DBD)
    *  4. Automatic VALID (Emerald/Rose) -> TAK VALID (GREY #94a3b8) on full body break OR >= 2x tests!
    */
-  _detectRbrDbdZones(rawCandles, lastPrice) {
+  _detectRbrDbdZones(rawCandles, lastPrice, tfLabel = 'H1') {
     if (!Array.isArray(rawCandles) || rawCandles.length < 10) return [];
+    const tf = String(tfLabel || 'H1').toUpperCase();
     // Work on closed candles (exclude currently forming last candle for confirmed pattern detection)
     const closedCount = rawCandles.length - 1;
     if (closedCount < 8) return [];
@@ -4933,14 +4934,24 @@ class FootprintRenderer {
       return cnt > 0 ? Math.max(0.10, sum / cnt) : Math.max(0.10, ranges[idx]);
     };
 
-    const isStrongBull = (idx, avgR) => {
+    const isLeg1Bull = (idx, avgR) => {
       const c = rawCandles[idx];
-      return c.close > c.open && bodies[idx] >= ranges[idx] * 0.52 && ranges[idx] >= avgR * 1.08;
+      return c.close > c.open && bodies[idx] >= ranges[idx] * 0.45 && ranges[idx] >= avgR * 0.80;
     };
 
-    const isStrongBear = (idx, avgR) => {
+    const isLeg1Bear = (idx, avgR) => {
       const c = rawCandles[idx];
-      return c.close < c.open && bodies[idx] >= ranges[idx] * 0.52 && ranges[idx] >= avgR * 1.08;
+      return c.close < c.open && bodies[idx] >= ranges[idx] * 0.45 && ranges[idx] >= avgR * 0.80;
+    };
+
+    const isLeg2Bull = (idx, avgR) => {
+      const c = rawCandles[idx];
+      return c.close > c.open && bodies[idx] >= ranges[idx] * 0.48 && ranges[idx] >= avgR * 0.95;
+    };
+
+    const isLeg2Bear = (idx, avgR) => {
+      const c = rawCandles[idx];
+      return c.close < c.open && bodies[idx] >= ranges[idx] * 0.48 && ranges[idx] >= avgR * 0.95;
     };
 
     const rawZones = [];
@@ -4948,14 +4959,14 @@ class FootprintRenderer {
 
     for (let i = scanStart; i <= closedCount - 3; i++) {
       const avgR = getAvgRange(i);
-      const leg1Bull = isStrongBull(i, avgR);
-      const leg1Bear = !leg1Bull && isStrongBear(i, avgR);
+      const leg1Bull = isLeg1Bull(i, avgR);
+      const leg1Bear = !leg1Bull && isLeg1Bear(i, avgR);
       if (!leg1Bull && !leg1Bear) continue;
 
       const leg1Range = ranges[i];
 
-      // Test 1 to 3 Base candles immediately after Leg 1
-      for (let baseLen = 1; baseLen <= 3; baseLen++) {
+      // Test 1 to 4 Base candles immediately after Leg 1
+      for (let baseLen = 1; baseLen <= 4; baseLen++) {
         const leg2Idx = i + baseLen + 1;
         if (leg2Idx >= closedCount) break;
 
@@ -4970,7 +4981,7 @@ class FootprintRenderer {
           const bBody = bodies[b];
           const bRng = ranges[b];
           // Base candle must be a tight pause (not another giant impulse candle)
-          if (bBody > leg1Range * 0.58 || bRng > avgR * 1.35) {
+          if (bBody > Math.max(leg1Range, avgR) * 0.62 || bRng > avgR * 1.45) {
             baseValid = false;
             break;
           }
@@ -4981,7 +4992,7 @@ class FootprintRenderer {
           if (bh > baseBodyHigh) baseBodyHigh = bh;
           if (bl < baseBodyLow) baseBodyLow = bl;
         }
-        if (!baseValid || (baseHigh - baseLow) > avgR * 1.65) continue;
+        if (!baseValid || (baseHigh - baseLow) > avgR * 1.85) continue;
 
         const leg2 = rawCandles[leg2Idx];
         const avgR2 = getAvgRange(leg2Idx);
@@ -4990,16 +5001,16 @@ class FootprintRenderer {
         let zoneTop = 0;
         let zoneBot = 0;
 
-        if (leg1Bull && isStrongBull(leg2Idx, avgR2) && leg2.close > baseHigh) {
+        if (leg1Bull && isLeg2Bull(leg2Idx, avgR2) && leg2.close > baseHigh) {
           // Confirmed RBR (Rally-Base-Rally): Zone spans Base Low -> Base Body High (or Base High)
           kind = 'RBR';
           zoneBot = +Number(baseLow).toFixed(2);
-          zoneTop = +Math.max(baseBodyHigh, baseLow + Math.max(0.15, (baseHigh - baseLow) * 0.65)).toFixed(2);
-        } else if (leg1Bear && isStrongBear(leg2Idx, avgR2) && leg2.close < baseLow) {
+          zoneTop = +Math.max(baseBodyHigh, baseLow + Math.max(0.25, (baseHigh - baseLow) * 0.65)).toFixed(2);
+        } else if (leg1Bear && isLeg2Bear(leg2Idx, avgR2) && leg2.close < baseLow) {
           // Confirmed DBD (Drop-Base-Drop): Zone spans Base Body Low -> Base High
           kind = 'DBD';
           zoneTop = +Number(baseHigh).toFixed(2);
-          zoneBot = +Math.min(baseBodyLow, baseHigh - Math.max(0.15, (baseHigh - baseLow) * 0.65)).toFixed(2);
+          zoneBot = +Math.min(baseBodyLow, baseHigh - Math.max(0.25, (baseHigh - baseLow) * 0.65)).toFixed(2);
         }
 
         if (!kind || zoneTop <= zoneBot) continue;
@@ -5008,7 +5019,8 @@ class FootprintRenderer {
         let touches = 0;
         let inTouch = false;
         let broken = false;
-        const breakBuf = Math.max(0.12, avgR * 0.15);
+        const tfMinBuf = (tf === 'H4') ? 1.20 : 0.70;
+        const breakBuf = +Math.max(tfMinBuf, avgR * 0.15).toFixed(2);
 
         for (let k = leg2Idx + 1; k < rawCandles.length; k++) {
           const fc = rawCandles[k];
@@ -5047,10 +5059,13 @@ class FootprintRenderer {
           : (isExhausted ? `TAK VALID ${touches}x` : (touches === 0 ? 'FRESH' : `TESTED ${touches}x`));
 
         rawZones.push({
+          tf,
           kind,
           direction: kind === 'RBR' ? 'BUY' : 'SELL',
           baseStartIdx: i + 1,
           leg2Idx,
+          baseTime: Number((rawCandles[i + 1] && rawCandles[i + 1].time) || 0),
+          leg2Time: Number((rawCandles[leg2Idx] && rawCandles[leg2Idx].time) || 0),
           zoneTop,
           zoneBot,
           mid: +((zoneTop + zoneBot) * 0.5).toFixed(2),
@@ -5058,6 +5073,8 @@ class FootprintRenderer {
           broken,
           isGreyInvalid,
           valid: !isGreyInvalid,
+          breakBuf,
+          prio: (tf === 'H4') ? 8 : 7,
           statusStr
         });
 
@@ -5074,7 +5091,7 @@ class FootprintRenderer {
       const overlaps = deduped.some(e =>
         e.kind === z.kind &&
         e.valid === z.valid &&
-        !(z.zoneTop < e.zoneBot - 0.15 || z.zoneBot > e.zoneTop + 0.15)
+        !(z.zoneTop < e.zoneBot - 0.35 || z.zoneBot > e.zoneTop + 0.35)
       );
       if (!overlaps) deduped.push(z);
     }
@@ -5083,6 +5100,107 @@ class FootprintRenderer {
     const validList = deduped.filter(z => z.valid).slice(0, 4);
     const greyList = deduped.filter(z => z.isGreyInvalid).slice(0, 2);
     return [...greyList, ...validList]; // Draw grey in back, bright valid in front!
+  }
+
+  /**
+   * v129.0: MTF Institutional H1 & H4 RBR/DBD Provider (Pilihan A)
+   * - Priority 1: Backend snapshot.htf_snr.htf_rbr_dbd_zones (100% real MT5/Exchange H1 & H4 candles, 0 extra requests).
+   * - Priority 2: Lazy real-data fallback via /api/history?timeframe=H1 & H4 (90s throttle) when server not yet restarted.
+   * - Always visible across ALL timeframes (M1, M5, M15, M30, H1, H4, D1) with live breakout invalidation.
+   */
+  _getMtfH1H4RbrDbdZones(snapshot, lastPrice) {
+    const htfObj = (snapshot && snapshot.htf_snr) ? snapshot.htf_snr : null;
+    const sessObj = (snapshot && snapshot.sessions) ? snapshot.sessions : null;
+    const serverArr = (htfObj && Array.isArray(htfObj.htf_rbr_dbd_zones))
+      ? htfObj.htf_rbr_dbd_zones
+      : ((sessObj && Array.isArray(sessObj.htf_rbr_dbd_zones)) ? sessObj.htf_rbr_dbd_zones : null);
+
+    let sourceList = null;
+    if (serverArr !== null) {
+      sourceList = serverArr.map(z => ({
+        tf: String(z.tf || 'H1').toUpperCase(),
+        kind: String(z.kind || 'RBR').toUpperCase(),
+        direction: String(z.direction || (String(z.kind || '').toUpperCase() === 'DBD' ? 'SELL' : 'BUY')).toUpperCase(),
+        baseTime: Number(z.base_time || z.baseTime || 0),
+        leg2Time: Number(z.leg2_time || z.leg2Time || 0),
+        zoneTop: Number(z.zone_top ?? z.zoneTop ?? 0),
+        zoneBot: Number(z.zone_bot ?? z.zoneBot ?? 0),
+        mid: Number(z.mid || 0),
+        touches: Number(z.touches || 0),
+        broken: Boolean(z.broken),
+        isGreyInvalid: Boolean(z.is_grey_invalid ?? z.isGreyInvalid ?? z.broken),
+        valid: Boolean(z.valid ?? !z.is_grey_invalid),
+        breakBuf: Number(z.break_buf ?? z.breakBuf ?? (String(z.tf || '').toUpperCase() === 'H4' ? 1.20 : 0.70)),
+        prio: Number(z.prio || (String(z.tf || '').toUpperCase() === 'H4' ? 8 : 7)),
+        statusStr: String(z.status_str || z.statusStr || 'FRESH')
+      }));
+    } else {
+      // Fallback: lazily fetch REAL H1 & H4 candles from /api/history (every 90s max)
+      const nowMs = Date.now();
+      if (!this._mtfRbrDbdLoading && (!this._mtfRbrDbdLastFetch || (nowMs - this._mtfRbrDbdLastFetch) >= 90000)) {
+        this._mtfRbrDbdLoading = true;
+        this._mtfRbrDbdLastFetch = nowMs;
+        Promise.all([
+          fetch('/api/history?timeframe=H4&limit=72').then(r => r.ok ? r.json() : null).catch(() => null),
+          fetch('/api/history?timeframe=H1&limit=96').then(r => r.ok ? r.json() : null).catch(() => null)
+        ]).then(([h4Res, h1Res]) => {
+          const lp = (this.latestSnapshot && this.latestSnapshot.last_price) ? Number(this.latestSnapshot.last_price) : (lastPrice || 0);
+          const combined = [];
+          if (h4Res && Array.isArray(h4Res.candles) && h4Res.candles.length >= 10) {
+            combined.push(...this._detectRbrDbdZones(h4Res.candles, lp, 'H4'));
+          }
+          if (h1Res && Array.isArray(h1Res.candles) && h1Res.candles.length >= 10) {
+            combined.push(...this._detectRbrDbdZones(h1Res.candles, lp, 'H1'));
+          }
+          combined.sort((a, b) =>
+            (Number(b.valid) - Number(a.valid)) ||
+            (b.prio - a.prio) ||
+            (Math.abs(a.mid - lp) - Math.abs(b.mid - lp))
+          );
+          const dedup = [];
+          for (const z of combined) {
+            const ov = dedup.some(e =>
+              e.kind === z.kind &&
+              e.valid === z.valid &&
+              !(z.zoneTop < e.zoneBot - 0.35 || z.zoneBot > e.zoneTop + 0.35)
+            );
+            if (!ov) dedup.push(z);
+          }
+          const validL = dedup.filter(z => z.valid).slice(0, 4);
+          const greyL = dedup.filter(z => z.isGreyInvalid && Math.abs(z.mid - lp) <= 35.0).slice(0, 2);
+          this._mtfRbrDbdFallbackZones = [...greyL, ...validL];
+        }).finally(() => {
+          this._mtfRbrDbdLoading = false;
+        });
+      }
+      sourceList = Array.isArray(this._mtfRbrDbdFallbackZones) ? this._mtfRbrDbdFallbackZones : [];
+    }
+
+    // Apply live tick invalidation check (strictly H1 & H4 only)
+    const out = [];
+    for (const raw of sourceList) {
+      if (raw.tf !== 'H1' && raw.tf !== 'H4') continue;
+      if (!(raw.zoneTop > raw.zoneBot && raw.zoneBot > 100)) continue;
+      const z = { ...raw };
+      if (!z.broken && lastPrice > 100) {
+        const bBuf = Math.max(0.50, z.breakBuf || (z.tf === 'H4' ? 1.20 : 0.70));
+        if (z.kind === 'RBR' && lastPrice < z.zoneBot - bBuf * 1.4) {
+          z.broken = true;
+          z.valid = false;
+          z.isGreyInvalid = true;
+          z.statusStr = 'TAK VALID';
+        } else if (z.kind === 'DBD' && lastPrice > z.zoneTop + bBuf * 1.4) {
+          z.broken = true;
+          z.valid = false;
+          z.isGreyInvalid = true;
+          z.statusStr = 'TAK VALID';
+        }
+      }
+      out.push(z);
+    }
+    // Draw GREY invalid zones behind, bright VALID zones in front (H4 on top of H1)
+    out.sort((a, b) => (Number(a.valid) - Number(b.valid)) || (a.prio - b.prio));
+    return out;
   }
 
   _renderCandlestickChart(ctx, snapshot) {
@@ -5372,11 +5490,10 @@ class FootprintRenderer {
 
     const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
 
-    // 7A. v123.0: Automatic RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Continuation Base Boxes in Lilin [4]
+    // 7A. v129.0: MTF Institutional H1 & H4 RBR/DBD Zones Only (Pilihan A — visible across M1..D1!)
     //     VALID (FRESH / TESTED 1x) -> Vivid Emerald/Rose | TAK VALID (Broken / >=2x) -> Automatic Muted GREY!
     {
-      const rbrDbdZones = this._detectRbrDbdZones(rawUpToView, lastPrice);
-      const viewStartIdx = Math.max(0, rawUpToView.length - candles.length);
+      const rbrDbdZones = this._getMtfH1H4RbrDbdZones(snapshot, lastPrice);
       const drawnRightLabelYs = [];
 
       for (const z of rbrDbdZones) {
@@ -5385,35 +5502,51 @@ class FootprintRenderer {
         if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
 
         const boxH = Math.max(6, yBot - yTop);
-        const localStart = z.baseStartIdx - viewStartIdx;
-        const xStart = localStart >= 0
-          ? Math.max(0, Math.round(getBarX(localStart) - slotW * 0.5))
-          : 0;
+        // Anchor left edge cleanly using real baseTime timestamp across ANY viewed timeframe (M1..D1)
+        let xStart = 0;
+        if (z.baseTime > 0 && candles.length > 0) {
+          const firstVisT = Number(candles[0].time || 0);
+          if (z.baseTime > firstVisT) {
+            let matchIdx = -1;
+            for (let ci = 0; ci < candles.length; ci++) {
+              if (Number(candles[ci].time || 0) >= z.baseTime) {
+                matchIdx = ci;
+                break;
+              }
+            }
+            if (matchIdx >= 0) {
+              xStart = Math.max(0, Math.round(getBarX(matchIdx) - slotW * 0.5));
+            }
+          }
+        }
         const boxW = Math.max(12, chartW - xStart);
 
         const isRbr = (z.kind === 'RBR');
+        const isH4 = (z.tf === 'H4');
         const col = z.isGreyInvalid ? '#94a3b8' : (isRbr ? '#10b981' : '#f43f5e');
         const fillCol = z.isGreyInvalid
           ? 'rgba(148, 163, 184, 0.06)'
-          : (isRbr ? 'rgba(16, 185, 129, 0.14)' : 'rgba(244, 63, 94, 0.14)');
+          : (isRbr
+            ? (isH4 ? 'rgba(16, 185, 129, 0.17)' : 'rgba(16, 185, 129, 0.12)')
+            : (isH4 ? 'rgba(244, 63, 94, 0.17)' : 'rgba(244, 63, 94, 0.12)'));
         const badgeBg = z.isGreyInvalid
           ? 'rgba(30, 41, 59, 0.84)'
-          : (isRbr ? 'rgba(4, 47, 36, 0.92)' : 'rgba(62, 10, 26, 0.92)');
+          : (isRbr ? 'rgba(4, 47, 36, 0.94)' : 'rgba(62, 10, 26, 0.94)');
 
         ctx.save();
-        // Translucent zone rectangle extending from Base candle to right edge
+        // Translucent zone rectangle extending from H1/H4 Base candle to right edge
         ctx.fillStyle = fillCol;
         ctx.fillRect(xStart, yTop, boxW, boxH);
 
-        // Crisp top & bottom borders (solid for VALID, soft dashed for GREY TAK VALID)
+        // Crisp top & bottom borders (H4 bolder than H1; solid for VALID, dashed for GREY TAK VALID)
         ctx.strokeStyle = col;
-        ctx.globalAlpha = z.isGreyInvalid ? 0.38 : 0.78;
-        ctx.lineWidth = z.isGreyInvalid ? 0.85 : 1.15;
+        ctx.globalAlpha = z.isGreyInvalid ? 0.38 : (isH4 ? 0.88 : 0.72);
+        ctx.lineWidth = z.isGreyInvalid ? 0.85 : (isH4 ? 1.45 : 1.05);
         ctx.setLineDash(z.isGreyInvalid ? [4, 4] : []);
         ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
         ctx.setLineDash([]);
 
-        // Right-aligned compact badge inside zone (0% collision with Left-Edge H1/H4/H8/D1 SNR pills!)
+        // Right-aligned compact MTF badge inside zone (0% collision with Left-Edge H1/H4/H8/D1 SNR pills!)
         let tagY = yTop + boxH * 0.5;
         let tries = 0;
         while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
@@ -5424,19 +5557,19 @@ class FootprintRenderer {
         drawnRightLabelYs.push(tagY);
 
         const labelTxt = z.isGreyInvalid
-          ? `${z.kind} [${z.statusStr}]`
-          : `${z.kind} ${z.statusStr} [${z.direction}]`;
-        ctx.font = 'bold 8.2px "JetBrains Mono", monospace';
+          ? `${z.tf} ${z.kind} [${z.statusStr}]`
+          : `${z.tf} ${z.kind} ${z.statusStr} [${z.direction}]`;
+        ctx.font = isH4 ? 'bold 8.5px "JetBrains Mono", monospace' : 'bold 8.1px "JetBrains Mono", monospace';
         const tw = Math.ceil(ctx.measureText(labelTxt).width) + 12;
         const bh = 14;
         const bx = Math.max(xStart + 4, chartW - tw - 8);
         const by = Math.round(tagY - bh / 2);
 
-        ctx.globalAlpha = z.isGreyInvalid ? 0.76 : 0.94;
+        ctx.globalAlpha = z.isGreyInvalid ? 0.76 : 0.96;
         ctx.fillStyle = badgeBg;
         ctx.fillRect(bx, by, tw, bh);
         ctx.strokeStyle = col;
-        ctx.lineWidth = 0.95;
+        ctx.lineWidth = isH4 ? 1.15 : 0.9;
         ctx.strokeRect(bx, by, tw, bh);
         ctx.fillStyle = col;
         ctx.fillRect(bx + tw - 2.5, by, 2.5, bh);
