@@ -43,6 +43,22 @@ class App {
     this.sessionStats = { realizedPnl: 0.0, winCount: 0, lossCount: 0, totalTrades: 0 };
     this.signalsList = [];
     this.signalFilter = 'all';
+    // v127.2: Per-User App Signal Display Mode ('ALL' | 'A_PLUS') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
+    let savedAppSigMode = 'ALL';
+    try {
+      const m = localStorage.getItem('gringgo_app_signal_mode');
+      if (m === 'A_PLUS' || m === 'ALL') savedAppSigMode = m;
+    } catch (e) {}
+    this.appSignalMode = savedAppSigMode;
+    window.appSignalDisplayMode = savedAppSigMode;
+    window.isAppSignalAllowed = (sig) => {
+      if ((window.appSignalDisplayMode || 'ALL') !== 'A_PLUS') return true;
+      if (!sig) return false;
+      const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
+      if (tier) return ['5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      const t = String(sig.type || sig.badge || '').toUpperCase();
+      return t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+    };
     this._lastAutoSignalTime = 0;
 
     this.needsRedraw = true;
@@ -4514,8 +4530,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     if (this.signalsList.length > 500) this.signalsList = this.signalsList.slice(0, 500);
     this._saveSignals();
     this._renderSignalsUI();
-    this.showToast(`📡 Isyarat Baharu: ${newSig.direction} @ $${newSig.entryPrice.toFixed(2)} (SL: $${newSig.slPrice.toFixed(2)}, TP: $${newSig.tpPrice.toFixed(2)})`);
-    if (this.audioEnabled) this.playInstitutionalChime('SWEEP');
+    if (!window.isAppSignalAllowed || window.isAppSignalAllowed(newSig)) {
+      this.showToast(`📡 Isyarat Baharu: ${newSig.direction} @ $${newSig.entryPrice.toFixed(2)} (SL: $${newSig.slPrice.toFixed(2)}, TP: $${newSig.tpPrice.toFixed(2)})`);
+      if (this.audioEnabled) this.playInstitutionalChime('SWEEP');
+    }
   }
 
   _evaluateSignals(s) {
@@ -4671,16 +4689,17 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const txtActive = document.getElementById('sigStatActive');
     const txtNetPips = document.getElementById('sigStatNetPips');
 
-    const total = this.signalsList.length;
-    const wins = this.signalsList.filter(s => s.status && s.status.startsWith('WIN')).length;
-    const beCount = this.signalsList.filter(s => s.status === 'BE').length;
-    const losses = this.signalsList.filter(s => s.status === 'LOSS').length;
-    const active = this.signalsList.filter(s => s.status === 'ACTIVE' || (s.status && !s.status.startsWith('WIN') && s.status !== 'LOSS' && s.status !== 'BE')).length;
+    const visibleList = this.signalsList.filter(s => !window.isAppSignalAllowed || window.isAppSignalAllowed(s));
+    const total = visibleList.length;
+    const wins = visibleList.filter(s => s.status && s.status.startsWith('WIN')).length;
+    const beCount = visibleList.filter(s => s.status === 'BE').length;
+    const losses = visibleList.filter(s => s.status === 'LOSS').length;
+    const active = visibleList.filter(s => s.status === 'ACTIVE' || (s.status && !s.status.startsWith('WIN') && s.status !== 'LOSS' && s.status !== 'BE')).length;
     const closed = wins + losses;
     const winRate = closed > 0 ? Math.round((wins / closed) * 100) : 0;
 
     let netPips = 0;
-    this.signalsList.forEach(s => {
+    visibleList.forEach(s => {
       if (s.status && s.status.startsWith('WIN')) {
         let wp = (typeof s.resultPips === 'number' && !isNaN(s.resultPips)) ? s.resultPips : 50.0;
         // Guard against legacy corrupted pip outliers (> 250p per single trade)
@@ -4731,9 +4750,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     }
     this._lastSigTableDomTs = nowRenderTs;
 
-    const filtered = this.signalsList.filter(s => {
+    const filtered = visibleList.filter(s => {
       if (this.signalFilter === 'active') return s.status === 'ACTIVE';
-      if (this.signalFilter === 'win') return s.status === 'WIN';
+      if (this.signalFilter === 'win') return s.status && s.status.startsWith('WIN');
       if (this.signalFilter === 'loss') return s.status === 'LOSS';
       return true;
     });
@@ -5191,6 +5210,33 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         this.showToast(selSideFilter.value === 'A_PLUS'
           ? '⭐ Auto-Trade MT5: Mod A_PLUS (5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+ Sahaja)'
           : '🎯 Auto-Trade MT5: Mod ALL (Semua 7 Kategori Modul Aktif)');
+      });
+    }
+
+    // v127.2: Per-User App Signal Display Filter (Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
+    const selAppSig = document.getElementById('selAppSignalMode');
+    if (selAppSig) {
+      const applyAppSigStyle = (mode) => {
+        const isAp = (mode === 'A_PLUS');
+        selAppSig.value = isAp ? 'A_PLUS' : 'ALL';
+        selAppSig.style.color = isAp ? '#fde047' : '#38bdf8';
+        selAppSig.style.borderColor = isAp ? '#facc15' : '#38bdf8';
+      };
+      applyAppSigStyle(this.appSignalMode || 'ALL');
+      selAppSig.addEventListener('change', () => {
+        const nextM = (selAppSig.value === 'A_PLUS') ? 'A_PLUS' : 'ALL';
+        this.appSignalMode = nextM;
+        window.appSignalDisplayMode = nextM;
+        try { localStorage.setItem('gringgo_app_signal_mode', nextM); } catch (e) {}
+        applyAppSigStyle(nextM);
+        this._renderSignalsUI(true);
+        if (this.latestSnapshot) {
+          try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
+          try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
+        }
+        this.showToast(nextM === 'A_PLUS'
+          ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
+          : '📡 Paparan Aplikasi: Signal ALL (Semua 7 Kategori Modul Dipaparkan)');
       });
     }
     if (inpLot) {
