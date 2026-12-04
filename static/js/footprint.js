@@ -5169,6 +5169,35 @@ class FootprintRenderer {
           const validL = dedup.filter(z => z.valid).slice(0, 4);
           const greyL = dedup.filter(z => z.isGreyInvalid && Math.abs(z.mid - lp) <= 35.0).slice(0, 2);
           this._mtfRbrDbdFallbackZones = [...greyL, ...validL];
+
+          // v129.1: Also compute up to 2 closest UNMITIGATED H1/H4 FVG zones from the SAME fetched bars (0 extra requests!)
+          const fvgAll = [];
+          if (h4Res && Array.isArray(h4Res.candles) && h4Res.candles.length >= 6) {
+            fvgAll.push(...this._detectUnmitigatedFvgZones(h4Res.candles, lp, 'H4'));
+          }
+          if (h1Res && Array.isArray(h1Res.candles) && h1Res.candles.length >= 6) {
+            fvgAll.push(...this._detectUnmitigatedFvgZones(h1Res.candles, lp, 'H1'));
+          }
+          const nearFvg = fvgAll.filter(f => Math.abs(f.ceMid - lp) <= 65.0);
+          const bullF = nearFvg.filter(f => f.direction === 'BULL' && f.zoneBot <= lp + 2.0)
+            .sort((a, b) => (Math.abs(a.ceMid - lp) - Math.abs(b.ceMid - lp)) || (b.prio - a.prio));
+          const bearF = nearFvg.filter(f => f.direction === 'BEAR' && f.zoneTop >= lp - 2.0)
+            .sort((a, b) => (Math.abs(a.ceMid - lp) - Math.abs(b.ceMid - lp)) || (b.prio - a.prio));
+          const selF = [];
+          if (bullF.length) selF.push(bullF[0]);
+          if (bearF.length) selF.push(bearF[0]);
+          if (selF.length < 2) {
+            const rem = nearFvg.filter(f => !selF.includes(f))
+              .sort((a, b) => (Math.abs(a.ceMid - lp) - Math.abs(b.ceMid - lp)) || (b.prio - a.prio));
+            for (const cand of rem) {
+              const ov = selF.some(e => !(cand.zoneTop < e.zoneBot - 0.50 || cand.zoneBot > e.zoneTop + 0.50));
+              if (!ov) {
+                selF.push(cand);
+                if (selF.length >= 2) break;
+              }
+            }
+          }
+          this._mtfFvgFallbackZones = selF;
         }).finally(() => {
           this._mtfRbrDbdLoading = false;
         });
@@ -5200,6 +5229,157 @@ class FootprintRenderer {
     }
     // Draw GREY invalid zones behind, bright VALID zones in front (H4 on top of H1)
     out.sort((a, b) => (Number(a.valid) - Number(b.valid)) || (a.prio - b.prio));
+    return out;
+  }
+
+  /**
+   * v129.1: Unmitigated MTF H1 & H4 Fair Value Gap (FVG) detector (fallback mirror of mt5_engine.py)
+   */
+  _detectUnmitigatedFvgZones(rawCandles, lastPrice, tfLabel = 'H1') {
+    if (!Array.isArray(rawCandles) || rawCandles.length < 6) return [];
+    const tf = String(tfLabel || 'H1').toUpperCase();
+    const closedCount = rawCandles.length - 1;
+    if (closedCount < 4) return [];
+
+    const ranges = new Array(closedCount);
+    for (let i = 0; i < closedCount; i++) {
+      ranges[i] = Math.max(0.05, Number(rawCandles[i].high) - Number(rawCandles[i].low));
+    }
+    const getAvgR = (idx) => {
+      const s = Math.max(0, idx - 14);
+      let sum = 0;
+      let cnt = 0;
+      for (let k = s; k < idx; k++) { sum += ranges[k]; cnt++; }
+      return cnt > 0 ? Math.max(0.10, sum / cnt) : Math.max(0.10, ranges[idx]);
+    };
+
+    const minTfGap = (tf === 'H4') ? 1.20 : 0.80;
+    const out = [];
+
+    for (let i = 0; i < closedCount - 2; i++) {
+      const c1 = rawCandles[i];
+      const c2 = rawCandles[i + 1];
+      const c3 = rawCandles[i + 2];
+      const minGap = Math.max(minTfGap, getAvgR(i + 1) * 0.18);
+
+      const c1Hi = Number(c1.high);
+      const c1Lo = Number(c1.low);
+      const c3Hi = Number(c3.high);
+      const c3Lo = Number(c3.low);
+
+      let direction = null;
+      let zoneTop = 0;
+      let zoneBot = 0;
+
+      if (c3Lo > c1Hi + minGap && Number(c2.close) > Number(c2.open)) {
+        direction = 'BULL';
+        zoneBot = +c1Hi.toFixed(2);
+        zoneTop = +c3Lo.toFixed(2);
+      } else if (c3Hi < c1Lo - minGap && Number(c2.close) < Number(c2.open)) {
+        direction = 'BEAR';
+        zoneTop = +c1Lo.toFixed(2);
+        zoneBot = +c3Hi.toFixed(2);
+      } else {
+        continue;
+      }
+
+      const span = Math.max(0.10, zoneTop - zoneBot);
+      let maxFill = 0;
+      let mitigated = false;
+
+      for (let k = i + 3; k < rawCandles.length; k++) {
+        const fc = rawCandles[k];
+        const fHi = Number(fc.high);
+        const fLo = Number(fc.low);
+        if (direction === 'BULL') {
+          if (fLo <= zoneTop) {
+            const pen = (zoneTop - fLo) / span;
+            if (pen > maxFill) maxFill = pen;
+            if (fLo <= zoneBot + 0.15 || maxFill >= 0.95) { mitigated = true; break; }
+          }
+        } else {
+          if (fHi >= zoneBot) {
+            const pen = (fHi - zoneBot) / span;
+            if (pen > maxFill) maxFill = pen;
+            if (fHi >= zoneTop - 0.15 || maxFill >= 0.95) { mitigated = true; break; }
+          }
+        }
+      }
+
+      if (!mitigated && lastPrice > 100) {
+        if (direction === 'BULL' && lastPrice <= zoneTop) {
+          const pen = (zoneTop - lastPrice) / span;
+          if (pen > maxFill) maxFill = pen;
+          if (lastPrice <= zoneBot + 0.15 || maxFill >= 0.95) mitigated = true;
+        } else if (direction === 'BEAR' && lastPrice >= zoneBot) {
+          const pen = (lastPrice - zoneBot) / span;
+          if (pen > maxFill) maxFill = pen;
+          if (lastPrice >= zoneTop - 0.15 || maxFill >= 0.95) mitigated = true;
+        }
+      }
+      if (mitigated) continue;
+
+      out.push({
+        tf,
+        direction,
+        baseTime: Number(c2.time || 0),
+        zoneTop,
+        zoneBot,
+        ceMid: +((zoneTop + zoneBot) * 0.5).toFixed(2),
+        fillPct: Math.round(Math.max(0, Math.min(94, maxFill * 100))),
+        mitigated: false,
+        prio: (tf === 'H4') ? 8 : 7
+      });
+    }
+    return out;
+  }
+
+  /**
+   * v129.1: MTF Institutional H1 & H4 Unmitigated FVG Provider (max 2 closest zones, auto-hides once filled!)
+   */
+  _getMtfH1H4FvgZones(snapshot, lastPrice) {
+    const htfObj = (snapshot && snapshot.htf_snr) ? snapshot.htf_snr : null;
+    const sessObj = (snapshot && snapshot.sessions) ? snapshot.sessions : null;
+    const serverArr = (htfObj && Array.isArray(htfObj.htf_fvg_zones))
+      ? htfObj.htf_fvg_zones
+      : ((sessObj && Array.isArray(sessObj.htf_fvg_zones)) ? sessObj.htf_fvg_zones : null);
+
+    let list = [];
+    if (serverArr !== null) {
+      list = serverArr.map(f => ({
+        tf: String(f.tf || 'H1').toUpperCase(),
+        direction: String(f.direction || 'BULL').toUpperCase(),
+        baseTime: Number(f.base_time || f.baseTime || 0),
+        zoneTop: Number(f.zone_top ?? f.zoneTop ?? 0),
+        zoneBot: Number(f.zone_bot ?? f.zoneBot ?? 0),
+        ceMid: Number(f.ce_mid ?? f.ceMid ?? (((Number(f.zone_top || 0) + Number(f.zone_bot || 0)) * 0.5))),
+        fillPct: Number(f.fill_pct ?? f.fillPct ?? 0),
+        mitigated: Boolean(f.mitigated),
+        prio: Number(f.prio || (String(f.tf || '').toUpperCase() === 'H4' ? 8 : 7))
+      }));
+    } else if (Array.isArray(this._mtfFvgFallbackZones)) {
+      list = this._mtfFvgFallbackZones.map(f => ({ ...f }));
+    }
+
+    const out = [];
+    for (const f of list) {
+      if ((f.tf !== 'H1' && f.tf !== 'H4') || f.mitigated) continue;
+      if (!(f.zoneTop > f.zoneBot && f.zoneBot > 100)) continue;
+      const span = Math.max(0.10, f.zoneTop - f.zoneBot);
+      if (lastPrice > 100) {
+        if (f.direction === 'BULL' && lastPrice <= f.zoneTop) {
+          const pct = Math.round(Math.max(0, Math.min(100, ((f.zoneTop - lastPrice) / span) * 100)));
+          if (pct > f.fillPct) f.fillPct = pct;
+          if (lastPrice <= f.zoneBot + 0.15 || f.fillPct >= 95) continue;
+        } else if (f.direction === 'BEAR' && lastPrice >= f.zoneBot) {
+          const pct = Math.round(Math.max(0, Math.min(100, ((lastPrice - f.zoneBot) / span) * 100)));
+          if (pct > f.fillPct) f.fillPct = pct;
+          if (lastPrice >= f.zoneTop - 0.15 || f.fillPct >= 95) continue;
+        }
+      }
+      out.push(f);
+      if (out.length >= 2) break;
+    }
     return out;
   }
 
@@ -5576,6 +5756,87 @@ class FootprintRenderer {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(labelTxt, bx + 5, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
+      // 7B. v129.1: Subtle MTF H1 & H4 Unmitigated FVG (Max 2 closest zones — rebalance magnet, auto-hides once filled!)
+      const mtfFvgs = this._getMtfH1H4FvgZones(snapshot, lastPrice);
+      for (const f of mtfFvgs) {
+        const yTop = Math.max(mainChartTop + 2, pToY(f.zoneTop));
+        const yBot = Math.min(mainChartBottom - 2, pToY(f.zoneBot));
+        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
+
+        const boxH = Math.max(6, yBot - yTop);
+        let xStart = 0;
+        if (f.baseTime > 0 && candles.length > 0) {
+          const firstVisT = Number(candles[0].time || 0);
+          if (f.baseTime > firstVisT) {
+            for (let ci = 0; ci < candles.length; ci++) {
+              if (Number(candles[ci].time || 0) >= f.baseTime) {
+                xStart = Math.max(0, Math.round(getBarX(ci) - slotW * 0.5));
+                break;
+              }
+            }
+          }
+        }
+        const boxW = Math.max(12, chartW - xStart);
+        const isBull = (f.direction === 'BULL');
+        const col = isBull ? '#38bdf8' : '#f59e0b';
+        const fillCol = isBull ? 'rgba(56, 189, 248, 0.08)' : 'rgba(245, 158, 11, 0.08)';
+        const badgeBg = isBull ? 'rgba(8, 47, 73, 0.90)' : 'rgba(69, 26, 3, 0.90)';
+
+        ctx.save();
+        // Soft translucent rebalance tint
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(xStart, yTop, boxW, boxH);
+
+        // Subtle dashed top/bottom borders
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = (f.tf === 'H4') ? 1.0 : 0.8;
+        ctx.setLineDash([4, 3]);
+        ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
+
+        // 50% CE (Consequent Encroachment) dotted midline
+        const yMid = Math.round((yTop + yBot) * 0.5) + 0.5;
+        if (boxH >= 12) {
+          ctx.globalAlpha = 0.34;
+          ctx.setLineDash([2, 4]);
+          ctx.beginPath();
+          ctx.moveTo(xStart, yMid);
+          ctx.lineTo(chartW, yMid);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Compact right-aligned FVG pill (shares drawnRightLabelYs -> 0% overlap with RBR/DBD!)
+        let tagY = yTop + boxH * 0.5;
+        let tries = 0;
+        while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
+          tagY += (isBull ? 16 : -16);
+          tries++;
+        }
+        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
+        drawnRightLabelYs.push(tagY);
+
+        const fillTxt = f.fillPct > 0 ? ` • ${f.fillPct}%` : '';
+        const fTxt = `${f.tf} ${f.direction} FVG${fillTxt}`;
+        ctx.font = 'bold 7.9px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(fTxt).width) + 10;
+        const bh = 13;
+        const bx = Math.max(xStart + 4, chartW - tw - 8);
+        const by = Math.round(tagY - bh / 2);
+
+        ctx.globalAlpha = 0.90;
+        ctx.fillStyle = badgeBg;
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(bx, by, tw, bh);
+        ctx.fillStyle = col;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(fTxt, bx + 5, by + bh / 2 + 0.5);
         ctx.restore();
       }
     }
@@ -6233,66 +6494,12 @@ class FootprintRenderer {
         }
       }
 
-      // 9.5. Candlestick Liquidity Sweeps & Reversal Patterns
+      // 9.5. Candlestick Reversal Patterns (Hammer, Shooting Star, Engulfing)
+      //      (v129.1: Institutional Liquidity Sweeps moved to dedicated clean post-candle pass 9.6 below!)
       const cRange = Math.max(0.1, c.high - c.low);
       const cBody = Math.abs(c.close - c.open);
       const cUpperWick = c.high - Math.max(c.open, c.close);
       const cLowerWick = Math.min(c.open, c.close) - c.low;
-
-      // Check Sweeps
-      if (!this.csZenMode && (this.csShowSweeps !== false)) {
-        let sweptHigh = false;
-        if (typeof eqHighs !== 'undefined') {
-          for (const eq of eqHighs) {
-            if (c.high >= eq.price + 0.12 && c.close < eq.price && cUpperWick / cRange >= 0.35) {
-              sweptHigh = true;
-              break;
-            }
-          }
-        }
-        if (sweptHigh) {
-          ctx.save();
-          const sY = yHigh - 14;
-          const sTxt = '⚡ SWEEP 🧹';
-          ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-          const tw = ctx.measureText(sTxt).width + 8;
-          ctx.fillStyle = 'rgba(76, 5, 25, 0.95)';
-          ctx.fillRect(cx - tw / 2, sY - 6, tw, 13);
-          ctx.strokeStyle = '#f43f5e';
-          ctx.lineWidth = 0.9;
-          ctx.strokeRect(cx - tw / 2, sY - 6, tw, 13);
-          ctx.fillStyle = '#f43f5e';
-          ctx.textAlign = 'center';
-          ctx.fillText(sTxt, cx, sY + 3.5);
-          ctx.restore();
-        }
-
-        let sweptLow = false;
-        if (typeof eqLows !== 'undefined') {
-          for (const eq of eqLows) {
-            if (c.low <= eq.price - 0.12 && c.close > eq.price && cLowerWick / cRange >= 0.35) {
-              sweptLow = true;
-              break;
-            }
-          }
-        }
-        if (sweptLow) {
-          ctx.save();
-          const sY = yLow + 14;
-          const sTxt = '⚡ SWEEP 🧹';
-          ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-          const tw = ctx.measureText(sTxt).width + 8;
-          ctx.fillStyle = 'rgba(6, 78, 59, 0.95)';
-          ctx.fillRect(cx - tw / 2, sY - 6, tw, 13);
-          ctx.strokeStyle = '#10b981';
-          ctx.lineWidth = 0.9;
-          ctx.strokeRect(cx - tw / 2, sY - 6, tw, 13);
-          ctx.fillStyle = '#10b981';
-          ctx.textAlign = 'center';
-          ctx.fillText(sTxt, cx, sY + 3.5);
-          ctx.restore();
-        }
-      }
 
       // Check Reversal Patterns (Hammer, Shooting Star, Engulfing)
       if (!this.csZenMode && (this.csShowPatterns !== false) && cRange >= 0.30) {
@@ -6355,6 +6562,207 @@ class FootprintRenderer {
     }
 
     const dispC = hoveredCandle || candles[candles.length - 1];
+
+    // 9.6. v129.1: Institutional Liquidity Sweep Detector & Clean Visual Renderer (Fixes broken legacy eqHighs/eqLows!)
+    //      Detects genuine stop-hunts on visible prior swing highs/lows & active H1/H4/H8/D1 SNR / Session levels (max 3 clean markers!)
+    if (!this.csZenMode && (this.csShowSweeps !== false) && candles.length >= 8) {
+      let sumRng = 0;
+      for (let k = 0; k < candles.length; k++) sumRng += Math.max(0.10, candles[k].high - candles[k].low);
+      const avgRng = Math.max(0.25, sumRng / candles.length);
+      const minPierce = Math.max(0.15, avgRng * 0.12);
+      const maxPierce = Math.max(1.50, avgRng * 1.65);
+
+      // Collect external HTF/Session liquidity pools (real valid H1-D1 SNR + PDH/PDL + Asian/London/NY H/L)
+      const extHighs = [];
+      const extLows = [];
+      const sess = (snapshot && snapshot.sessions) ? snapshot.sessions : {};
+      const htfSnr = (snapshot && snapshot.htf_snr) ? snapshot.htf_snr : {};
+      const addExt = (arr, p, lbl) => {
+        const v = Number(p || 0);
+        if (v > 100 && !arr.some(e => Math.abs(e.price - v) <= 0.25)) arr.push({ price: v, label: lbl });
+      };
+      addExt(extHighs, sess.pdh, 'PDH');
+      addExt(extHighs, sess.london_high, 'LDN H');
+      addExt(extHighs, sess.asian_high, 'ASIA H');
+      addExt(extHighs, sess.ny_high, 'NY H');
+      addExt(extLows, sess.pdl, 'PDL');
+      addExt(extLows, sess.london_low, 'LDN L');
+      addExt(extLows, sess.asian_low, 'ASIA L');
+      addExt(extLows, sess.ny_low, 'NY L');
+      const vSnrArr = Array.isArray(htfSnr.valid_htf_snr) ? htfSnr.valid_htf_snr : [];
+      for (const lv of vSnrArr) {
+        if (!lv || lv.valid === false) continue;
+        const p = Number(lv.price || 0);
+        const tfTag = String(lv.tf || 'HTF').toUpperCase();
+        if (String(lv.side || '').toUpperCase() === 'RES') addExt(extHighs, p, tfTag);
+        else addExt(extLows, p, tfTag);
+      }
+
+      // Identify visible 2-bar fractal swing highs & lows
+      const swingHighs = [];
+      const swingLows = [];
+      for (let idx = 2; idx < candles.length - 2; idx++) {
+        const h = candles[idx].high;
+        const l = candles[idx].low;
+        if (h >= candles[idx - 1].high && h >= candles[idx - 2].high && h > candles[idx + 1].high && h >= candles[idx + 2].high) {
+          swingHighs.push({ idx, price: h });
+        }
+        if (l <= candles[idx - 1].low && l <= candles[idx - 2].low && l < candles[idx + 1].low && l <= candles[idx + 2].low) {
+          swingLows.push({ idx, price: l });
+        }
+      }
+
+      const detectedSweeps = [];
+      let lastSweepBar = -10;
+      for (let idx = 5; idx < candles.length; idx++) {
+        if (idx - lastSweepBar < 4) continue;
+        const c = candles[idx];
+        const rng = Math.max(0.10, c.high - c.low);
+        const uWick = c.high - Math.max(c.open, c.close);
+        const lWick = Math.min(c.open, c.close) - c.low;
+
+        // 1. Check High Sweep (Bearish Stop-Hunt)
+        if (uWick / rng >= 0.40 && uWick >= Math.max(0.22, avgRng * 0.28)) {
+          let hit = null;
+          // Prefer HTF/Session level sweep first
+          for (const eh of extHighs) {
+            const pierce = c.high - eh.price;
+            if (pierce >= minPierce && pierce <= maxPierce && c.close < eh.price - 0.05) {
+              hit = { kind: 'HIGH', idx, startIdx: Math.max(0, idx - 8), level: eh.price, peak: c.high, tag: `⚡ SWEEP ${eh.label}` };
+              break;
+            }
+          }
+          // Otherwise check untouched prior fractal swing high
+          if (!hit) {
+            for (let s = swingHighs.length - 1; s >= 0; s--) {
+              const sh = swingHighs[s];
+              if (sh.idx >= idx - 2 || idx - sh.idx > 32) continue;
+              const pierce = c.high - sh.price;
+              if (pierce < minPierce || pierce > maxPierce || c.close >= sh.price - 0.05) continue;
+              let alreadyBroken = false;
+              for (let m = sh.idx + 1; m < idx; m++) {
+                if (candles[m].high > sh.price + minPierce * 0.5) { alreadyBroken = true; break; }
+              }
+              if (!alreadyBroken) {
+                hit = { kind: 'HIGH', idx, startIdx: sh.idx, level: sh.price, peak: c.high, tag: '⚡ SWEEP HIGH' };
+                break;
+              }
+            }
+          }
+          if (hit) {
+            detectedSweeps.push(hit);
+            lastSweepBar = idx;
+            continue;
+          }
+        }
+
+        // 2. Check Low Sweep (Bullish Stop-Hunt)
+        if (lWick / rng >= 0.40 && lWick >= Math.max(0.22, avgRng * 0.28)) {
+          let hit = null;
+          for (const el of extLows) {
+            const pierce = el.price - c.low;
+            if (pierce >= minPierce && pierce <= maxPierce && c.close > el.price + 0.05) {
+              hit = { kind: 'LOW', idx, startIdx: Math.max(0, idx - 8), level: el.price, peak: c.low, tag: `⚡ SWEEP ${el.label}` };
+              break;
+            }
+          }
+          if (!hit) {
+            for (let s = swingLows.length - 1; s >= 0; s--) {
+              const sl = swingLows[s];
+              if (sl.idx >= idx - 2 || idx - sl.idx > 32) continue;
+              const pierce = sl.price - c.low;
+              if (pierce < minPierce || pierce > maxPierce || c.close <= sl.price + 0.05) continue;
+              let alreadyBroken = false;
+              for (let m = sl.idx + 1; m < idx; m++) {
+                if (candles[m].low < sl.price - minPierce * 0.5) { alreadyBroken = true; break; }
+              }
+              if (!alreadyBroken) {
+                hit = { kind: 'LOW', idx, startIdx: sl.idx, level: sl.price, peak: c.low, tag: '⚡ SWEEP LOW' };
+                break;
+              }
+            }
+          }
+          if (hit) {
+            detectedSweeps.push(hit);
+            lastSweepBar = idx;
+          }
+        }
+      }
+
+      // Draw up to 3 most recent clean Institutional Liquidity Sweeps
+      const showSweeps = detectedSweeps.slice(-3);
+      for (const sw of showSweeps) {
+        const isHigh = (sw.kind === 'HIGH');
+        const col = isHigh ? '#f43f5e' : '#10b981';
+        const bgCol = isHigh ? 'rgba(76, 5, 25, 0.94)' : 'rgba(6, 78, 59, 0.94)';
+        const x1 = getBarX(sw.startIdx);
+        const x2 = getBarX(sw.idx);
+        const yLvl = Math.round(pToY(sw.level)) + 0.5;
+        const yPeak = pToY(sw.peak);
+        if (yLvl < mainChartTop + 4 || yLvl > mainChartBottom - 4) continue;
+
+        ctx.save();
+        // Dotted liquidity pool line from swept pivot to sweeping candle
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = 1.05;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x1, yLvl);
+        ctx.lineTo(x2 + Math.max(4, bodyW * 0.5), yLvl);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Small crisp dot at swept level intersection
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.arc(x2, yLvl, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Compact pill badge cleanly positioned outside wick tip
+        const sY = isHigh
+          ? Math.max(mainChartTop + 12, yPeak - 14)
+          : Math.min(mainChartBottom - 12, yPeak + 14);
+        ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(sw.tag).width) + 10;
+        const bx = Math.max(4, Math.min(chartW - tw - 4, Math.round(x2 - tw / 2)));
+        ctx.fillStyle = bgCol;
+        ctx.fillRect(bx, Math.round(sY - 6.5), tw, 13);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 0.95;
+        ctx.strokeRect(bx, Math.round(sY - 6.5), tw, 13);
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sw.tag, bx + tw / 2, sY + 0.5);
+        ctx.restore();
+      }
+
+      // Live Backend HTF Sweep Alert Pill (shown cleanly for 90s when a confirmed HTF/Session Sweep fires)
+      const liveSw = (snapshot && snapshot.sessions && snapshot.sessions.sweep_alert) ? snapshot.sessions.sweep_alert : null;
+      if (liveSw && liveSw.is_sweep && liveSw.timestamp && (Date.now() - Number(liveSw.timestamp)) <= 90000) {
+        const isSell = String(liveSw.bias || '').toUpperCase() === 'SELL';
+        const col = isSell ? '#fb7185' : '#34d399';
+        const bg = isSell ? 'rgba(76, 5, 25, 0.92)' : 'rgba(4, 47, 36, 0.92)';
+        const alertTxt = `🔥 LIVE SWEEP ${liveSw.level_name} ($${Number(liveSw.level_price || 0).toFixed(2)}) • ${liveSw.score || 'Sah'}`;
+        ctx.save();
+        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(alertTxt).width) + 14;
+        const bx = Math.max(8, Math.round((chartW - tw) * 0.5));
+        const by = mainChartTop + 6;
+        ctx.fillStyle = bg;
+        ctx.fillRect(bx, by, tw, 17);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.05;
+        ctx.strokeRect(bx, by, tw, 17);
+        ctx.fillStyle = col;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(alertTxt, bx + tw / 2, by + 9);
+        ctx.restore();
+      }
+    }
 
     // 9.8. Smart Auto Trendline (Only drawn when SMC/Structure overlay is enabled so default Zen Candle chart stays 100% pristine)
     if (!this.csZenMode) {
