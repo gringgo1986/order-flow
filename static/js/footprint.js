@@ -5533,13 +5533,16 @@ class FootprintRenderer {
     const yToP = (y) => minP + ((mainChartBottom - y) / mainChartH) * priceRange;
     this._lastCandlePToY = pToY;
 
-    // 4. Horizontal Price Grid & Right Price Axis Labels (Dynamic Clean Round Intervals)
-    const targetSteps = 8;
+    // 4. Horizontal Price Grid & Right Price Axis Labels (v129.3: Dense 10-Pip Institutional Ladder!)
+    //    Uses dynamic pixel density (~21px/label -> 16-28 labels) so M1/M5/M15 show crisp $1.00 (10-pip) steps
+    //    instead of jumping straight to $10.00 (100 pips)!
+    const minPxPerLabel = (this.height && this.height < 420) ? 18 : 21;
+    const targetSteps = Math.max(12, Math.min(30, Math.floor(mainChartH / minPxPerLabel)));
     const rawStep = priceRange / targetSteps;
     const niceSteps = [0.10, 0.20, 0.25, 0.50, 1.00, 2.00, 2.50, 5.00, 10.00, 20.00, 25.00, 50.00, 100.00];
-    let gridStep = 5.00;
+    let gridStep = niceSteps[niceSteps.length - 1];
     for (const s of niceSteps) {
-      if (s >= rawStep * 0.85) {
+      if (s >= rawStep) {
         gridStep = s;
         break;
       }
@@ -5555,20 +5558,25 @@ class FootprintRenderer {
     ctx.lineTo(chartW, this.height);
     ctx.stroke();
 
-    for (let gp = firstGridP; gp <= maxP; gp += gridStep) {
-      const gy = pToY(gp);
-      if (gy < mainChartTop + 8 || gy > mainChartBottom - 8) continue;
-      ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
-      ctx.lineWidth = 0.8;
+    for (let gp = firstGridP; gp <= maxP + gridStep * 0.001; gp += gridStep) {
+      const gpRound = +gp.toFixed(2);
+      const gy = pToY(gpRound);
+      if (gy < mainChartTop + 6 || gy > mainChartBottom - 6) continue;
+      const isMajorTick = (gridStep < 5.0)
+        ? (Math.abs((gpRound % 5.0)) < 0.01 || Math.abs((gpRound % 5.0) - 5.0) < 0.01)
+        : (Math.abs((gpRound % 10.0)) < 0.01 || Math.abs((gpRound % 10.0) - 10.0) < 0.01);
+
+      ctx.strokeStyle = isMajorTick ? 'rgba(51, 65, 85, 0.42)' : 'rgba(30, 41, 59, 0.28)';
+      ctx.lineWidth = isMajorTick ? 0.85 : 0.65;
       ctx.beginPath();
       ctx.moveTo(0, gy);
       ctx.lineTo(chartW, gy);
       ctx.stroke();
 
-      ctx.fillStyle = '#64748b';
-      ctx.font = '9.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = isMajorTick ? '#cbd5e1' : '#94a3b8';
+      ctx.font = `${isMajorTick ? '600 ' : ''}9.5px "JetBrains Mono", monospace`;
       ctx.textAlign = 'right';
-      ctx.fillText(gp.toFixed(2), this.width - 6, gy + 3.5);
+      ctx.fillText(gpRound.toFixed(2), this.width - 6, gy + 3.5);
     }
 
     // 5. Right-Edge Ultra-Subtle Session Volume Profile Silhouette (26px max width so live candles & SL/TP stay 100% clear)
