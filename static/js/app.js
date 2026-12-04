@@ -1210,17 +1210,14 @@ class App {
           this.footprint.setTimeframe(tf);
         }
         
-        // Notify backend to aggregate candles & history for this timeframe
+        // v128.0: Load device-isolated candles directly via read-only /api/history?tf=... (zero global server TF tug-of-war!)
         try {
-          const res = await fetch('/api/timeframe', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ timeframe: tf })
-          });
-          const data = await res.json();
-          this.showToast(data.message || `Timeframe: ${tf}`);
-          // Load 1,000 deep historical candles for new timeframe
+          this.showToast(`Timeframe peranti: ${tf}`);
           await this.loadHistoricalCandles(tf);
+          if (this.latestSnapshot) {
+            try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
+            try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
+          }
         } catch (e) {
           console.error('[TF Error]', e);
         }
@@ -2247,21 +2244,15 @@ class App {
       this.btnToggleNewsShield.title = ns.headline || 'Pelindung Berita USD';
     }
 
-    // Keep user's locked timeframe authoritative (never let server default M1 overwrite user's chosen TF)
+    // v128.0: Strictly Device-Locked Timeframe (ZERO server tug-of-war & NEVER overwrite active mobile dropdown!)
     const lockedTf = this.currentTimeframe || localStorage.getItem('gringgo_preferred_tf') || 'M1';
     document.querySelectorAll('.tf-btn').forEach(b => {
       if (b.dataset.tf === lockedTf) b.classList.add('active');
       else b.classList.remove('active');
     });
     const selMobSnap = document.getElementById('selTfMobile');
-    if (selMobSnap && selMobSnap.value !== lockedTf) selMobSnap.value = lockedTf;
-    if (s.timeframe && s.timeframe !== lockedTf && (Date.now() - (this._lastTfSwitchTime || 0) > 3500)) {
-      this._lastTfSwitchTime = Date.now();
-      fetch('/api/timeframe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ timeframe: lockedTf })
-      }).then(() => this.loadHistoricalCandles(lockedTf)).catch(() => {});
+    if (selMobSnap && document.activeElement !== selMobSnap && selMobSnap.value !== lockedTf) {
+      selMobSnap.value = lockedTf;
     }
 
     // Unified Live Feed Status Badge & Source Switcher
