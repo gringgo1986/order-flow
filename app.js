@@ -1190,7 +1190,7 @@ class App {
       });
     }
 
-    // Timeframe Selector (M1, M5, M15, M30, H1, H4)
+    // Timeframe Selector (M1, M5, M15, M30, H1, H4, D1)
     document.querySelectorAll('.tf-btn').forEach(btn => {
       btn.addEventListener('click', async () => {
         document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
