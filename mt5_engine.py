@@ -4799,12 +4799,13 @@ class OrderFlowEngine:
             mods["lilin"] = {"pass": m1_pass, "detail": m1_detail}
 
             # ── MODUL 2: BOOKMAP [1] (Real L2 Wall Held >= 4s Anti-Spoof + 24h Real SVP) ──
+            # Note (v127.0): Weak Bookmap wall fails BM✓ (blocking S+, KONFLUENS A+, & BOOKMAP ZON A+),
+            # while hard_vetoes (Grey SNR, DOM Oppose >=65%, Falling Knife, Opposing Stack) block ALL 5 modules!
             w_val = bid_wall if is_buy else ask_wall
             w_sec = wall_hold.get(direction, 0.0)
             svp_ok, svp_lbl = has_svp_support(p)
             m2_pass = (w_val >= min_req_wall) and (w_sec >= 4.0) and svp_ok
             if w_val < min_req_wall:
-                vetoes.append("VETO_BOOKMAP_NO_WALL")
                 m2_detail = f"Wall {w_val:.0f}<{min_req_wall:.0f}"
             elif w_sec < 4.0:
                 m2_detail = f"Tahan {w_sec:.1f}s/4s"
@@ -4812,7 +4813,7 @@ class OrderFlowEngine:
                 m2_detail = f"Wall {w_val:.0f} (Tiada SVP)"
             else:
                 m2_detail = f"Wall {w_val:.0f} ({w_sec:.0f}s) + {svp_lbl}"
-            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail}
+            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail, "svp_lbl": svp_lbl}
 
             # ── MODUL 3: CLUSTER [2] (POC Migration OR Delta Absorption + Falling Knife Veto) ──
             m3_pass = False
@@ -4920,13 +4921,42 @@ class OrderFlowEngine:
             mods["dom"] = {"pass": m5_pass, "detail": m5_detail, "pct": round(dom_pct, 1)}
 
             score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
-            is_5_of_5 = (score == 5 and len(vetoes) == 0)
+            has_no_hard_veto = (len(vetoes) == 0)
+            is_5_of_5 = (score == 5 and has_no_hard_veto)
             is_4_of_5_aplus = (
                 score == 4
-                and len(vetoes) == 0
+                and has_no_hard_veto
                 and mods["lilin"]["pass"]
                 and mods["bookmap"]["pass"]
             )
+            is_bm_zon_aplus = (
+                score >= 3
+                and has_no_hard_veto
+                and mods["bookmap"]["pass"]
+                and w_val >= max(14.0, vis_peak_wall * 0.48)
+            )
+            # Determine highest-priority Module-Specific signal when score >= 3 and 0 hard vetoes!
+            mod_tier = ""
+            if is_5_of_5:
+                mod_tier = "5MOD_S+"
+            elif is_4_of_5_aplus:
+                mod_tier = "KONFLUENS_A+"
+            elif is_bm_zon_aplus:
+                mod_tier = "BOOKMAP_A+"
+            elif score >= 3 and has_no_hard_veto:
+                fp_imb = buy_imb_cnt if is_buy else sell_imb_cnt
+                fp_strong = mods["footprint"]["pass"] and (fp_imb >= 2 or "TRAPPED" in (m4_tag or "") or "BIG" in (m4_tag or ""))
+                if fp_strong:
+                    mod_tier = "FOOTPRINT"
+                elif mods["cluster"]["pass"]:
+                    mod_tier = "CLUSTER"
+                elif mods["dom"]["pass"] and dom_pct >= 62.0:
+                    mod_tier = "DOM"
+                elif mods["lilin"]["pass"]:
+                    mod_tier = "LILIN_SNR"
+                elif mods["dom"]["pass"]:
+                    mod_tier = "DOM"
+
             return {
                 "direction": direction,
                 "score": score,
@@ -4938,6 +4968,7 @@ class OrderFlowEngine:
                 "fp_tag": m4_tag or "FP✓",
                 "qualified": is_5_of_5,
                 "qualified_aplus": is_4_of_5_aplus,
+                "mod_tier": mod_tier,
             }
 
         buy_eval = evaluate_side("BUY")
@@ -4969,40 +5000,84 @@ class OrderFlowEngine:
             "updated_ts": int(now),
         }
 
-        # v126.2 Dual Institutional Tier Emission (Both 0-Veto + Protected by Dynamic SL 60p/75p & Anti-Double-Entry!):
-        #   Tier 1: 👑 [5-MODUL S+]    -> 5/5 ALL MODULES PASS + 0 VETO
-        #   Tier 2: ⭐ [KONFLUENS A+]  -> 4/5 MODULES PASS (Mandatory LN✓ Valid SNR + BM✓ L2 Wall >=4s) + 0 VETO
+        # v127.0 ALL-MODULE HIERARCHY + UNIVERSAL VETO SHIELD (1 Best Signal Per Opportunity — Zero Overlap!):
+        #   Tier 1 (S+) : 👑 [5-MODUL S+]       (5/5 + 0 Veto -> AutoTrade A_PLUS)
+        #   Tier 2 (A+) : ⭐ [KONFLUENS A+]     (4/5 LN✓ BM✓ + 0 Veto -> AutoTrade A_PLUS)
+        #   Tier 3 (A+) : ⭐ [BOOKMAP ZON A+]   (>=3/5 BM✓ L2 Wall+SVP + 0 Veto -> AutoTrade A_PLUS)
+        #   Tier 4 (Mod): 🎯 [FOOTPRINT] / 🎯 [CLUSTER] / ⚡ [DOM IMBALANCE] / 🏆 [LILIN SNR] (>=3/5 + 0 Hard Veto -> AutoTrade ALL)
+        tier_rank = {
+            "5MOD_S+": 7,
+            "KONFLUENS_A+": 6,
+            "BOOKMAP_A+": 5,
+            "FOOTPRINT": 4,
+            "CLUSTER": 3,
+            "DOM": 2,
+            "LILIN_SNR": 1,
+            "": 0,
+        }
         ordered_candidates = sorted(
             (buy_eval, sell_eval),
-            key=lambda x: (1 if x["qualified"] else 0, 1 if x["qualified_aplus"] else 0, x["score"]),
+            key=lambda x: (tier_rank.get(x.get("mod_tier", ""), 0), x["score"]),
             reverse=True,
         )
         for ev in ordered_candidates:
-            if ev["qualified"] or ev["qualified_aplus"]:
-                is_s_plus = bool(ev["qualified"])
+            m_tier = ev.get("mod_tier", "")
+            if m_tier:
                 d_str = ev["direction"]
-                snr_tag = ev["snr_tag"] or "HTF SNR VALID"
+                snr_tag = ev["snr_tag"] or "STRUKTUR PASARAN"
                 ticks_str = fmt_ticks(ev)
-                zone_lbl = f"{snr_tag} • BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% + {ev['fp_tag']}"
+                zone_lbl = f"{snr_tag} • {ev['score']}/5 ({ticks_str})"
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
                     # v126.1 Smart Dynamic SL based on SNR Timeframe & Gold Volatility ($3700+):
-                    #   - H4 / H8 / D1 Macro SNR Zone -> 75 pips ($7.50) (absorbs H1 liquidity sweep wicks!)
-                    #   - H1 Intraday SNR Zone        -> 60 pips ($6.00) (clears M15 max wick 60p while keeping crisp R:R!)
+                    #   - H4 / H8 / D1 Macro SNR Zone -> 75 pips ($7.50)
+                    #   - H1 / Intraday Module        -> 60 pips ($6.00)
                     is_macro_tf = any(tf_k in snr_tag.upper() for tf_k in ("D1 ", "H8 ", "H4 "))
                     sl_dist = 7.50 if is_macro_tf else 6.00
                     sl_pips_val = round(sl_dist * 10.0, 1)
                     sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
                     tp_step = 5.00 if d_str == "BUY" else -5.00
-                    if is_s_plus:
+
+                    if m_tier == "5MOD_S+":
                         sig_id = f"s5m_{now_ms}"
                         sig_type = f"👑 [5-MODUL S+] {snr_tag} ({ticks_str})"
                         sig_trig = f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)"
                         sig_badge = f"👑 [5M S+ {d_str}] {snr_tag}"
-                    else:
+                    elif m_tier == "KONFLUENS_A+":
                         sig_id = f"ka_{now_ms}"
                         sig_type = f"⭐ [KONFLUENS A+] {snr_tag} ({ticks_str})"
                         sig_trig = f"4/5 KONFLUENS A+ (LN✓ BM✓ + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)"
                         sig_badge = f"⭐ [A+ {d_str}] {snr_tag}"
+                    elif m_tier == "BOOKMAP_A+":
+                        svp_lbl = ev["modules"]["bookmap"].get("svp_lbl", "SVP")
+                        sig_id = f"bmz_{now_ms}"
+                        sig_type = f"⭐ [BOOKMAP ZON A+] {snr_tag} (BANK {ev['wall']:.0f} + {svp_lbl} [SAH])"
+                        sig_trig = f"BOOKMAP L2 WALL {ev['wall']:.0f} + {svp_lbl} ({ticks_str} | SL {int(sl_pips_val)}p)"
+                        sig_badge = f"⭐ [BM A+ {d_str}] BANK {ev['wall']:.0f}"
+                    elif m_tier == "FOOTPRINT":
+                        fp_det = ev["modules"]["footprint"]["detail"]
+                        sig_id = f"fp_{now_ms}"
+                        sig_type = f"🎯 [FOOTPRINT] {snr_tag} ({fp_det} • {ticks_str})"
+                        sig_trig = f"FOOTPRINT {fp_det} ({ev['score']}/5 • SL {int(sl_pips_val)}p)"
+                        sig_badge = f"🎯 [FP {d_str}] {ev['fp_tag']}"
+                    elif m_tier == "CLUSTER":
+                        cl_det = ev["modules"]["cluster"]["detail"]
+                        sig_id = f"cl_{now_ms}"
+                        sig_type = f"🎯 [CLUSTER] {snr_tag} ({cl_det} • {ticks_str})"
+                        sig_trig = f"CLUSTER {cl_det} ({ev['score']}/5 • SL {int(sl_pips_val)}p)"
+                        sig_badge = f"🎯 [CL {d_str}] {cl_det}"
+                    elif m_tier == "DOM":
+                        dom_det = ev["modules"]["dom"]["detail"]
+                        sig_id = f"dom_{now_ms}"
+                        sig_type = f"⚡ [DOM IMBALANCE] {snr_tag} ({dom_det} • {ticks_str})"
+                        sig_trig = f"DOM L2 {dom_det} ({ev['score']}/5 • SL {int(sl_pips_val)}p)"
+                        sig_badge = f"⚡ [DOM {d_str}] {ev['dom_pct']:.0f}%"
+                    else:
+                        ln_det = ev["modules"]["lilin"]["detail"]
+                        sig_id = f"ln_{now_ms}"
+                        sig_type = f"🏆 [LILIN SNR] {ln_det} ({ticks_str})"
+                        sig_trig = f"LILIN SNR VALID {ln_det} ({ev['score']}/5 • SL {int(sl_pips_val)}p)"
+                        sig_badge = f"🏆 [LILIN {d_str}] {snr_tag}"
+
                     sig = {
                         "id": sig_id,
                         "timestamp": int(now),
@@ -5021,6 +5096,7 @@ class OrderFlowEngine:
                         "zone": zone_lbl,
                         "wall_lots": ev["wall"],
                         "badge": sig_badge,
+                        "module_tier": m_tier,
                         "consensus_5m": {
                             "score": ev["score"],
                             "ticks": ticks_str,
@@ -5354,8 +5430,10 @@ class OrderFlowEngine:
     def _signal_matches_autotrade_filter(self, sig: Dict[str, Any], filter_mode: str = "ALL") -> bool:
         if filter_mode == "A_PLUS":
             t_str = str(sig.get("type", "")).upper()
-            z_str = str(sig.get("zone", "")).upper()
-            return ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BANK " in t_str) or ("BANK " in z_str) or ("D1 " in z_str) or ("H8 " in z_str) or ("H4 " in z_str)
+            m_tier = str(sig.get("module_tier", "")).upper()
+            if m_tier:
+                return m_tier in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+")
+            return ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str)
         return True
 
     def _process_auto_trade_signals(self, p: float, now: float):
