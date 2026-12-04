@@ -2722,6 +2722,7 @@ class App {
   }
 
   _renderTape(trades) {
+    return; // v128.5: Tape module removed per user request (zero background tick CPU waste!)
     if (!this._tapeHistoryBuffer) this._tapeHistoryBuffer = [];
     if (trades && trades.length) {
       if (trades.length >= 25) {
