@@ -4537,7 +4537,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         }
         if (!this.signalsList.some(sig => sig.id === bs.id)) {
           let sigType = bs.type;
-          if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
+          if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
             if (bs.zone) {
               sigType = `🎯 [BOOKMAP] ${bs.zone}`;
             } else if (sigType) {
@@ -4545,7 +4545,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             } else {
               sigType = `🎯 [BOOKMAP] DEMAND/SUPPLY`;
             }
-          } else if (!sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆')) {
+          } else if (!sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
             sigType = `🎯 ${sigType}`;
           }
           this.addSignal({
