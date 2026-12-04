@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=128.4">
+  <link rel="stylesheet" href="/static/css/style.css?v=128.5">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -60,7 +60,7 @@
         <span>🌏</span>
         <span id="txtActiveSession">ASIA</span>
       </div>
-      <!-- v128.4: Live High-Impact USD News Freeze (-5m/+10m) Header Status Pill -->
+      <!-- v128.5: Live High-Impact USD News Freeze (-5m/+10m) Header Status Pill -->
       <div id="newsFreezeHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(239,68,68,0.18); border:1px solid #ef4444; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#fca5a5; font-weight:800; white-space:nowrap;" title="Beku Signal Automatik: 5 minit sebelum & 10 minit selepas berita merah USD (XAUUSD)">
         <span id="txtNewsFreezeHeader">❄️ BEKU NEWS</span>
       </div>
@@ -127,7 +127,7 @@
 
       <div class="chart-toolbar">
         <div class="chart-tools-left">
-          <!-- v128.4 Pilihan B Ultra-Clean Toolbar: Ray, Trend & Lapisan removed for maximum chart header space! -->
+          <!-- v128.5 Pilihan B Ultra-Clean Toolbar: Ray, Trend & Lapisan removed for maximum chart header space! -->
 
           <!-- Timeframe Selector (1-Click Buttons on Desktop, Compact Dropdown on Mobile <=768px) -->
           <span class="tool-tag" style="margin-left:2px; color:var(--gold-accent); font-weight:700;">TF:</span>
@@ -308,10 +308,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v128.4: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v128.5: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v128.4">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v128.5">
                 <span>🤖 AUTO-TRADE:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -352,9 +352,6 @@
             <option value="ALL">📡 Signal: ALL</option>
             <option value="A_PLUS">⭐ Signal: A+ Sahaja</option>
           </select>
-          <button class="dock-tab" data-tab="tape">
-            📜 Tape
-          </button>
           <!-- Bottom Dock Admin & Logout Access (Disebelah Modul Rekod Signal) -->
           <button class="dock-tab" id="btnAdminDock" style="display:inline-flex; align-items:center; gap:5px; color:#ffb703; font-weight:700; border:1px solid rgba(255,183,3,0.35); border-radius:4px; padding:3px 9px;" title="Buka Panel Pengurusan ID Pengguna (Admin)">
             <span>👑</span> ADMIN
@@ -362,22 +359,6 @@
           <button class="dock-tab" id="btnLogoutDock" style="display:inline-flex; align-items:center; gap:5px; color:#fb7185; font-weight:700; border:1px solid rgba(244,63,94,0.3); border-radius:4px; padding:3px 9px;" title="Log Keluar dari Akaun">
             <span>🚪</span> LOGOUT
           </button>
-          <!-- Feature 6: Tape Lot Size Filter -->
-          <div id="tapeFilterGroup" style="display:none; align-items:center; gap:2px; margin-left:8px;">
-            <span style="font-size:9.5px; color:#94a3b8; font-family:var(--font-mono);">Tapis:</span>
-            <button class="tool-btn tape-filter-btn active" data-minlot="0" style="padding:1px 5px; font-size:9px;">Semua</button>
-            <button class="tool-btn tape-filter-btn" data-minlot="1.0" style="padding:1px 5px; font-size:9px;">≥1.0L</button>
-            <button class="tool-btn tape-filter-btn" data-minlot="3.0" style="padding:1px 5px; font-size:9px;">≥3.0L</button>
-            <button class="tool-btn tape-filter-btn" data-minlot="5.0" style="padding:1px 5px; font-size:9px; color:#38bdf8; font-weight:800;">≥5.0L 🐋</button>
-
-            <span style="font-size:9.5px; color:#94a3b8; font-family:var(--font-mono); margin-left:6px;">Pihak:</span>
-            <button class="tool-btn tape-side-btn active" data-side="all" style="padding:1px 5px; font-size:9px;">Semua</button>
-            <button class="tool-btn tape-side-btn" data-side="buy" style="padding:1px 5px; font-size:9px; color:#00e676;">Buy</button>
-            <button class="tool-btn tape-side-btn" data-side="sell" style="padding:1px 5px; font-size:9px; color:#ff3366;">Sell</button>
-
-            <span id="tapeSpeedMeter" style="font-size:9px; color:#facc15; font-family:var(--font-mono); margin-left:6px; font-weight:700;" title="Kelajuan Transaksi Masa Nyata (Ticks Per Second)">⚡ 0 tps</span>
-            <button class="tool-btn" id="btnExportTapeCSV" style="padding:1px 6px; font-size:9px; color:#38bdf8; border-color:#38bdf8; margin-left:6px; font-weight:700; cursor:pointer;" title="Muat turun rekod transaksi ke format CSV / Excel">📥 CSV</button>
-          </div>
         </div>
         <div style="display:flex; align-items:center; gap:5px;">
           <button class="tool-btn" id="btnExpandDock" style="font-size:11px; padding:2px 7px; border-color:#ffd60a; color:#ffd60a; font-weight:800; cursor:pointer;" title="Besarkan Dock (50% Skrin)">⤢</button>
@@ -408,7 +389,7 @@
             </div>
           </div>
 
-          <!-- v128.4: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v128.5: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
@@ -499,23 +480,6 @@
             </table>
           </div>
         </div>
-        <!-- Tab 2: Tape -->
-        <div id="tabPaneTape" style="display:none;">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Masa</th>
-                <th>Harga ($)</th>
-                <th>Saiz (Lots)</th>
-                <th>Pihak (Aggressor)</th>
-                <th>Kategori</th>
-              </tr>
-            </thead>
-            <tbody id="tapeTableBody">
-              <!-- Dynamically populated -->
-            </tbody>
-          </table>
-        </div>
       </div>
     </section>
 
@@ -524,13 +488,13 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- v128.4: Legacy hidden modals purged for 35% faster DOM load -->
+  <!-- v128.5: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=128.4"></script>
-  <script src="/static/js/footprint.js?v=128.4"></script>
-  <script src="/static/js/dom.js?v=128.4"></script>
-  <script src="/static/js/app.js?v=128.4"></script>
+  <script src="/static/js/bookmap.js?v=128.5"></script>
+  <script src="/static/js/footprint.js?v=128.5"></script>
+  <script src="/static/js/dom.js?v=128.5"></script>
+  <script src="/static/js/app.js?v=128.5"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -672,7 +636,7 @@
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=128.4').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=128.5').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
