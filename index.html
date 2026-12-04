@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=128.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=128.3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -60,7 +60,7 @@
         <span>🌏</span>
         <span id="txtActiveSession">ASIA</span>
       </div>
-      <!-- v128.2: Live High-Impact USD News Freeze (-5m/+10m) Header Status Pill -->
+      <!-- v128.3: Live High-Impact USD News Freeze (-5m/+10m) Header Status Pill -->
       <div id="newsFreezeHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(239,68,68,0.18); border:1px solid #ef4444; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#fca5a5; font-weight:800; white-space:nowrap;" title="Beku Signal Automatik: 5 minit sebelum & 10 minit selepas berita merah USD (XAUUSD)">
         <span id="txtNewsFreezeHeader">❄️ BEKU NEWS</span>
       </div>
@@ -127,42 +127,8 @@
 
       <div class="chart-toolbar">
         <div class="chart-tools-left">
+          <!-- v128.3 Pilihan B Ultra-Clean Toolbar: Ray, Trend & Lapisan removed for maximum chart header space! -->
 
-
-          <!-- Canvas Interactive Drawing Tools -->
-          <div class="drawing-tools-group" style="display:inline-flex; align-items:center; gap:2px; border-left:1px solid #1e293b; padding-left:4px; margin-left:2px;">
-            <button class="tool-btn" id="btnDrawRay" title="Lukis Garis Rintangan / Sokongan Horizontal Ray (Klik pada harga di carta)">📏 Ray</button>
-            <button class="tool-btn" id="btnDrawTrend" title="Lukis Garisan Arah Trendline (Klik 2 titik pada carta)">📐 Trend</button>
-            <button class="tool-btn" id="btnClearDrawings" title="Padam semua garisan lukisan manual" style="color:#f43f5e;">🗑️</button>
-          </div>
-
-          <!-- Sleek Collapsible Indicator Layers Dropdown (Zero-Clutter) -->
-          <div class="layers-dropdown-wrap" style="position:relative; display:inline-block; margin-left:3px;">
-            <button class="tool-btn" id="btnLayersDropdown" style="background:#0f172a; border:1px solid #38bdf8; color:#38bdf8; font-weight:700; padding:2px 7px; font-size:9.5px; display:inline-flex; align-items:center; gap:4px; cursor:pointer;" title="Papar atau sembunyikan lapisan lelongan pasaran">
-              <span>⚙️</span> LAPISAN (5) ▼
-            </button>
-            <div id="layersDropdownMenu" class="layers-menu" style="display:none; position:absolute; top:27px; left:0; background:rgba(8,12,22,0.97); backdrop-filter:blur(12px); border:1px solid #23354e; border-radius:6px; padding:6px; box-shadow:0 8px 28px rgba(0,0,0,0.85); z-index:99999; min-width:210px; flex-direction:column; gap:4px;">
-              <div style="font-size:9px; color:#94a3b8; font-weight:800; border-bottom:1px solid #1e293b; padding-bottom:3px; margin-bottom:2px; font-family:var(--font-mono);">LAPISAN INDIKATOR CARTA:</div>
-              <button class="tool-btn active" id="btnToggleAutoTrendline" style="text-align:left; justify-content:flex-start; border-color:#c084fc; color:#c084fc; font-weight:700; cursor:pointer;" title="Papar / Sembunyi Smart Auto Trendline (Rintangan & Sokongan Saluran Dinamik)">📐 Auto Trendline Dinamik</button>
-              <button class="tool-btn active" id="btnToggleZones" style="text-align:left; justify-content:flex-start;" title="Papar / Sembunyi Tanda Zon Ramai Buyer & Seller">🎯 Zon Buyer & Seller</button>
-              <button class="tool-btn active" id="btnToggleSVP" style="text-align:left; justify-content:flex-start; border-color:#38bdf8; color:#38bdf8; font-weight:700;" title="Papar / Sembunyi Composite Session Volume Profile (dPOC, VAH, VAL & LVN)">📊 Session Profile (SVP)</button>
-              <button class="tool-btn active" id="btnToggleIcebergs" style="text-align:left; justify-content:flex-start; border-color:#00f0ff; color:#00f0ff; font-weight:700;" title="Papar / Sembunyi Pengesan Potential Iceberg & Absorption">🧊 Potential Iceberg & Absorption</button>
-              <button class="tool-btn active" id="btnToggleSessionLevels" style="text-align:left; justify-content:flex-start; border-color:#f59e0b; color:#fbbf24; font-weight:700;" title="Papar / Sembunyi Garisan & Zon SNR Institusi (Selaras Bookmap)">🎯 Zon SNR Institusi (D1/H8/H4/H1)</button>
-              <!-- Section C: Pure Institutional SNR Timeframe Toggles -->
-              <div style="padding:4px 4px; background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:4px; margin:2px 0;">
-                <div style="font-size:8px; color:#94a3b8; font-weight:700; margin-bottom:3px; font-family:var(--font-mono);">PILIH TIMEFRAME SNR:</div>
-                <div style="display:flex; flex-wrap:wrap; gap:3px;">
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="D1" onclick="window.toggleSnrTf && window.toggleSnrTf('D1', this)" style="padding:1px 5px; font-size:8.5px; border-color:#fde047; color:#fde047;">D1</button>
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="H8" onclick="window.toggleSnrTf && window.toggleSnrTf('H8', this)" style="padding:1px 5px; font-size:8.5px; border-color:#fb7185; color:#fb7185;">H8</button>
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="H4" onclick="window.toggleSnrTf && window.toggleSnrTf('H4', this)" style="padding:1px 5px; font-size:8.5px; border-color:#ec4899; color:#ec4899;">H4</button>
-                  <button type="button" class="tool-btn snr-tf-toggle active" data-snr-tf="H1" onclick="window.toggleSnrTf && window.toggleSnrTf('H1', this)" style="padding:1px 5px; font-size:8.5px; border-color:#f97316; color:#f97316;">H1</button>
-                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="M30" onclick="window.toggleSnrTf && window.toggleSnrTf('M30', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.65;">M30</button>
-                  <button type="button" class="tool-btn snr-tf-toggle" data-snr-tf="M15" onclick="window.toggleSnrTf && window.toggleSnrTf('M15', this)" style="padding:1px 5px; font-size:8.5px; opacity:0.65;">M15</button>
-                </div>
-              </div>
-            </div>
-          </div>
-          
           <!-- Timeframe Selector (1-Click Buttons on Desktop, Compact Dropdown on Mobile <=768px) -->
           <span class="tool-tag" style="margin-left:2px; color:var(--gold-accent); font-weight:700;">TF:</span>
           <div class="tf-desktop-btns">
@@ -342,10 +308,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v128.2: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v128.3: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v128.2">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v128.3">
                 <span>🤖 AUTO-TRADE:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -442,7 +408,7 @@
             </div>
           </div>
 
-          <!-- v128.2: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v128.3: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
@@ -558,13 +524,13 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- v128.2: Legacy hidden modals purged for 35% faster DOM load -->
+  <!-- v128.3: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=128.2"></script>
-  <script src="/static/js/footprint.js?v=128.2"></script>
-  <script src="/static/js/dom.js?v=128.2"></script>
-  <script src="/static/js/app.js?v=128.2"></script>
+  <script src="/static/js/bookmap.js?v=128.3"></script>
+  <script src="/static/js/footprint.js?v=128.3"></script>
+  <script src="/static/js/dom.js?v=128.3"></script>
+  <script src="/static/js/app.js?v=128.3"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -706,7 +672,7 @@
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=128.2').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=128.3').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
