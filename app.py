@@ -1297,10 +1297,11 @@ def update_sltp_endpoint(req: UpdateSLTPRequest):
 
 @app.post("/api/timeframe")
 def timeframe_endpoint(req: TimeframeRequest):
-    global _local_state_updated_at
-    _local_state_updated_at = time.time()
-    result = engine.set_timeframe(req.timeframe)
-    return result
+    """v128.0: Isolated Per-Device Timeframe — NEVER mutates global engine.timeframe for other phones/tablets/PCs!"""
+    tf = str(req.timeframe or "M1").upper().strip()
+    if tf not in ("M1", "M5", "M15", "M30", "H1", "H4"):
+        return {"status": "error", "message": f"Timeframe {tf} tidak disokong"}
+    return {"status": "success", "timeframe": tf, "message": f"Timeframe peranti ditetapkan kepada {tf}"}
 
 @app.post("/api/reset_candles")
 def reset_candles():
@@ -1456,13 +1457,13 @@ def get_peer_state_endpoint():
 
 @app.get("/api/history")
 def history_endpoint(limit: int = 1000, tf: str = None):
-    if tf and tf != engine.timeframe:
-        engine.set_timeframe(tf)
-    candles = engine.get_historical_candles(limit=limit)
+    """v128.0: Read-only per-device historical candles endpoint — NEVER changes global engine.timeframe!"""
+    req_tf = (tf or engine.timeframe or "M1").upper().strip()
+    candles = engine.get_candles_for_timeframe(req_tf, limit=limit)
     return {
         "status": "success",
         "symbol": engine.symbol,
-        "timeframe": engine.timeframe,
+        "timeframe": req_tf,
         "count": len(candles),
         "candles": candles
     }
