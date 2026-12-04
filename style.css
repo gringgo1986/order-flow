@@ -251,10 +251,26 @@ header.app-header {
 .main-workspace {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 255px;
+  grid-template-columns: 1fr 222px;
   grid-template-rows: 1fr 210px;
   overflow: hidden;
   position: relative;
+}
+
+/* v128.1 Tablet Slim DOM Sidebar (901px - 1200px): Maximizes chart space on iPad/Android tablets! */
+@media (max-width: 1200px) and (min-width: 901px) {
+  .main-workspace {
+    grid-template-columns: 1fr 196px;
+  }
+  .trading-sidebar .panel-header {
+    padding: 0 6px;
+    font-size: 9.5px;
+  }
+  .trading-sidebar .dom-header,
+  .trading-sidebar .dom-row {
+    grid-template-columns: 1fr 58px 1fr !important;
+    font-size: 10px;
+  }
 }
 
 /* Chart Container */
@@ -1175,7 +1191,7 @@ canvas#cvdCanvas {
 .dom-row {
   height: 20px !important;
   font-size: 10px !important;
-  grid-template-columns: 1fr 74px 1fr !important;
+  grid-template-columns: 1fr 64px 1fr !important;
 }
 
 .dom-center-spread {
@@ -1373,7 +1389,7 @@ header.app-header {
     position: absolute !important;
     top: 0 !important;
     right: 0 !important;
-    width: min(260px, 88vw) !important;
+    width: min(212px, 76vw) !important;
     height: 100% !important;
     z-index: 200 !important;
     box-shadow: -6px 0 28px rgba(0, 0, 0, 0.88), 0 0 16px rgba(0, 240, 255, 0.25) !important;
