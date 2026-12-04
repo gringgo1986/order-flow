@@ -4570,7 +4570,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             highestTPTier: bs.highest_tp_tier,
             isBEActive: bs.is_be_active,
             fromBackend: true,
-            slPips: 50,
+            slPips: bs.sl_pips || (bs.price && (bs.initial_sl || bs.sl) ? Math.round(Math.abs(bs.price - (bs.initial_sl || bs.sl)) * 10) : 60),
             tpPips: 50
           });
         }
@@ -4622,7 +4622,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         if (this.audioEnabled) this.playInstitutionalChime('BUY');
       }
 
-      // 3. EXIT REVERSALS: BE or SL
+      // 3. EXIT REVERSALS: BE or Dynamic SL (v126.1: honors each signal's exact 60p H1 / 75p H4-D1 SL!)
+      const sigSlPips = Math.max(25, Math.round(Math.abs(entry - sig.slPrice) * 10) || sig.slPips || 60);
       if (sig.isBEActive && gainPips <= 0.0 && !sig.status.startsWith('WIN') && sig.status !== 'BE') {
         sig.status = 'BE';
         sig.closePrice = entry;
@@ -4630,13 +4631,13 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         sig.resultPips = 0.0;
         hasChange = true;
         this.showToast(`🛡️ ISYARAT #${sig.id} (${sig.direction}) KENA BE! Modal Selamat (+0 pip).`);
-      } else if (!sig.isBEActive && gainPips <= -50.0 && !sig.status.startsWith('WIN') && sig.status !== 'LOSS') {
+      } else if (!sig.isBEActive && gainPips <= -sigSlPips && !sig.status.startsWith('WIN') && sig.status !== 'LOSS') {
         sig.status = 'LOSS';
         sig.closePrice = sig.slPrice;
         sig.closedAt = Date.now();
-        sig.resultPips = -50.0;
+        sig.resultPips = -sigSlPips;
         hasChange = true;
-        this.showToast(`⚠️ ISYARAT #${sig.id} (${sig.direction}) KALAH! Hit SL (-50 pip)`);
+        this.showToast(`⚠️ ISYARAT #${sig.id} (${sig.direction}) KALAH! Hit SL (-${sigSlPips} pip)`);
         if (this.audioEnabled) this.playInstitutionalChime('SELL');
       }
     });
