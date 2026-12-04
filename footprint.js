@@ -1083,8 +1083,52 @@ class FootprintRenderer {
     }
   }
 
-  mergeLiveCandles(snapshotCandles) {
+  mergeLiveCandles(snapshotCandles, snapshot = null) {
     if (!Array.isArray(snapshotCandles) || snapshotCandles.length === 0) return;
+    const localTf = String(this.timeframe || 'M1').toUpperCase();
+    const srvTf = String((snapshot && snapshot.timeframe) || 'M1').toUpperCase();
+
+    // v128.0: STRICT PER-DEVICE TIMEFRAME ISOLATION!
+    // If server broadcasts M1 while this Phone/Tablet/PC is viewing M5/M15/M30/H1/H4,
+    // NEVER dump server's M1 candles into this.allCandles! Instead, update ONLY the live forming bar cleanly!
+    if (localTf !== srvTf && this.allCandles && this.allCandles.length > 0) {
+      const tfSecMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400 };
+      const tfSec = tfSecMap[localTf] || 60;
+      const liveP = Number((snapshot && (snapshot.last_price || snapshot.bid)) || snapshotCandles[snapshotCandles.length - 1].close || 0);
+      if (liveP <= 100) return;
+      const nowSec = Math.floor(((snapshot && snapshot.server_time_ms) || Date.now()) / 1000);
+      const barBucket = Math.floor(nowSec / tfSec) * tfSec;
+      const lastBar = this.allCandles[this.allCandles.length - 1];
+      const srvCur = (snapshot && snapshot.current_candle) || snapshotCandles[snapshotCandles.length - 1];
+      const tickDelta = Number((srvCur && srvCur.delta) || 0);
+
+      if (lastBar && lastBar.time === barBucket) {
+        lastBar.close = +liveP.toFixed(2);
+        if (liveP > lastBar.high) lastBar.high = +liveP.toFixed(2);
+        if (liveP < lastBar.low) lastBar.low = +liveP.toFixed(2);
+        lastBar.volume = Math.max(Number(lastBar.volume || 0), Number(lastBar.volume || 0) + 0.25);
+        if (Math.abs(tickDelta) > 0) lastBar.delta = +(Number(lastBar.delta || 0) * 0.92 + tickDelta * 0.08).toFixed(1);
+      } else if (!lastBar || barBucket > lastBar.time) {
+        this.allCandles.push({
+          time: barBucket,
+          open: +liveP.toFixed(2),
+          high: +liveP.toFixed(2),
+          low: +liveP.toFixed(2),
+          close: +liveP.toFixed(2),
+          volume: 10.0,
+          delta: 0.0,
+          min_delta: 0.0,
+          max_delta: 0.0,
+          poc: +liveP.toFixed(2),
+          clusters: {},
+          stacked_buy: [],
+          stacked_sell: []
+        });
+        if (this.allCandles.length > 1500) this.allCandles = this.allCandles.slice(-1500);
+      }
+      return;
+    }
+
     if (!this.allCandles || this.allCandles.length === 0) {
       this.allCandles = snapshotCandles.slice();
       return;
@@ -1289,9 +1333,9 @@ class FootprintRenderer {
     if (!this.width || !this.height) return;
     const ctx = this.ctx;
 
-    // Merge incoming snapshot candles into full history buffer
+    // Merge incoming snapshot candles into full history buffer (v128.0: TF-isolated!)
     if (snapshot && snapshot.candles) {
-      this.mergeLiveCandles(snapshot.candles);
+      this.mergeLiveCandles(snapshot.candles, snapshot);
     }
 
     // Determine active candles array (Replay slice vs full deep history buffer)
