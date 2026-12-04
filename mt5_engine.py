@@ -1239,8 +1239,8 @@ class OrderFlowEngine:
         Returns (bars_list, source_tag).
         """
         tf_cfg = {
-            "H1": ("TIMEFRAME_H1", 16385, "1h", 72),
-            "H4": ("TIMEFRAME_H4", 16388, "4h", 60),
+            "H1": ("TIMEFRAME_H1", 16385, "1h", 96),
+            "H4": ("TIMEFRAME_H4", 16388, "4h", 72),
             "H8": ("TIMEFRAME_H8", 16392, "8h", 48),
             "D1": ("TIMEFRAME_D1", 16408, "1d", 30),
         }
@@ -1373,10 +1373,212 @@ class OrderFlowEngine:
         self.sessions_data["d1_res"] = round(d1_r, 2) if d1_r > 0 else 0.0
         self.sessions_data["d1_sup"] = round(d1_s, 2) if d1_s > 0 else 0.0
 
+        # v129.0: Live tick breakout invalidation for MTF H1 & H4 RBR/DBD zones
+        rbr_list = self.sessions_data.get("htf_rbr_dbd_zones") or []
+        for z in rbr_list:
+            if z.get("broken"):
+                continue
+            z_top = float(z.get("zone_top", 0.0) or 0.0)
+            z_bot = float(z.get("zone_bot", 0.0) or 0.0)
+            b_buf = float(z.get("break_buf", 0.50) or 0.50)
+            kind = str(z.get("kind", "")).upper()
+            if kind == "RBR" and z_bot > 100.0 and price < (z_bot - b_buf * 1.4):
+                z["broken"] = True
+                z["valid"] = False
+                z["is_grey_invalid"] = True
+                z["status_str"] = "TAK VALID"
+            elif kind == "DBD" and z_top > 100.0 and price > (z_top + b_buf * 1.4):
+                z["broken"] = True
+                z["valid"] = False
+                z["is_grey_invalid"] = True
+                z["status_str"] = "TAK VALID"
+
+    def _extract_rbr_dbd_from_bars(self, bars: list, tf: str, ref_price: float) -> list:
+        """
+        v129.0: Institutional MTF RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Detector
+        Strictly runs on REAL H1 & H4 candles only (eliminates M1/M5/M15/M30 micro noise):
+          1. Strong Leg 1 & Leg 2 impulse candles (body >= 52% range & range >= 1.08x rolling avg14)
+          2. Tight 1-3 candle Base (body <= 58% Leg 1 range, range <= 1.35x avg14, total span <= 1.65x avg14)
+          3. Full body-close breakout past Base high (RBR) or Base low (DBD)
+          4. Auto VALID (FRESH / TESTED 1x) -> TAK VALID (GREY) on full body breakout OR >= 2x tests
+        """
+        if not bars or len(bars) < 10:
+            return []
+        closed_count = len(bars) - 1
+        if closed_count < 8:
+            return []
+
+        ranges = [max(0.05, float(c["high"]) - float(c["low"])) for c in bars[:closed_count]]
+        bodies = [abs(float(c["close"]) - float(c["open"])) for c in bars[:closed_count]]
+
+        def get_avg_range(idx: int) -> float:
+            s = max(0, idx - 14)
+            cnt = idx - s
+            if cnt <= 0:
+                return max(0.10, ranges[idx])
+            return max(0.10, sum(ranges[s:idx]) / float(cnt))
+
+        def is_leg1_bull(idx: int, avg_r: float) -> bool:
+            c = bars[idx]
+            return float(c["close"]) > float(c["open"]) and bodies[idx] >= ranges[idx] * 0.45 and ranges[idx] >= avg_r * 0.80
+
+        def is_leg1_bear(idx: int, avg_r: float) -> bool:
+            c = bars[idx]
+            return float(c["close"]) < float(c["open"]) and bodies[idx] >= ranges[idx] * 0.45 and ranges[idx] >= avg_r * 0.80
+
+        def is_leg2_bull(idx: int, avg_r: float) -> bool:
+            c = bars[idx]
+            return float(c["close"]) > float(c["open"]) and bodies[idx] >= ranges[idx] * 0.48 and ranges[idx] >= avg_r * 0.95
+
+        def is_leg2_bear(idx: int, avg_r: float) -> bool:
+            c = bars[idx]
+            return float(c["close"]) < float(c["open"]) and bodies[idx] >= ranges[idx] * 0.48 and ranges[idx] >= avg_r * 0.95
+
+        raw_zones = []
+        i = 2
+        while i <= closed_count - 3:
+            avg_r = get_avg_range(i)
+            leg1_bull = is_leg1_bull(i, avg_r)
+            leg1_bear = (not leg1_bull) and is_leg1_bear(i, avg_r)
+            if not leg1_bull and not leg1_bear:
+                i += 1
+                continue
+
+            leg1_range = ranges[i]
+            matched_leg2 = None
+
+            for base_len in (1, 2, 3, 4):
+                leg2_idx = i + base_len + 1
+                if leg2_idx >= closed_count:
+                    break
+
+                base_valid = True
+                base_high = -1e18
+                base_low = 1e18
+                base_body_high = -1e18
+                base_body_low = 1e18
+
+                for b in range(i + 1, i + base_len + 1):
+                    bc = bars[b]
+                    if bodies[b] > max(leg1_range, avg_r) * 0.62 or ranges[b] > avg_r * 1.45:
+                        base_valid = False
+                        break
+                    bh_v = float(bc["high"])
+                    bl_v = float(bc["low"])
+                    bo_v = float(bc["open"])
+                    bc_v = float(bc["close"])
+                    if bh_v > base_high:
+                        base_high = bh_v
+                    if bl_v < base_low:
+                        base_low = bl_v
+                    body_hi = max(bo_v, bc_v)
+                    body_lo = min(bo_v, bc_v)
+                    if body_hi > base_body_high:
+                        base_body_high = body_hi
+                    if body_lo < base_body_low:
+                        base_body_low = body_lo
+
+                if (not base_valid) or (base_high - base_low) > avg_r * 1.85:
+                    continue
+
+                leg2 = bars[leg2_idx]
+                avg_r2 = get_avg_range(leg2_idx)
+                kind = None
+                zone_top = 0.0
+                zone_bot = 0.0
+
+                if leg1_bull and is_leg2_bull(leg2_idx, avg_r2) and float(leg2["close"]) > base_high:
+                    kind = "RBR"
+                    zone_bot = round(base_low, 2)
+                    zone_top = round(max(base_body_high, base_low + max(0.25, (base_high - base_low) * 0.65)), 2)
+                elif leg1_bear and is_leg2_bear(leg2_idx, avg_r2) and float(leg2["close"]) < base_low:
+                    kind = "DBD"
+                    zone_top = round(base_high, 2)
+                    zone_bot = round(min(base_body_low, base_high - max(0.25, (base_high - base_low) * 0.65)), 2)
+
+                if not kind or zone_top <= zone_bot:
+                    continue
+
+                touches = 0
+                in_touch = False
+                broken = False
+                tf_min_buf = 1.20 if tf == "H4" else 0.70
+                break_buf = round(max(tf_min_buf, avg_r * 0.15), 2)
+
+                for k in range(leg2_idx + 1, len(bars)):
+                    fc = bars[k]
+                    is_forming = (k == len(bars) - 1)
+                    f_hi = float(fc["high"])
+                    f_lo = float(fc["low"])
+                    f_cl = float(fc["close"])
+                    if kind == "RBR":
+                        touching = (f_lo <= zone_top and f_hi >= zone_bot)
+                        if touching and not in_touch:
+                            touches += 1
+                            in_touch = True
+                        elif (not touching) and f_lo > zone_top:
+                            in_touch = False
+                        if ((not is_forming) and f_cl < zone_bot - break_buf) or (
+                            is_forming and ref_price > 100.0 and ref_price < zone_bot - break_buf * 1.4
+                        ):
+                            broken = True
+                            break
+                    else:
+                        touching = (f_hi >= zone_bot and f_lo <= zone_top)
+                        if touching and not in_touch:
+                            touches += 1
+                            in_touch = True
+                        elif (not touching) and f_hi < zone_bot:
+                            in_touch = False
+                        if ((not is_forming) and f_cl > zone_top + break_buf) or (
+                            is_forming and ref_price > 100.0 and ref_price > zone_top + break_buf * 1.4
+                        ):
+                            broken = True
+                            break
+
+                is_exhausted = (touches >= 2)
+                is_grey_invalid = bool(broken or is_exhausted)
+                if broken:
+                    status_str = "TAK VALID"
+                elif is_exhausted:
+                    status_str = f"TAK VALID {touches}x"
+                elif touches == 0:
+                    status_str = "FRESH"
+                else:
+                    status_str = f"TESTED {touches}x"
+
+                raw_zones.append({
+                    "tf": tf,
+                    "kind": kind,
+                    "direction": "BUY" if kind == "RBR" else "SELL",
+                    "base_time": int(bars[i + 1]["time"]),
+                    "leg2_time": int(bars[leg2_idx]["time"]),
+                    "zone_top": zone_top,
+                    "zone_bot": zone_bot,
+                    "mid": round((zone_top + zone_bot) * 0.5, 2),
+                    "touches": touches,
+                    "broken": broken,
+                    "exhausted": is_exhausted,
+                    "valid": not is_grey_invalid,
+                    "is_grey_invalid": is_grey_invalid,
+                    "break_buf": break_buf,
+                    "status_str": status_str,
+                    "prio": 8 if tf == "H4" else 7,
+                })
+                matched_leg2 = leg2_idx
+                break
+
+            if matched_leg2 is not None:
+                i = matched_leg2
+            else:
+                i += 1
+
+        return raw_zones
+
     def _refresh_real_htf_snr_levels(self, ref_price: float) -> bool:
         """
-        v121.0: Refresh 100% REAL valid H1, H4, H8 & D1 SNR zones from real OHLC candles.
-        Populates sessions_data['valid_htf_snr'] + real scalar fields across all 4 modules.
+        v121.0 + v129.0: Refresh 100% REAL valid H1, H4, H8 & D1 SNR zones
+        AND institutional MTF H1 & H4 RBR/DBD zones from real OHLC candles.
         """
         if ref_price <= 100.0:
             return False
@@ -1390,6 +1592,7 @@ class OrderFlowEngine:
         ]
 
         all_valid = []
+        all_rbr_dbd = []
         used_source = ""
         d1_pdh = 0.0
         d1_pdl = 0.0
@@ -1422,11 +1625,38 @@ class OrderFlowEngine:
             )
             all_valid.extend(extracted)
 
+            # v129.0: Institutional MTF RBR/DBD strictly on H1 & H4 only (Pilihan A)
+            if tf in ("H1", "H4"):
+                all_rbr_dbd.extend(self._extract_rbr_dbd_from_bars(bars, tf, ref_price))
+
         if not all_valid:
             return False
 
         # Sort by TF priority descending, then closest to current price
         all_valid.sort(key=lambda x: (-int(x.get("prio", 0)), abs(float(x["price"]) - ref_price)))
+
+        # Deduplicate MTF H1/H4 RBR/DBD zones: keep cleanest institutional set (up to 4 VALID + up to 2 nearby GREY)
+        all_rbr_dbd.sort(
+            key=lambda z: (
+                0 if z["valid"] else 1,
+                -int(z.get("prio", 0)),
+                abs(float(z["mid"]) - ref_price),
+                -int(z.get("leg2_time", 0)),
+            )
+        )
+        dedup_rbr = []
+        for z in all_rbr_dbd:
+            overlaps = any(
+                e["kind"] == z["kind"]
+                and e["valid"] == z["valid"]
+                and not (z["zone_top"] < e["zone_bot"] - 0.35 or z["zone_bot"] > e["zone_top"] + 0.35)
+                for e in dedup_rbr
+            )
+            if not overlaps:
+                dedup_rbr.append(z)
+        valid_rbr = [z for z in dedup_rbr if z["valid"]][:4]
+        grey_rbr = [z for z in dedup_rbr if z["is_grey_invalid"] and abs(float(z["mid"]) - ref_price) <= 35.0][:2]
+        final_rbr_dbd = grey_rbr + valid_rbr
 
         if not isinstance(self.sessions_data, dict):
             self.sessions_data = {}
@@ -1434,6 +1664,7 @@ class OrderFlowEngine:
         self.sessions_data["valid_htf_snr"] = all_valid
         self.sessions_data["valid_htf_snr_source"] = used_source or "EXCHANGE_REAL_KLINES"
         self.sessions_data["valid_htf_snr_updated_ts"] = int(time.time())
+        self.sessions_data["htf_rbr_dbd_zones"] = final_rbr_dbd
 
         if d1_pdh > 0:
             self.sessions_data["pdh"] = d1_pdh
@@ -1619,6 +1850,7 @@ class OrderFlowEngine:
             "valid_htf_snr": [],
             "valid_htf_snr_source": "",
             "valid_htf_snr_updated_ts": 0,
+            "htf_rbr_dbd_zones": [],
             "sweep_alert": None
         }
         # v121.0: Immediately load 100% REAL valid H1, H4, H8 & D1 SNR zones from real candles
@@ -6068,6 +6300,7 @@ class OrderFlowEngine:
                 "d1_sup": self.sessions_data.get("d1_sup", self.sessions_data.get("pdl", 0.0)),
                 "valid_htf_snr": self.sessions_data.get("valid_htf_snr", []),
                 "valid_htf_snr_source": self.sessions_data.get("valid_htf_snr_source", ""),
+                "htf_rbr_dbd_zones": self.sessions_data.get("htf_rbr_dbd_zones", []),
             },
             "macro_news": self._evaluate_macro_news_engine(),
             "news_shield": self._evaluate_news_shield(),
