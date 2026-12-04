@@ -3655,10 +3655,12 @@ class FootprintRenderer {
     const histPaneH = (this.height && this.height > 360) ? 34 : 0; // Official Video-1 Delta/Momentum Sub-Histogram!
 
     const isNarrow = (this.width && this.width < 600);
-    const volColW = isNarrow ? 54 : 94;
-    const deltaColW = isNarrow ? 40 : 54;
-    const priceColW = isNarrow ? 54 : 68;
-    const rightPanelW = volColW + deltaColW + priceColW; // 216px full 3-column grey panel flush to right edge
+    const isTabletW = (this.width && this.width >= 600 && this.width < 960);
+    // v128.2: Slimmed Composite Pro 3-Column Panel (+62px to +82px extra chart width on Desktop/Tablet/Mobile!)
+    const volColW = isNarrow ? 40 : (isTabletW ? 48 : 58);
+    const deltaColW = isNarrow ? 30 : (isTabletW ? 34 : 40);
+    const priceColW = isNarrow ? 48 : (isTabletW ? 52 : 56);
+    const rightPanelW = volColW + deltaColW + priceColW; // 118px mobile | 134px tablet | 154px desktop
     const chartW = Math.max(180, this.width - rightPanelW);
     const chartH = Math.max(140, this.height - topHeaderH - bottomStripH - histPaneH);
 
@@ -3975,17 +3977,17 @@ class FootprintRenderer {
     ctx.lineWidth = 1;
     ctx.strokeRect(chartW + 0.5, 0.5, rightPanelW - 1, topHeaderH - 1);
 
-    // v125.0: Crisp Institutional 3-Column Header inside Top-Right Grey Panel (VOL | Δ | HARGA)
+    // v128.2: Crisp Slim 3-Column Header inside Top-Right Grey Panel (VOL | Δ | HARGA)
     const hdrTitleY = topHeaderH - 18;
     ctx.fillStyle = '#1f2937';
-    ctx.font = 'bold 9.5px "Inter", sans-serif';
+    ctx.font = `bold ${rightPanelW < 140 ? 8.2 : 8.8}px "Inter", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('PROFIL KOMPOSIT PRO', chartW + rightPanelW / 2, 16);
-    ctx.font = '600 8px "JetBrains Mono", monospace';
+    ctx.fillText(rightPanelW < 140 ? 'PROFIL PRO' : 'PROFIL KOMPOSIT', chartW + rightPanelW / 2, 15);
+    ctx.font = '600 7.2px "JetBrains Mono", monospace';
     ctx.fillStyle = '#334155';
-    const filtTag = this.cdClusterFilter === 'whale10' ? 'JERUNG 10%' : (this.cdClusterFilter === 'top25' ? 'TOP 25%' : 'SEMUA SEL');
-    ctx.fillText(`cVA 70% • ${filtTag}`, chartW + rightPanelW / 2, 33);
+    const filtTag = this.cdClusterFilter === 'whale10' ? 'JERUNG 10%' : (this.cdClusterFilter === 'top25' ? 'TOP 25%' : 'SEMUA');
+    ctx.fillText(`cVA70 • ${filtTag}`, chartW + rightPanelW / 2, 32);
 
     // Bottom sub-header bar labeling the 3 exact columns below
     ctx.fillStyle = '#b9bfc7';
@@ -4000,10 +4002,10 @@ class FootprintRenderer {
     ctx.lineTo(chartW + volColW + deltaColW + 0.5, topHeaderH);
     ctx.stroke();
 
-    ctx.font = 'bold 8.5px "Inter", sans-serif';
+    ctx.font = 'bold 7.8px "Inter", sans-serif';
     ctx.fillStyle = '#0f172a';
     ctx.fillText('VOL', chartW + volColW / 2, hdrTitleY + 9);
-    ctx.fillText('DELTA Δ', chartW + volColW + deltaColW / 2, hdrTitleY + 9);
+    ctx.fillText(deltaColW < 38 ? 'Δ' : 'DELTA', chartW + volColW + deltaColW / 2, hdrTitleY + 9);
     ctx.fillText('HARGA', chartW + volColW + deltaColW + priceColW / 2, hdrTitleY + 9);
 
     const dateY = rowVolH + rowDeltaH;
