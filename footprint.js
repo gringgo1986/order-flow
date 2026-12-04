@@ -1094,7 +1094,7 @@ class FootprintRenderer {
     // If server broadcasts M1 while this Phone/Tablet/PC is viewing M5/M15/M30/H1/H4,
     // NEVER dump server's M1 candles into this.allCandles! Instead, update ONLY the live forming bar cleanly!
     if (localTf !== srvTf && this.allCandles && this.allCandles.length > 0) {
-      const tfSecMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400 };
+      const tfSecMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
       const tfSec = tfSecMap[localTf] || 60;
       const liveP = Number((snapshot && (snapshot.last_price || snapshot.bid)) || snapshotCandles[snapshotCandles.length - 1].close || 0);
       if (liveP <= 100) return;
@@ -2672,7 +2672,9 @@ class FootprintRenderer {
     const deltaSign = barNetDelta > 0 ? '+' : '';
     const d = new Date((rawCandle.time || Date.now() / 1000) * 1000);
     const pad2 = (n) => String(n).padStart(2, '0');
-    const timeStr = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    const timeStr = (String(this.timeframe || '').toUpperCase() === 'D1')
+      ? `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`
+      : `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 
     ctx.fillStyle = isLive ? 'rgba(22, 34, 52, 0.96)' : 'rgba(17, 20, 26, 0.94)';
     ctx.fillRect(x + 2, footerY, Math.max(10, this.candleWidth - 2), footerH);
@@ -3066,11 +3068,14 @@ class FootprintRenderer {
       const tSkip = c._fpTimeSkip || 1;
       if ((i % tSkip === 0) || c._fpIsLive) {
         const dt = new Date((c.time || Date.now() / 1000) * 1000);
+        const dtLbl = (String(this.timeframe || '').toUpperCase() === 'D1')
+          ? `${pad2(dt.getDate())}/${pad2(dt.getMonth() + 1)}`
+          : `${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`;
         ctx.font = `${c._fpIsLive ? 'bold ' : '600 '}7.6px "Inter", sans-serif`;
         ctx.fillStyle = c._fpIsLive ? '#facc15' : '#94a3b8';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText(`${pad2(dt.getHours())}:${pad2(dt.getMinutes())}`, cx, topY + rowH * 5 + 6.5);
+        ctx.fillText(dtLbl, cx, topY + rowH * 5 + 6.5);
       }
     }
 
@@ -4138,7 +4143,9 @@ class FootprintRenderer {
 
       if (i % timeSkip === 0 || (isLastBar && w >= 26)) {
         const tObj = new Date((pBar.c.time || Math.floor(Date.now() / 1000)) * 1000);
-        const tStr = `${pad2(tObj.getHours())}:${pad2(tObj.getMinutes())}`;
+        const tStr = (String(this.timeframe || '').toUpperCase() === 'D1')
+          ? `${pad2(tObj.getDate())}/${pad2(tObj.getMonth() + 1)}`
+          : `${pad2(tObj.getHours())}:${pad2(tObj.getMinutes())}`;
         ctx.font = `600 ${w >= 28 ? 9.5 : 8.5}px "Inter", sans-serif`;
         ctx.fillStyle = '#111827';
         ctx.textAlign = w < 28 ? 'left' : 'center';
@@ -5141,8 +5148,8 @@ class FootprintRenderer {
         this._mtfRbrDbdLoading = true;
         this._mtfRbrDbdLastFetch = nowMs;
         Promise.all([
-          fetch('/api/history?timeframe=H4&limit=72').then(r => r.ok ? r.json() : null).catch(() => null),
-          fetch('/api/history?timeframe=H1&limit=96').then(r => r.ok ? r.json() : null).catch(() => null)
+          fetch('/api/history?tf=H4&limit=72').then(r => r.ok ? r.json() : null).catch(() => null),
+          fetch('/api/history?tf=H1&limit=96').then(r => r.ok ? r.json() : null).catch(() => null)
         ]).then(([h4Res, h1Res]) => {
           const lp = (this.latestSnapshot && this.latestSnapshot.last_price) ? Number(this.latestSnapshot.last_price) : (lastPrice || 0);
           const combined = [];
@@ -5886,7 +5893,10 @@ class FootprintRenderer {
         ctx.stroke();
 
         const d = new Date(candles[i].time * 1000);
-        const tStr = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+        const isD1Tf = (String(this.timeframe || '').toUpperCase() === 'D1');
+        const tStr = isD1Tf
+          ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+          : d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
         ctx.fillStyle = '#cbd5e1';
         ctx.font = '600 9.5px "Inter", sans-serif';
         ctx.textAlign = 'center';
@@ -5898,7 +5908,10 @@ class FootprintRenderer {
     if (candles.length > 0) {
       const liveC = candles[candles.length - 1];
       const dLive = new Date(liveC.time * 1000);
-      const liveTStr = dLive.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+      const isD1Tf = (String(this.timeframe || '').toUpperCase() === 'D1');
+      const liveTStr = isD1Tf
+        ? dLive.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
+        : dLive.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
       ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
       const pillW = Math.ceil(ctx.measureText(liveTStr).width) + 12;
       const pillX = Math.min(chartW - pillW - 2, Math.max(4, lastBarX - pillW / 2));
@@ -6020,7 +6033,7 @@ class FootprintRenderer {
     }
 
     try {
-      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400 };
+      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400 };
       const candleInterval = tfSecMap[this.timeframe || 'M1'] || (snapshot && snapshot.candle_interval) || 60;
 
       // 1. Direct Sync: Map authoritative Server Master Signals (snapshot.bookmap_signals & window.orderFlowApp.signalsList) onto their exact Candle timestamp!
@@ -6897,19 +6910,21 @@ class FootprintRenderer {
       ctx.textAlign = 'center';
       ctx.fillText(lastPrice.toFixed(2), chartW + rightAxisW / 2, liveY + 3.5);
 
-      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400 };
+      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400 };
       const intervalSec = tfSecMap[this.timeframe || 'M1'] || 60;
       const nowSec = Math.floor(Date.now() / 1000);
       const remSec = Math.max(0, intervalSec - (nowSec % intervalSec));
-      const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+      const hh = Math.floor(remSec / 3600);
+      const mm = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
       const ss = String(remSec % 60).padStart(2, '0');
+      const timerLabel = hh > 0 ? `⏱ ${hh}h${mm}m` : `⏱ ${mm}:${ss}`;
 
       const timerY = Math.min(mainChartBottom - 10, liveY + 9);
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(chartW + 1, timerY, rightAxisW - 2, 14);
       ctx.fillStyle = '#ffd60a';
       ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-      ctx.fillText(`⏱ ${mm}:${ss}`, chartW + rightAxisW / 2, timerY + 10);
+      ctx.fillText(timerLabel, chartW + rightAxisW / 2, timerY + 10);
     }
 
     // 11b. Render Backtest Replay Simulated Trades and Banner
