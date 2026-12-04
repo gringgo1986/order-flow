@@ -4049,7 +4049,7 @@ class OrderFlowEngine:
                 fv = float(vol)
                 if fv <= 0:
                     continue
-                if abs(fp - p) <= 0.85 and ((is_buy and fp <= p + 0.20) or (not is_buy and fp >= p - 0.20)):
+                if abs(fp - p) <= 1.60 and ((is_buy and fp <= p + 0.25) or (not is_buy and fp >= p - 0.25)):
                     b25 = round(round(fp * 4.0) / 4.0, 2)
                     bands[b25] = bands.get(b25, 0.0) + fv
             except Exception:
@@ -5034,17 +5034,21 @@ class OrderFlowEngine:
         max_svp_v = max(1.0, float(svp.get("max_bucket_vol") or 1.0))
 
         def has_svp_support(price_ref: float) -> tuple:
-            if dpoc_p > 100.0 and abs(price_ref - dpoc_p) <= 1.50:
+            if dpoc_p > 100.0 and abs(price_ref - dpoc_p) <= 1.60:
                 return True, f"dPOC ${dpoc_p:.2f}"
-            if val_p > 100.0 and abs(price_ref - val_p) <= 1.50:
+            if val_p > 100.0 and abs(price_ref - val_p) <= 1.60:
                 return True, f"VAL ${val_p:.2f}"
-            if vah_p > 100.0 and abs(price_ref - vah_p) <= 1.50:
+            if vah_p > 100.0 and abs(price_ref - vah_p) <= 1.60:
                 return True, f"VAH ${vah_p:.2f}"
-            near_b = [b for b in svp_buckets if abs(float(b.get("price", 0.0)) - price_ref) <= 1.25]
+            # v129.4: Compare against LOCAL ±$15 SVP peak (so trending breakouts far from yesterday's POC still detect real local HVNs!)
+            local_win = [b for b in svp_buckets if abs(float(b.get("price", 0.0)) - price_ref) <= 15.0]
+            local_max = max((float(b.get("total", 0.0)) for b in local_win), default=0.0)
+            near_b = [b for b in local_win if abs(float(b.get("price", 0.0)) - price_ref) <= 1.50]
             if near_b:
                 top_b = max(near_b, key=lambda x: float(x.get("total", 0.0)))
                 tv = float(top_b.get("total", 0.0))
-                if tv >= max(10.0, max_svp_v * 0.42):
+                req_local = max(8.0, local_max * 0.28) if local_max > 0 else max(10.0, max_svp_v * 0.35)
+                if tv >= req_local:
                     return True, f"SVP {tv:.0f}"
             return False, "Tiada SVP"
 
@@ -5215,22 +5219,23 @@ class OrderFlowEngine:
                     m1_detail = "Tiada Penolakan Lilin"
             mods["lilin"] = {"pass": m1_pass, "detail": m1_detail}
 
-            # ── MODUL 2: BOOKMAP [1] (Real L2 Wall Held >= 4s Anti-Spoof + 24h Real SVP) ──
-            # Note (v127.0): Weak Bookmap wall fails BM✓ (blocking S+, KONFLUENS A+, & BOOKMAP ZON A+),
-            # while hard_vetoes (Grey SNR, DOM Oppose >=65%, Falling Knife, Opposing Stack) block ALL 5 modules!
+            # ── MODUL 2: BOOKMAP [1] (v129.4: Real L2 Wall Held >= 3s Anti-Spoof + Local SVP OR Strong Standalone Bank Wall) ──
+            # Note: Fixes trend-breakout lockout when price moves $50+ away from 24h POC/VAL/VAH!
             w_val = bid_wall if is_buy else ask_wall
             w_sec = wall_hold.get(direction, 0.0)
             svp_ok, svp_lbl = has_svp_support(p)
-            m2_pass = (w_val >= min_req_wall) and (w_sec >= 4.0) and svp_ok
+            strong_standalone_wall = (w_val >= max(16.0, vis_peak_wall * 0.52))
+            m2_pass = (w_val >= min_req_wall) and (w_sec >= 3.0) and (svp_ok or strong_standalone_wall)
+            eff_svp_lbl = svp_lbl if svp_ok else "L2 BANK WALL"
             if w_val < min_req_wall:
                 m2_detail = f"Wall {w_val:.0f}<{min_req_wall:.0f}"
-            elif w_sec < 4.0:
-                m2_detail = f"Tahan {w_sec:.1f}s/4s"
-            elif not svp_ok:
+            elif w_sec < 3.0:
+                m2_detail = f"Tahan {w_sec:.1f}s/3s"
+            elif not (svp_ok or strong_standalone_wall):
                 m2_detail = f"Wall {w_val:.0f} (Tiada SVP)"
             else:
-                m2_detail = f"Wall {w_val:.0f} ({w_sec:.0f}s) + {svp_lbl}"
-            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail, "svp_lbl": svp_lbl}
+                m2_detail = f"Wall {w_val:.0f} ({w_sec:.0f}s) + {eff_svp_lbl}"
+            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail, "svp_lbl": eff_svp_lbl}
 
             # ── MODUL 3: CLUSTER [2] (POC Migration OR Delta Absorption + Falling Knife Veto) ──
             m3_pass = False
@@ -5352,7 +5357,7 @@ class OrderFlowEngine:
                 and mods["bookmap"]["pass"]
                 and w_val >= max(14.0, vis_peak_wall * 0.48)
             )
-            # Determine highest-priority Module-Specific signal when score >= 3 and 0 hard vetoes!
+            # v129.4: Fair Dominant-Module Signal Attribution (prevents Footprint from hijacking 100% of Lilin/Cluster/DOM!)
             mod_tier = ""
             if is_5_of_5:
                 mod_tier = "5MOD_S+"
@@ -5362,13 +5367,30 @@ class OrderFlowEngine:
                 mod_tier = "BOOKMAP_A+"
             elif score >= 3 and has_no_hard_veto:
                 fp_imb = buy_imb_cnt if is_buy else sell_imb_cnt
-                fp_strong = mods["footprint"]["pass"] and (fp_imb >= 2 or "TRAPPED" in (m4_tag or "") or "BIG" in (m4_tag or ""))
-                if fp_strong:
+                fp_big = big_buy_max if is_buy else big_sell_max
+                fp_extreme = mods["footprint"]["pass"] and (fp_imb >= 4)
+                fp_signature = mods["footprint"]["pass"] and (fp_imb >= 3 or "TRAPPED" in (m4_tag or "") or fp_big >= 65.0)
+                cl_strong = mods["cluster"]["pass"] and (
+                    ("Absorption" in (m3_detail or ""))
+                    or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 14.0)
+                )
+
+                if mods["lilin"]["pass"] and not fp_extreme:
+                    # Price is rejecting a REAL VALID H1/H4/H8/D1 SNR Zone -> credit LILIN SNR!
+                    mod_tier = "LILIN_SNR"
+                elif mods["dom"]["pass"] and dom_pct >= 62.0:
+                    # Overwhelming 32-level L2 Order Book Pressure -> credit DOM IMBALANCE!
+                    mod_tier = "DOM"
+                elif cl_strong and not fp_signature:
+                    # Genuine Cluster Delta Absorption / Strong POC Migration -> credit CLUSTER!
+                    mod_tier = "CLUSTER"
+                elif fp_signature:
+                    # Stacked Imbalance >= 3x, Trapped/Iceberg, or Mega Print >= 65L -> credit FOOTPRINT!
                     mod_tier = "FOOTPRINT"
                 elif mods["cluster"]["pass"]:
                     mod_tier = "CLUSTER"
-                elif mods["dom"]["pass"] and dom_pct >= 62.0:
-                    mod_tier = "DOM"
+                elif mods["footprint"]["pass"]:
+                    mod_tier = "FOOTPRINT"
                 elif mods["lilin"]["pass"]:
                     mod_tier = "LILIN_SNR"
                 elif mods["dom"]["pass"]:
