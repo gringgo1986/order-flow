@@ -2661,7 +2661,7 @@ class OrderFlowEngine:
     def set_timeframe(self, tf_str: str) -> Dict[str, Any]:
         """
         Switch timeframe for Footprint Candles and Bookmap Time Horizon.
-        Supports: M1, M5, M15, M30, H1, H4
+        Supports: M1, M5, M15, M30, H1, H4, D1
         """
         tf_str = tf_str.upper()
         tf_map = {
@@ -2670,7 +2670,8 @@ class OrderFlowEngine:
             "M15": (900,   getattr(mt5, "TIMEFRAME_M15", 15)),
             "M30": (1800,  getattr(mt5, "TIMEFRAME_M30", 30)),
             "H1":  (3600,  getattr(mt5, "TIMEFRAME_H1", 16385)),
-            "H4":  (14400, getattr(mt5, "TIMEFRAME_H4", 16388))
+            "H4":  (14400, getattr(mt5, "TIMEFRAME_H4", 16388)),
+            "D1":  (86400, getattr(mt5, "TIMEFRAME_D1", 16408))
         }
 
         if tf_str not in tf_map:
@@ -2715,7 +2716,7 @@ class OrderFlowEngine:
 
         if len(self.candles) == 0:
             try:
-                b_tf_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h"}
+                b_tf_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "D1": "1d"}
                 b_int = b_tf_map.get(tf_str, "1m")
                 k_url = f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={b_int}&limit=300"
                 req = urllib.request.Request(k_url, headers={"User-Agent": "Mozilla/5.0"})
@@ -2772,7 +2773,8 @@ class OrderFlowEngine:
 
     def _generate_footprint_from_ohlc(self, c_time: int, o: float, h: float, l: float, c: float, v: float) -> Dict[str, Any]:
         """Convert standard OHLCV bar into an institutional Order Flow Footprint with cluster levels & POC"""
-        cluster_step = 0.50
+        bar_span = max(0.50, float(h) - float(l))
+        cluster_step = 0.50 if bar_span <= 15.0 else (1.00 if bar_span <= 35.0 else (2.00 if bar_span <= 80.0 else 5.00))
         min_p = math.floor(l / cluster_step) * cluster_step
         max_p = math.ceil(h / cluster_step) * cluster_step
 
@@ -6382,7 +6384,7 @@ class OrderFlowEngine:
         if tf_u == (self.timeframe or "M1").upper():
             return self.get_historical_candles(limit=limit)
 
-        b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h"}
+        b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "D1": "1d"}
         b_int = b_map.get(tf_u)
         if not b_int:
             return self.get_historical_candles(limit=limit)
