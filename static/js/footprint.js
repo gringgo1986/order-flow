@@ -3197,9 +3197,9 @@ class FootprintRenderer {
       ctx.fillText(pillTxt, px + 7, py + ph / 2 + 0.5);
     }
 
-    // 2. Plot confirmed 👑 [5-MODUL S+] Server Signals on matching Footprint candles
+    // 2. Plot confirmed Server Signals on matching Footprint candles (respects per-user Signal ALL vs A+ filter!)
     const srvSigs = (snapshot && Array.isArray(snapshot.bookmap_signals)) ? snapshot.bookmap_signals : [];
-    const royalSigs = srvSigs.filter(s => s && (String(s.type || '').includes('5-MODUL') || String(s.type || '').includes('S+]'))).slice(-4);
+    const royalSigs = srvSigs.filter(s => s && (!window.isAppSignalAllowed || window.isAppSignalAllowed(s))).slice(-4);
     if (royalSigs.length > 0 && candles && candles.length > 0) {
       const firstT = candles[0].time || 0;
       for (const sig of royalSigs) {
@@ -4471,9 +4471,9 @@ class FootprintRenderer {
         ? Math.max(60, Math.abs((processed[processed.length - 1].c.time || 0) - (processed[processed.length - 2].c.time || 0)))
         : 60;
 
-      // Draw Live ⭐ [4-PILLAR A+] Signal Arrows & Gold Badges right on Cluster [2]
+      // Draw Live Server Signal Arrows & Badges right on Cluster [2] (respects per-user Signal ALL vs A+ filter!)
       const bmSigs = Array.isArray(snapshot.bookmap_signals) ? snapshot.bookmap_signals : [];
-      const fourPSigs = bmSigs.filter(s => s && (String(s.type || '').includes('5-MODUL') || String(s.type || '').includes('4-PILLAR'))).slice(-3);
+      const fourPSigs = bmSigs.filter(s => s && (!window.isAppSignalAllowed || window.isAppSignalAllowed(s))).slice(-3);
       for (const sig of fourPSigs) {
         const sTs = Number(sig.timestamp || 0);
         const sSec = sTs > 1e11 ? Math.floor(sTs / 1000) : Math.floor(sTs);
@@ -5565,10 +5565,11 @@ class FootprintRenderer {
       // 1. Direct Sync: Map authoritative Server Master Signals (snapshot.bookmap_signals & window.orderFlowApp.signalsList) onto their exact Candle timestamp!
       const masterSigs = [];
       if (snapshot && Array.isArray(snapshot.bookmap_signals)) {
-        masterSigs.push(...snapshot.bookmap_signals);
+        masterSigs.push(...snapshot.bookmap_signals.filter(s => !window.isAppSignalAllowed || window.isAppSignalAllowed(s)));
       }
       if (typeof window !== 'undefined' && window.orderFlowApp && Array.isArray(window.orderFlowApp.signalsList)) {
         for (const jsig of window.orderFlowApp.signalsList) {
+          if (window.isAppSignalAllowed && !window.isAppSignalAllowed(jsig)) continue;
           if (!masterSigs.some(m => m.id === jsig.id)) {
             masterSigs.push({
               id: jsig.id,
