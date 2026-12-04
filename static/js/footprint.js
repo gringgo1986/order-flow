@@ -960,16 +960,18 @@ class FootprintRenderer {
     const centerP = ((this.minPrice || 4000) + (this.maxPrice || 4015)) / 2.0 + (this.priceOffset || 0);
     const viewMin = centerP - zoomedRange / 2.0;
     const ratio = ((price || centerP) - viewMin) / zoomedRange;
-    return (h - 75) - (ratio * (h - 140));
+    // v128.4: Full vertical utilization (18px top pad, 76px bottom stats reserve -> +46px fuller chart!)
+    return (h - 76) - (ratio * (h - 94));
   }
 
   yToPrice(y) {
+    const h = Math.max(260, this.height || (this.canvas ? this.canvas.clientHeight : 600));
     const fullRange = Math.max(0.5, this.maxPrice - this.minPrice);
     const zoomedRange = fullRange / Math.max(0.4, this.verticalZoom || 1.0);
     const centerP = (this.minPrice + this.maxPrice) / 2.0 + (this.priceOffset || 0);
     const viewMin = centerP - zoomedRange / 2.0;
-    const usableH = Math.max(10, this.height - 140);
-    const ratio = ((this.height - 75) - y) / usableH;
+    const usableH = Math.max(10, h - 94);
+    const ratio = ((h - 76) - y) / usableH;
     return viewMin + ratio * zoomedRange;
   }
 
@@ -1567,27 +1569,46 @@ class FootprintRenderer {
     ctx.textAlign = 'left';
 
     const step = this._effectiveStep || this.clusterStep || 0.25;
-    const startPrice = Math.floor(this.minPrice / step) * step;
+    // v128.4: Compute FULL visible top-to-bottom price bounds directly from yToPrice() so the right price ladder
+    // fills 100% from top edge (y=8) to bottom edge (y=height-8) just like Cluster [2], even when zoomed or panned!
+    const visTopP = this.yToPrice(8);
+    const visBotP = this.yToPrice(this.height - 8);
+    const lowBound = Math.min(visTopP, visBotP);
+    const highBound = Math.max(visTopP, visBotP);
+    const startPrice = Math.floor(lowBound / step) * step;
+    const endPrice = Math.ceil(highBound / step) * step;
 
     let lastDrawnAxisY = -999;
-    for (let p = startPrice; p <= this.maxPrice + step; p += step) {
+    let safetyIter = 0;
+    for (let p = startPrice; p <= endPrice + step * 0.5 && safetyIter < 400; p += step, safetyIter++) {
       const y = this.priceToY(p);
-      if (y < 16 || y > this.height - 42) continue;
+      if (y < 8 || y > this.height - 8) continue;
 
-      // Ultra-subtle horizontal grid line so background looks matte & clean like ATAS
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.025)';
+      // Subtle horizontal grid line matching ATAS / ClusterDelta cadence
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.035)';
       ctx.beginPath();
       ctx.moveTo(0, y);
       ctx.lineTo(axisX, y);
       ctx.stroke();
 
-      // Anti-overlap guard: Ensure at least 22px vertical clearance between right-axis price numbers
-      if (Math.abs(y - lastDrawnAxisY) >= 22) {
-        ctx.fillStyle = '#5c6b7f';
-        ctx.fillText(p.toFixed(2), axisX + 6, y + 3.5);
+      // Dense, full edge-to-edge price ladder (13px clearance -> 2x-3x fuller like Cluster [2]!)
+      if (Math.abs(y - lastDrawnAxisY) >= 13) {
+        const isWhole = Math.abs(p - Math.round(p)) < 0.01;
+        ctx.strokeStyle = isWhole ? '#475569' : '#2b3139';
+        ctx.beginPath();
+        ctx.moveTo(axisX, y);
+        ctx.lineTo(axisX + 4, y);
+        ctx.stroke();
+
+        ctx.font = isWhole ? 'bold 10px "JetBrains Mono", monospace' : '600 9.5px "JetBrains Mono", monospace';
+        ctx.fillStyle = isWhole ? '#f1f5f9' : '#94a3b8';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.toFixed(2), axisX + 6, y);
         lastDrawnAxisY = y;
       }
     }
+    ctx.textBaseline = 'alphabetic';
 
     // Live Current Price Subtle Connector Line & ATAS Forest-Green Right-Axis Price Tag
     const curP = snapshot ? (snapshot.last_price || snapshot.bid) : 0;
