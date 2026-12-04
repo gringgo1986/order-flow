@@ -1393,6 +1393,30 @@ class OrderFlowEngine:
                 z["is_grey_invalid"] = True
                 z["status_str"] = "TAK VALID"
 
+        # v129.1: Live tick mitigation tracking for MTF H1 & H4 Unmitigated FVG zones
+        fvg_list = self.sessions_data.get("htf_fvg_zones") or []
+        for f in fvg_list:
+            if f.get("mitigated"):
+                continue
+            z_top = float(f.get("zone_top", 0.0) or 0.0)
+            z_bot = float(f.get("zone_bot", 0.0) or 0.0)
+            span = max(0.10, z_top - z_bot)
+            f_dir = str(f.get("direction", "")).upper()
+            if f_dir == "BULL" and z_bot > 100.0 and price <= z_top:
+                pct = int(round(max(0.0, min(100.0, ((z_top - price) / span) * 100.0))))
+                if pct > int(f.get("fill_pct", 0) or 0):
+                    f["fill_pct"] = pct
+                if price <= z_bot + 0.15 or int(f.get("fill_pct", 0)) >= 95:
+                    f["mitigated"] = True
+                    f["fill_pct"] = 100
+            elif f_dir == "BEAR" and z_top > 100.0 and price >= z_bot:
+                pct = int(round(max(0.0, min(100.0, ((price - z_bot) / span) * 100.0))))
+                if pct > int(f.get("fill_pct", 0) or 0):
+                    f["fill_pct"] = pct
+                if price >= z_top - 0.15 or int(f.get("fill_pct", 0)) >= 95:
+                    f["mitigated"] = True
+                    f["fill_pct"] = 100
+
     def _extract_rbr_dbd_from_bars(self, bars: list, tf: str, ref_price: float) -> list:
         """
         v129.0: Institutional MTF RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Detector
@@ -1575,10 +1599,122 @@ class OrderFlowEngine:
 
         return raw_zones
 
+    def _extract_unmitigated_fvg_from_bars(self, bars: list, tf: str, ref_price: float) -> list:
+        """
+        v129.1: Institutional MTF Unmitigated FVG (Fair Value Gap) Detector — Strictly H1 & H4 Only!
+        - Classic 3-candle imbalance:
+            BULL FVG: bars[i+2].low > bars[i].high
+            BEAR FVG: bars[i+2].high < bars[i].low
+        - Filters out micro noise (gap >= max($1.20 H4 / $0.80 H1, 0.18 * rolling avg14))
+        - Tracks exact historical + live fill percentage; 100% filled (mitigated) gaps are auto-removed!
+        """
+        if not bars or len(bars) < 6:
+            return []
+        closed_count = len(bars) - 1
+        if closed_count < 4:
+            return []
+
+        ranges = [max(0.05, float(c["high"]) - float(c["low"])) for c in bars[:closed_count]]
+
+        def get_avg_range(idx: int) -> float:
+            s = max(0, idx - 14)
+            cnt = idx - s
+            if cnt <= 0:
+                return max(0.10, ranges[idx])
+            return max(0.10, sum(ranges[s:idx]) / float(cnt))
+
+        min_tf_gap = 1.20 if tf == "H4" else 0.80
+        out = []
+
+        for i in range(0, closed_count - 2):
+            c1 = bars[i]
+            c2 = bars[i + 1]
+            c3 = bars[i + 2]
+            avg_r = get_avg_range(i + 1)
+            min_gap = max(min_tf_gap, avg_r * 0.18)
+
+            c1_hi = float(c1["high"])
+            c1_lo = float(c1["low"])
+            c3_hi = float(c3["high"])
+            c3_lo = float(c3["low"])
+
+            direction = None
+            z_top = 0.0
+            z_bot = 0.0
+
+            if c3_lo > c1_hi + min_gap and float(c2["close"]) > float(c2["open"]):
+                direction = "BULL"
+                z_bot = round(c1_hi, 2)
+                z_top = round(c3_lo, 2)
+            elif c3_hi < c1_lo - min_gap and float(c2["close"]) < float(c2["open"]):
+                direction = "BEAR"
+                z_top = round(c1_lo, 2)
+                z_bot = round(c3_hi, 2)
+            else:
+                continue
+
+            span = max(0.10, z_top - z_bot)
+            max_fill = 0.0
+            mitigated = False
+
+            for k in range(i + 3, len(bars)):
+                fc = bars[k]
+                f_hi = float(fc["high"])
+                f_lo = float(fc["low"])
+                if direction == "BULL":
+                    if f_lo <= z_top:
+                        pen = (z_top - f_lo) / span
+                        if pen > max_fill:
+                            max_fill = pen
+                        if f_lo <= z_bot + 0.15 or max_fill >= 0.95:
+                            mitigated = True
+                            break
+                else:
+                    if f_hi >= z_bot:
+                        pen = (f_hi - z_bot) / span
+                        if pen > max_fill:
+                            max_fill = pen
+                        if f_hi >= z_top - 0.15 or max_fill >= 0.95:
+                            mitigated = True
+                            break
+
+            # Live price mitigation check
+            if not mitigated and ref_price > 100.0:
+                if direction == "BULL" and ref_price <= z_top:
+                    pen = (z_top - ref_price) / span
+                    if pen > max_fill:
+                        max_fill = pen
+                    if ref_price <= z_bot + 0.15 or max_fill >= 0.95:
+                        mitigated = True
+                elif direction == "BEAR" and ref_price >= z_bot:
+                    pen = (ref_price - z_bot) / span
+                    if pen > max_fill:
+                        max_fill = pen
+                    if ref_price >= z_top - 0.15 or max_fill >= 0.95:
+                        mitigated = True
+
+            if mitigated:
+                continue
+
+            mid = round((z_top + z_bot) * 0.5, 2)
+            out.append({
+                "tf": tf,
+                "direction": direction,
+                "base_time": int(c2["time"]),
+                "zone_top": z_top,
+                "zone_bot": z_bot,
+                "ce_mid": mid,
+                "fill_pct": int(round(max(0.0, min(94.0, max_fill * 100.0)))),
+                "mitigated": False,
+                "prio": 8 if tf == "H4" else 7,
+            })
+
+        return out
+
     def _refresh_real_htf_snr_levels(self, ref_price: float) -> bool:
         """
-        v121.0 + v129.0: Refresh 100% REAL valid H1, H4, H8 & D1 SNR zones
-        AND institutional MTF H1 & H4 RBR/DBD zones from real OHLC candles.
+        v121.0 + v129.0 + v129.1: Refresh 100% REAL valid H1, H4, H8 & D1 SNR zones,
+        MTF H1 & H4 RBR/DBD zones, AND top 2 closest Unmitigated H1 & H4 FVG zones.
         """
         if ref_price <= 100.0:
             return False
@@ -1593,6 +1729,7 @@ class OrderFlowEngine:
 
         all_valid = []
         all_rbr_dbd = []
+        all_fvg = []
         used_source = ""
         d1_pdh = 0.0
         d1_pdl = 0.0
@@ -1625,9 +1762,10 @@ class OrderFlowEngine:
             )
             all_valid.extend(extracted)
 
-            # v129.0: Institutional MTF RBR/DBD strictly on H1 & H4 only (Pilihan A)
+            # v129.0 + v129.1: Institutional MTF RBR/DBD & Unmitigated FVG strictly on H1 & H4 only
             if tf in ("H1", "H4"):
                 all_rbr_dbd.extend(self._extract_rbr_dbd_from_bars(bars, tf, ref_price))
+                all_fvg.extend(self._extract_unmitigated_fvg_from_bars(bars, tf, ref_price))
 
         if not all_valid:
             return False
@@ -1658,6 +1796,31 @@ class OrderFlowEngine:
         grey_rbr = [z for z in dedup_rbr if z["is_grey_invalid"] and abs(float(z["mid"]) - ref_price) <= 35.0][:2]
         final_rbr_dbd = grey_rbr + valid_rbr
 
+        # v129.1: Select at most 2 closest UNMITIGATED H1/H4 FVG zones (max 1 BULL below/at + max 1 BEAR above/at, within $65)
+        near_fvg = [f for f in all_fvg if abs(float(f["ce_mid"]) - ref_price) <= 65.0]
+        bull_fvgs = sorted(
+            [f for f in near_fvg if f["direction"] == "BULL" and float(f["zone_bot"]) <= ref_price + 2.0],
+            key=lambda f: (abs(float(f["ce_mid"]) - ref_price), -int(f.get("prio", 0)))
+        )
+        bear_fvgs = sorted(
+            [f for f in near_fvg if f["direction"] == "BEAR" and float(f["zone_top"]) >= ref_price - 2.0],
+            key=lambda f: (abs(float(f["ce_mid"]) - ref_price), -int(f.get("prio", 0)))
+        )
+        final_fvg = []
+        if bull_fvgs:
+            final_fvg.append(bull_fvgs[0])
+        if bear_fvgs:
+            final_fvg.append(bear_fvgs[0])
+        # If one side is empty and the other has a strong second H4/H1 unmitigated gap nearby, allow up to 2 total
+        if len(final_fvg) < 2:
+            rem = [f for f in sorted(near_fvg, key=lambda x: (abs(float(x["ce_mid"]) - ref_price), -int(x.get("prio", 0)))) if f not in final_fvg]
+            for cand in rem:
+                ov = any(not (cand["zone_top"] < e["zone_bot"] - 0.50 or cand["zone_bot"] > e["zone_top"] + 0.50) for e in final_fvg)
+                if not ov:
+                    final_fvg.append(cand)
+                    if len(final_fvg) >= 2:
+                        break
+
         if not isinstance(self.sessions_data, dict):
             self.sessions_data = {}
 
@@ -1665,6 +1828,7 @@ class OrderFlowEngine:
         self.sessions_data["valid_htf_snr_source"] = used_source or "EXCHANGE_REAL_KLINES"
         self.sessions_data["valid_htf_snr_updated_ts"] = int(time.time())
         self.sessions_data["htf_rbr_dbd_zones"] = final_rbr_dbd
+        self.sessions_data["htf_fvg_zones"] = final_fvg
 
         if d1_pdh > 0:
             self.sessions_data["pdh"] = d1_pdh
@@ -1851,6 +2015,7 @@ class OrderFlowEngine:
             "valid_htf_snr_source": "",
             "valid_htf_snr_updated_ts": 0,
             "htf_rbr_dbd_zones": [],
+            "htf_fvg_zones": [],
             "sweep_alert": None
         }
         # v121.0: Immediately load 100% REAL valid H1, H4, H8 & D1 SNR zones from real candles
@@ -2131,37 +2296,55 @@ class OrderFlowEngine:
         c_delta = c.get("delta", 0.0)
 
         high_targets = [
-            ("D1 SNR RESISTANCE", pdh),
-            ("H8 SNR RESISTANCE", self.sessions_data.get("h8_res", 0.0)),
-            ("H4 SNR RESISTANCE", self.sessions_data.get("h4_res", 0.0)),
-            ("H1 SNR RESISTANCE", self.sessions_data.get("h1_res", 0.0)),
-            ("M30 SNR RESISTANCE", self.sessions_data.get("m30_res", 0.0)),
-            ("M15 SNR RESISTANCE", self.sessions_data.get("m15_res", 0.0))
+            ("PDH", pdh),
+            ("D1 SNR RES", self.sessions_data.get("d1_res", 0.0)),
+            ("H8 SNR RES", self.sessions_data.get("h8_res", 0.0)),
+            ("H4 SNR RES", self.sessions_data.get("h4_res", 0.0)),
+            ("H1 SNR RES", self.sessions_data.get("h1_res", 0.0)),
+            ("LONDON HIGH", self.sessions_data.get("london_high", 0.0)),
+            ("ASIAN HIGH", self.sessions_data.get("asian_high", 0.0)),
+            ("NY HIGH", nh),
         ]
         low_targets = [
-            ("D1 SNR SUPPORT", pdl),
-            ("H8 SNR SUPPORT", self.sessions_data.get("h8_sup", 0.0)),
-            ("H4 SNR SUPPORT", self.sessions_data.get("h4_sup", 0.0)),
-            ("H1 SNR SUPPORT", self.sessions_data.get("h1_sup", 0.0)),
-            ("M30 SNR SUPPORT", self.sessions_data.get("m30_sup", 0.0)),
-            ("M15 SNR SUPPORT", self.sessions_data.get("m15_sup", 0.0))
+            ("PDL", pdl),
+            ("D1 SNR SUP", self.sessions_data.get("d1_sup", 0.0)),
+            ("H8 SNR SUP", self.sessions_data.get("h8_sup", 0.0)),
+            ("H4 SNR SUP", self.sessions_data.get("h4_sup", 0.0)),
+            ("H1 SNR SUP", self.sessions_data.get("h1_sup", 0.0)),
+            ("LONDON LOW", self.sessions_data.get("london_low", 0.0)),
+            ("ASIAN LOW", self.sessions_data.get("asian_low", 0.0)),
+            ("NY LOW", nl),
         ]
+        # Also include all active VALID H1/H4/H8/D1 SNR targets so no real institutional sweep is missed
+        for lv in (self.sessions_data.get("valid_htf_snr") or []):
+            if not lv.get("valid", True):
+                continue
+            lp = float(lv.get("price", 0.0) or 0.0)
+            if lp <= 100.0:
+                continue
+            lbl = str(lv.get("label") or f"{lv.get('tf', 'H1')} SNR")
+            if str(lv.get("side", "")).upper() == "RES":
+                if not any(abs(lp - t[1]) <= 0.25 for t in high_targets if t[1] > 0):
+                    high_targets.append((lbl, lp))
+            else:
+                if not any(abs(lp - t[1]) <= 0.25 for t in low_targets if t[1] > 0):
+                    low_targets.append((lbl, lp))
 
-        # Check High Sweeps vs Breakout
+        # Check High Sweeps vs Breakout (calibrated for XAUUSD $3,700+ stop-hunts)
         for lvl_name, lvl_p in high_targets:
-            if lvl_p <= 0:
+            if lvl_p <= 100.0:
                 continue
             # Step 1: Harga menembusi paras High
-            if c["high"] > lvl_p + 0.06:
+            if c["high"] > lvl_p + 0.10:
                 pierce_dist = c["high"] - lvl_p
-                # Step 2: Gagal meneruskan kenaikan (tidak lari > $1.60)
-                step2_no_runaway = pierce_dist <= 1.60
+                # Step 2: Gagal meneruskan kenaikan (stop-hunt wick <= $3.20)
+                step2_no_runaway = pierce_dist <= 3.20
                 # Step 3: Harga kembali ke bawah paras High (Reclaim)
-                step3_reclaim = price < lvl_p - 0.08
+                step3_reclaim = price < lvl_p - 0.12
                 # Step 4: Delta atau CVD menunjukkan perubahan tekanan jualan
                 step4_delta_shift = (c_delta < -2.0) or (len(self.cvd_history) >= 3 and self.cvd < self.cvd_history[-3]["cvd"])
-                # Step 5: Struktur sumbu penolakan (Upper wick >= 0.18)
-                step5_structure = (c["high"] - max(c["open"], price)) >= 0.18
+                # Step 5: Struktur sumbu penolakan (Upper wick >= $0.25)
+                step5_structure = (c["high"] - max(c["open"], price)) >= 0.25
 
                 if step3_reclaim and step2_no_runaway:
                     score = 3 + (1 if step4_delta_shift else 0) + (1 if step5_structure else 0)
@@ -2181,7 +2364,7 @@ class OrderFlowEngine:
                         "timestamp": now_ms
                     }
                     break
-                elif price > lvl_p + 0.35 and c_delta > 8.0:
+                elif price > lvl_p + 0.60 and c_delta > 8.0:
                     # Ini adalah BREAKOUT BIASA, bukan Sweep!
                     self._last_sweep_time = now
                     self.sessions_data["sweep_alert"] = {
@@ -2201,19 +2384,19 @@ class OrderFlowEngine:
 
         # Check Low Sweeps vs Breakout
         for lvl_name, lvl_p in low_targets:
-            if lvl_p <= 0:
+            if lvl_p <= 100.0:
                 continue
             # Step 1: Harga menembusi paras Low
-            if c["low"] < lvl_p - 0.06:
+            if c["low"] < lvl_p - 0.10:
                 pierce_dist = lvl_p - c["low"]
-                # Step 2: Gagal meneruskan penurunan (tidak lari > $1.60)
-                step2_no_runaway = pierce_dist <= 1.60
+                # Step 2: Gagal meneruskan penurunan (stop-hunt wick <= $3.20)
+                step2_no_runaway = pierce_dist <= 3.20
                 # Step 3: Harga kembali ke atas paras Low (Reclaim)
-                step3_reclaim = price > lvl_p + 0.08
+                step3_reclaim = price > lvl_p + 0.12
                 # Step 4: Delta atau CVD menunjukkan perubahan tekanan belian
                 step4_delta_shift = (c_delta > 2.0) or (len(self.cvd_history) >= 3 and self.cvd > self.cvd_history[-3]["cvd"])
-                # Step 5: Struktur sumbu penolakan (Lower wick >= 0.18)
-                step5_structure = (min(c["open"], price) - c["low"]) >= 0.18
+                # Step 5: Struktur sumbu penolakan (Lower wick >= $0.25)
+                step5_structure = (min(c["open"], price) - c["low"]) >= 0.25
 
                 if step3_reclaim and step2_no_runaway:
                     score = 3 + (1 if step4_delta_shift else 0) + (1 if step5_structure else 0)
@@ -2233,7 +2416,7 @@ class OrderFlowEngine:
                         "timestamp": now_ms
                     }
                     break
-                elif price < lvl_p - 0.35 and c_delta < -8.0:
+                elif price < lvl_p - 0.60 and c_delta < -8.0:
                     # Ini adalah BREAKOUT BIASA, bukan Sweep!
                     self._last_sweep_time = now
                     self.sessions_data["sweep_alert"] = {
@@ -6301,6 +6484,7 @@ class OrderFlowEngine:
                 "valid_htf_snr": self.sessions_data.get("valid_htf_snr", []),
                 "valid_htf_snr_source": self.sessions_data.get("valid_htf_snr_source", ""),
                 "htf_rbr_dbd_zones": self.sessions_data.get("htf_rbr_dbd_zones", []),
+                "htf_fvg_zones": self.sessions_data.get("htf_fvg_zones", []),
             },
             "macro_news": self._evaluate_macro_news_engine(),
             "news_shield": self._evaluate_news_shield(),
