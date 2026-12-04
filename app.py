@@ -1297,9 +1297,9 @@ def update_sltp_endpoint(req: UpdateSLTPRequest):
 
 @app.post("/api/timeframe")
 def timeframe_endpoint(req: TimeframeRequest):
-    """v128.0: Isolated Per-Device Timeframe — NEVER mutates global engine.timeframe for other phones/tablets/PCs!"""
+    """v128.0 + v129.2: Isolated Per-Device Timeframe (M1..D1) — NEVER mutates global engine.timeframe!"""
     tf = str(req.timeframe or "M1").upper().strip()
-    if tf not in ("M1", "M5", "M15", "M30", "H1", "H4"):
+    if tf not in ("M1", "M5", "M15", "M30", "H1", "H4", "D1"):
         return {"status": "error", "message": f"Timeframe {tf} tidak disokong"}
     return {"status": "success", "timeframe": tf, "message": f"Timeframe peranti ditetapkan kepada {tf}"}
 
@@ -1456,9 +1456,9 @@ def get_peer_state_endpoint():
     }
 
 @app.get("/api/history")
-def history_endpoint(limit: int = 1000, tf: str = None):
-    """v128.0: Read-only per-device historical candles endpoint — NEVER changes global engine.timeframe!"""
-    req_tf = (tf or engine.timeframe or "M1").upper().strip()
+def history_endpoint(limit: int = 1000, tf: str = None, timeframe: str = None):
+    """v128.0 + v129.2: Read-only per-device historical candles endpoint (M1..D1) — NEVER changes global engine.timeframe!"""
+    req_tf = (tf or timeframe or engine.timeframe or "M1").upper().strip()
     candles = engine.get_candles_for_timeframe(req_tf, limit=limit)
     return {
         "status": "success",
