@@ -6723,6 +6723,7 @@ class OrderFlowEngine:
             "auto_trade": self.get_auto_trade_status(),
             "signals_reset_ts": float(getattr(self, "signals_reset_ts", 0.0)),
             "bookmap_signals": self._evaluate_bookmap_signals() if initial else self._evaluate_bookmap_signals()[-20:],
+            "consensus_5m": getattr(self, "consensus_5m", None),
             "snr_valid_zones": self.snr_valid_zones[-6:],
             "snr_valid_signals": self.snr_valid_signals[-500:] if initial else self.snr_valid_signals[-15:],
             "order_book": {
