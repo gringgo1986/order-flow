@@ -5079,6 +5079,50 @@ class OrderFlowEngine:
         surviving.sort(key=lambda x: (1 if x["is_a_plus"] else 0, x["current_wall"] * 2.5 + x["svp_lots"]), reverse=True)
         self._zon_a_plus_zones = surviving[:6]
 
+    def _evaluate_choppy_shield(self, now: float = None) -> Dict[str, Any]:
+        """
+        v131.0 Fasa 3: Daily Choppy-Market Capital Shield (3-SL Auto A+ Guard)
+        If 3+ consecutive SL_HIT losses occur within the last 6 hours (with latest SL within 60 minutes),
+        temporarily restrict signals to Elite A+ / S+ setups only (protecting user capital in whipsaw chop!).
+        """
+        now_t = float(now if now is not None else time.time())
+        sigs = getattr(self, "bookmap_signals", None) or []
+        closed_recent = []
+        for s in reversed(sigs):
+            st = str(s.get("status", "")).upper()
+            if st in ("ACTIVE", "PENDING", ""):
+                continue
+            s_ts = float(s.get("closed_at") or s.get("timestamp") or 0.0)
+            if s_ts > 1e11:
+                s_ts = s_ts / 1000.0
+            if s_ts > 0 and (now_t - s_ts) > 21600.0:
+                break
+            closed_recent.append((st, s_ts))
+
+        sl_streak = 0
+        latest_sl_ts = 0.0
+        for st, s_ts in closed_recent:
+            if st in ("SL_HIT", "LOSS"):
+                sl_streak += 1
+                if latest_sl_ts == 0.0:
+                    latest_sl_ts = s_ts
+            elif st.startswith("TP") or st.startswith("WIN"):
+                break
+            # BE_HIT does not break or add to SL streak
+
+        active = False
+        remain_min = 0
+        if sl_streak >= 3 and latest_sl_ts > 0 and (now_t - latest_sl_ts) < 3600.0:
+            active = True
+            remain_min = max(1, int(round((3600.0 - (now_t - latest_sl_ts)) / 60.0)))
+
+        return {
+            "active": active,
+            "streak": sl_streak,
+            "remain_min": remain_min,
+            "badge": f"🛡️ CHOPPY ({sl_streak} SL • A+ ONLY {remain_min}m)" if active else "",
+        }
+
     def _evaluate_5module_consensus_sniper(self, p: float, now: float, now_ms: int) -> Dict[str, Any]:
         """
         v122.0: 👑 [5-MODUL KONSENSUS S+] INSTITUTIONAL SNIPER ENGINE
@@ -5570,8 +5614,12 @@ class OrderFlowEngine:
             key=lambda x: (tier_rank.get(x.get("mod_tier", ""), 0), x["score"]),
             reverse=True,
         )
+        choppy_state = self._evaluate_choppy_shield(now)
         for ev in ordered_candidates:
             m_tier = ev.get("mod_tier", "")
+            # v131.0 Fasa 3: Daily Choppy-Market Shield (3 consecutive SL_HIT -> pause Tier 4 for 60m, A+/S+ ONLY!)
+            if choppy_state.get("active") and m_tier not in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
+                continue
             if m_tier:
                 d_str = ev["direction"]
                 snr_tag = ev["snr_tag"] or "STRUKTUR PASARAN"
@@ -6623,6 +6671,7 @@ class OrderFlowEngine:
             },
             "macro_news": self._evaluate_macro_news_engine(),
             "news_shield": self._evaluate_news_shield(),
+            "choppy_shield": self._evaluate_choppy_shield(),
             "bid": self.current_bid,
             "ask": self.current_ask,
             "spread": self.spread,
