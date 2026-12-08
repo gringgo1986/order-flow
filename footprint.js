@@ -358,7 +358,7 @@ class FootprintRenderer {
     this.showValueArea = false;
     this.showStackedImbalances = false;
     this.showSessionLevels = true;
-    this.showAutoTrendline = false;
+    this.showAutoTrendline = true; // v130.2 Pilihan B: Subtle Auto Trendline enabled strictly in Lilin [4] only!
     this.showSVP = false;
     this.showIcebergs = false;
     this.showWickAbsorption = false;  // Disabled by default to keep footprint bricks 100% unobstructed
@@ -1567,8 +1567,7 @@ class FootprintRenderer {
       this._drawFootprintSignals(ctx, snapshot, candles, rightAnchorX);
     }
 
-    // 2.45. Smart Auto Trendline (Support & Resistance)
-    this._drawAutoTrendlines(ctx, candles, (i) => rightAnchorX - ((candles.length - 1) - i) * (this.candleWidth + spacing) + this.candleWidth / 2, this.priceToY.bind(this), this.width - 80);
+    // 2.45. v130.2 Pilihan B: Auto Trendline kept strictly in Lilin [4] only (zero diagonal clutter over Footprint [3] numbers!)
 
     // 2.5. Manual Analysis Drawing Tools Overlay (Ray & Trend)
     this._drawManualDrawings(ctx);
@@ -6888,9 +6887,9 @@ class FootprintRenderer {
       }
     }
 
-    // 9.8. Smart Auto Trendline (Only drawn when SMC/Structure overlay is enabled so default Zen Candle chart stays 100% pristine)
-    if (!this.csZenMode) {
-      this._drawAutoTrendlines(ctx, candles, getBarX, pToY, chartW);
+    // 9.8. v130.2 Pilihan B: Subtle Institutional Auto Trendline (Strictly Lilin [4] only — clipped inside main candle pane!)
+    if (this.showAutoTrendline !== false) {
+      this._drawAutoTrendlines(ctx, candles, getBarX, pToY, chartW, mainChartTop, mainChartBottom);
     }
 
     // 10. Bottom Volume + Order Flow Delta Sub-Pane + CVD Curve (Starts below Primary Candlestick Time Axis)
@@ -7288,8 +7287,8 @@ class FootprintRenderer {
     this.csVisibleBars = 34;
   }
 
-  _drawAutoTrendlines(ctx, candles, getXFunc, getYFunc, maxDrawX) {
-    if (!this.showAutoTrendline || !candles || candles.length < 8) return;
+  _drawAutoTrendlines(ctx, candles, getXFunc, getYFunc, maxDrawX, clipTop = 20, clipBottom = null) {
+    if (!this.showAutoTrendline || !candles || candles.length < 10) return;
 
     const n = candles.length;
     const radius = 2;
@@ -7308,119 +7307,123 @@ class FootprintRenderer {
       if (isL) lows.push({ idx: i, price: c.low });
     }
 
+    const botLimit = (clipBottom != null) ? clipBottom : (this.height - 40);
+    const rightYs = Array.isArray(this._csRightLabelYs) ? this._csRightLabelYs : [];
+
     ctx.save();
+    // Clip cleanly inside the main candlestick pane so trendlines never bleed into top HUD or bottom Volume/CVD pane!
+    ctx.beginPath();
+    ctx.rect(0, clipTop, maxDrawX, Math.max(20, botLimit - clipTop));
+    ctx.clip();
 
-    // 1. RESISTANCE AUTO-TRENDLINE
-    if (highs.length >= 2) {
-      const p2 = highs[highs.length - 1];
+    const drawOneTrendline = (pivots, isRes) => {
+      if (pivots.length < 2) return;
+      const p2 = pivots[pivots.length - 1];
       let p1 = null;
-      for (let k = highs.length - 2; k >= 0; k--) {
-        if (highs[k].price >= p2.price) { p1 = highs[k]; break; }
-      }
-      if (!p1 && highs.length >= 2) p1 = highs[highs.length - 2];
-
-      if (p1 && p2 && p2.idx > p1.idx) {
-        const x1 = getXFunc(p1.idx);
-        const y1 = getYFunc(p1.price);
-        const x2 = getXFunc(p2.idx);
-        const y2 = getYFunc(p2.price);
-
-        const slopePrice = (p2.price - p1.price) / (p2.idx - p1.idx);
-        const lastCandle = candles[n - 1];
-        const projPriceNow = p1.price + slopePrice * (n - 1 - p1.idx);
-        const projPriceRight = p1.price + slopePrice * (n + 5 - p1.idx);
-
-        const xRight = maxDrawX;
-        const yRight = getYFunc(projPriceRight);
-
-        let touches = 0;
-        for (let i = p1.idx; i < n; i++) {
-          const lineP = p1.price + slopePrice * (i - p1.idx);
-          if (Math.abs(candles[i].high - lineP) <= 0.45) touches++;
+      for (let k = pivots.length - 2; k >= 0; k--) {
+        if ((p2.idx - pivots[k].idx) < 4) continue;
+        if (isRes ? (pivots[k].price >= p2.price) : (pivots[k].price <= p2.price)) {
+          p1 = pivots[k];
+          break;
         }
-
-        const isBreakout = lastCandle && lastCandle.close > projPriceNow + 0.20;
-
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = isBreakout ? '#00e676' : 'rgba(244, 63, 94, 0.78)';
-        ctx.lineWidth = isBreakout ? 1.8 : 1.3;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(xRight, yRight);
-        ctx.stroke();
-
-        const badgeTxt = isBreakout ? `⚡ RES BREAKOUT $${lastCandle.close.toFixed(2)}` : `📐 TL RESIS (${touches}x) $${projPriceNow.toFixed(2)}`;
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(badgeTxt).width + 8;
-        const badgeX = Math.max(10, Math.min(xRight - tw - 4, this.width - tw - 80));
-        const badgeY = Math.max(25, Math.min(this.height - 40, yRight));
-
-        ctx.fillStyle = isBreakout ? 'rgba(0, 230, 118, 0.22)' : 'rgba(244, 63, 94, 0.22)';
-        ctx.fillRect(badgeX, badgeY - 7, tw, 14);
-        ctx.strokeStyle = isBreakout ? '#00e676' : '#f43f5e';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(badgeX, badgeY - 7, tw, 14);
-        ctx.fillStyle = isBreakout ? '#00e676' : '#fca5a5';
-        ctx.textAlign = 'left';
-        ctx.fillText(badgeTxt, badgeX + 4, badgeY + 3.5);
       }
-    }
-
-    // 2. SUPPORT AUTO-TRENDLINE
-    if (lows.length >= 2) {
-      const p2 = lows[lows.length - 1];
-      let p1 = null;
-      for (let k = lows.length - 2; k >= 0; k--) {
-        if (lows[k].price <= p2.price) { p1 = lows[k]; break; }
-      }
-      if (!p1 && lows.length >= 2) p1 = lows[lows.length - 2];
-
-      if (p1 && p2 && p2.idx > p1.idx) {
-        const x1 = getXFunc(p1.idx);
-        const y1 = getYFunc(p1.price);
-        const x2 = getXFunc(p2.idx);
-        const y2 = getYFunc(p2.price);
-
-        const slopePrice = (p2.price - p1.price) / (p2.idx - p1.idx);
-        const lastCandle = candles[n - 1];
-        const projPriceNow = p1.price + slopePrice * (n - 1 - p1.idx);
-        const projPriceRight = p1.price + slopePrice * (n + 5 - p1.idx);
-
-        const xRight = maxDrawX;
-        const yRight = getYFunc(projPriceRight);
-
-        let touches = 0;
-        for (let i = p1.idx; i < n; i++) {
-          const lineP = p1.price + slopePrice * (i - p1.idx);
-          if (Math.abs(candles[i].low - lineP) <= 0.45) touches++;
+      if (!p1) {
+        for (let k = pivots.length - 2; k >= 0; k--) {
+          if ((p2.idx - pivots[k].idx) >= 4) { p1 = pivots[k]; break; }
         }
-
-        const isBreakdown = lastCandle && lastCandle.close < projPriceNow - 0.20;
-
-        ctx.setLineDash([5, 4]);
-        ctx.strokeStyle = isBreakdown ? '#ff3366' : 'rgba(0, 240, 255, 0.78)';
-        ctx.lineWidth = isBreakdown ? 1.8 : 1.3;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(xRight, yRight);
-        ctx.stroke();
-
-        const badgeTxt = isBreakdown ? `⚡ SUPP BREAKDOWN $${lastCandle.close.toFixed(2)}` : `📐 TL SUPP (${touches}x) $${projPriceNow.toFixed(2)}`;
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-        const tw = ctx.measureText(badgeTxt).width + 8;
-        const badgeX = Math.max(10, Math.min(xRight - tw - 4, this.width - tw - 80));
-        const badgeY = Math.max(25, Math.min(this.height - 40, yRight));
-
-        ctx.fillStyle = isBreakdown ? 'rgba(255, 51, 102, 0.22)' : 'rgba(0, 240, 255, 0.22)';
-        ctx.fillRect(badgeX, badgeY - 7, tw, 14);
-        ctx.strokeStyle = isBreakdown ? '#ff3366' : '#00f0ff';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(badgeX, badgeY - 7, tw, 14);
-        ctx.fillStyle = isBreakdown ? '#ff3366' : '#7dd3fc';
-        ctx.textAlign = 'left';
-        ctx.fillText(badgeTxt, badgeX + 4, badgeY + 3.5);
       }
-    }
+      if (!p1 || !p2 || (p2.idx - p1.idx) < 4) return;
+
+      const x1 = getXFunc(p1.idx);
+      const y1 = getYFunc(p1.price);
+      const x2 = getXFunc(p2.idx);
+      const y2 = getYFunc(p2.price);
+      const dx = x2 - x1;
+      if (Math.abs(dx) < 8) return;
+
+      // Exact screen-space projection so line passes 100% precisely through BOTH anchor wicks p1 & p2!
+      const slopeY = (y2 - y1) / dx;
+      const xRight = maxDrawX;
+      const yRight = y1 + slopeY * (xRight - x1);
+
+      const slopePrice = (p2.price - p1.price) / (p2.idx - p1.idx);
+      const lastCandle = candles[n - 1];
+      const projPriceNow = p1.price + slopePrice * (n - 1 - p1.idx);
+
+      let touches = 0;
+      for (let i = p1.idx; i < n; i++) {
+        const lineP = p1.price + slopePrice * (i - p1.idx);
+        const testP = isRes ? candles[i].high : candles[i].low;
+        if (Math.abs(testP - lineP) <= 0.45) touches++;
+      }
+
+      const isBreak = lastCandle
+        ? (isRes ? (lastCandle.close > projPriceNow + 0.25) : (lastCandle.close < projPriceNow - 0.25))
+        : false;
+
+      const strokeCol = isBreak
+        ? (isRes ? 'rgba(16, 185, 129, 0.78)' : 'rgba(244, 63, 94, 0.78)')
+        : (isRes ? 'rgba(244, 63, 94, 0.58)' : 'rgba(56, 189, 248, 0.58)');
+      const accentCol = isBreak
+        ? (isRes ? '#10b981' : '#f43f5e')
+        : (isRes ? '#fb7185' : '#38bdf8');
+      const bgCol = isBreak
+        ? (isRes ? 'rgba(4, 47, 36, 0.88)' : 'rgba(62, 10, 26, 0.88)')
+        : (isRes ? 'rgba(48, 8, 20, 0.86)' : 'rgba(8, 47, 73, 0.86)');
+
+      // Sleek subtle dashed trendline
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = isBreak ? 1.35 : 1.05;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(xRight, yRight);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Tiny crisp anchor dots on exact fractal pivots p1 & p2
+      ctx.fillStyle = accentCol;
+      ctx.globalAlpha = 0.85;
+      for (const [ax, ay] of [[x1, y1], [x2, y2]]) {
+        ctx.beginPath();
+        ctx.arc(ax, ay, 2.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1.0;
+
+      // Compact pill badge only if right end is inside visible vertical bounds (zero clutter!)
+      if (yRight >= clipTop + 6 && yRight <= botLimit - 6) {
+        let tagY = yRight;
+        let tries = 0;
+        while (rightYs.some(dy => Math.abs(dy - tagY) < 14) && tries < 5) {
+          tagY += (isRes ? -14 : 14);
+          tries++;
+        }
+        tagY = Math.max(clipTop + 10, Math.min(botLimit - 10, tagY));
+        rightYs.push(tagY);
+
+        const badgeTxt = isBreak
+          ? (isRes ? '⚡ TL BREAK UP' : '⚡ TL BREAK DN')
+          : (isRes ? `📐 TL RES (${touches}x)` : `📐 TL SUP (${touches}x)`);
+        ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(badgeTxt).width) + 10;
+        const bx = Math.max(6, xRight - tw - 8);
+        const by = Math.round(tagY - 6);
+
+        ctx.fillStyle = bgCol;
+        ctx.fillRect(bx, by, tw, 12);
+        ctx.strokeStyle = accentCol;
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx, by, tw, 12);
+        ctx.fillStyle = accentCol;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeTxt, bx + 5, by + 6.5);
+      }
+    };
+
+    drawOneTrendline(highs, true);
+    drawOneTrendline(lows, false);
 
     ctx.restore();
   }
