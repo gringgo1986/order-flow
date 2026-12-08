@@ -3865,38 +3865,56 @@ class OrderFlowEngine:
 
     def _evaluate_news_shield(self) -> Dict[str, Any]:
         """
-        v118.0 XAUUSD High-Impact USD News Freeze Engine:
-        - Automatically syncs live ForexFactory USD High-Impact events (CPI, NFP, FOMC, Powell, PPI, PCE, Retail Sales, ISM, Claims).
-        - Freezes ALL signals & MT5 Auto-Trade STRICTLY from 5 minutes BEFORE (-300s) to 10 minutes AFTER (+600s) every USD High-Impact release!
-        - Falls back to exact US NY-Session macro slots (8:30 AM / 10:00 AM / 2:00 PM ET) if calendar feed is unreachable.
+        v132.2 XAUUSD Smart 2-Tier High-Impact USD News Freeze Engine:
+        - Automatically syncs live ForexFactory USD High-Impact events.
+        - Tier 1 (Mega-News: CPI, NFP / Non-Farm, FOMC, Powell, Federal Funds / Interest Rate, Core PCE):
+            Freezes ALL signals & MT5 Auto-Trade from -15m (-900s) BEFORE to +15m (+900s) AFTER!
+        - Tier 2 (Standard USD High-Impact: Claims, ISM, Retail Sales, PMI, PPI, JOLTS, GDP):
+            Freezes ALL signals & MT5 Auto-Trade from -5m (-300s) BEFORE to +10m (+600s) AFTER!
+        - Falls back to exact US NY-Session macro slots if calendar feed is unreachable.
         - Also protects against extreme flash volatility shocks (Δ10s >= $4.50 or abnormal spread > $1.80).
         """
         self._trigger_ff_calendar_refresh_async()
         now_ts = time.time()
-        before_s = getattr(self, "news_freeze_before_sec", 300)
-        after_s = getattr(self, "news_freeze_after_sec", 600)
+        std_before_s = getattr(self, "news_freeze_before_sec", 300)
+        std_after_s = getattr(self, "news_freeze_after_sec", 600)
+        mega_before_s = 900
+        mega_after_s = 900
+        mega_kw = ("cpi", "non-farm", "nonfarm", "nfp", "fomc", "federal funds", "interest rate", "powell", "core pce")
+
+        def get_window_for_title(title_str: str):
+            low = str(title_str or "").lower()
+            if any(k in low for k in mega_kw):
+                return mega_before_s, mega_after_s, True
+            return std_before_s, std_after_s, False
 
         in_scheduled_news = False
+        is_mega_news = False
         news_event_name = "Tiada Berita Merah USD"
         freeze_remaining_sec = 0
         freeze_phase = "SAFE"
         next_event_name = ""
         next_event_in_sec = -1
+        next_event_is_mega = False
 
         events_list = self._ff_high_impact_usd
         if events_list:
             for ev in events_list:
                 ev_ts = float(ev.get("ts") or 0.0)
+                ev_title = str(ev.get("title", "High-Impact"))
+                b_s, a_s, is_mega = get_window_for_title(ev_title)
                 diff = now_ts - ev_ts  # negative before event, positive after event
-                if -before_s <= diff <= after_s:
+                if -b_s <= diff <= a_s:
                     in_scheduled_news = True
-                    news_event_name = f"USD {ev.get('title', 'High-Impact')}"
-                    freeze_remaining_sec = max(1, int(after_s - diff))
+                    is_mega_news = is_mega
+                    news_event_name = f"USD {ev_title}"
+                    freeze_remaining_sec = max(1, int(a_s - diff))
                     freeze_phase = "PRE_NEWS" if diff < 0 else "POST_NEWS"
                     break
-                elif diff < -before_s and next_event_in_sec < 0:
+                elif diff < -b_s and next_event_in_sec < 0:
                     next_event_in_sec = int(-diff)
-                    next_event_name = f"USD {ev.get('title', 'High-Impact')}"
+                    next_event_name = f"USD {ev_title}"
+                    next_event_is_mega = is_mega
         else:
             # Accurate NY-time fallback (EST/EDT: Winter Nov-Mar = UTC-5 -> 8:30 ET = 21:30 MYT; Summer Mar-Nov = UTC-4 -> 20:30 MYT)
             utc_now = datetime.utcnow()
@@ -3905,24 +3923,23 @@ class OrderFlowEngine:
             myt_now_mins = ((utc_now.hour + 8) % 24) * 60 + utc_now.minute
             myt_now_secs = myt_now_mins * 60 + utc_now.second
 
-            # Exact -5 min before to +10 min after official US macro slots (8:30 AM ET, 10:00 AM ET, 2:00 PM ET)
+            # Fallback official US macro slots (8:30 AM ET, 10:00 AM ET, 2:00 PM ET) using standard -5m/+10m safety window
             fallback_slots = [
-                (((8 + ny_offset_to_myt) % 24) * 60 + 30, "USD 8:30 ET (CPI/NFP/Claims)"),
+                (((8 + ny_offset_to_myt) % 24) * 60 + 30, "USD 8:30 ET (Macro Data)"),
                 (((10 + ny_offset_to_myt) % 24) * 60 + 0, "USD 10:00 ET (ISM/JOLTS)"),
-                (((14 + ny_offset_to_myt) % 24) * 60 + 0, "USD 2:00 PM ET (FOMC)"),
+                (((14 + ny_offset_to_myt) % 24) * 60 + 0, "USD 2:00 PM ET (Fed Slot)"),
             ]
-            # Only apply fallback on weekdays (Mon-Fri)
             if utc_now.weekday() < 5:
                 for slot_min, slot_lbl in fallback_slots:
                     slot_sec = slot_min * 60
                     diff = myt_now_secs - slot_sec
-                    if -before_s <= diff <= after_s:
+                    if -std_before_s <= diff <= std_after_s:
                         in_scheduled_news = True
                         news_event_name = slot_lbl
-                        freeze_remaining_sec = max(1, int(after_s - diff))
+                        freeze_remaining_sec = max(1, int(std_after_s - diff))
                         freeze_phase = "PRE_NEWS" if diff < 0 else "POST_NEWS"
                         break
-                    elif diff < -before_s:
+                    elif diff < -std_before_s:
                         rem = int(-diff)
                         if next_event_in_sec < 0 or rem < next_event_in_sec:
                             next_event_in_sec = rem
@@ -3943,14 +3960,16 @@ class OrderFlowEngine:
             status = "NEWS_FROZEN"
             rm = freeze_remaining_sec // 60
             rs = freeze_remaining_sec % 60
-            headline = f"❄️ SIGNAL BEKU ({news_event_name}) — Baki {rm}m {rs:02d}s (-5m/+10m)"
+            win_tag = "MEGA -15m/+15m" if is_mega_news else "-5m/+10m"
+            headline = f"❄️ SIGNAL BEKU ({news_event_name}) — Baki {rm}m {rs:02d}s ({win_tag})"
         elif is_vol_shock:
             status = "VOLATILITY_SHOCK"
             headline = f"🚨 KEJUTAN VOLATILITI / SPREAD EKSTREM (Δ10s: ${price_jump_10s:.2f} | Spread: ${self.spread:.2f})"
         elif 0 < next_event_in_sec <= 3600:
             status = "NEWS_UPCOMING"
             um = max(1, next_event_in_sec // 60)
-            headline = f"📅 NEWS MERAH: {next_event_name} ({um}m lagi • Beku automatik -5m/+10m)"
+            win_tag = "-15m/+15m" if next_event_is_mega else "-5m/+10m"
+            headline = f"📅 NEWS MERAH: {next_event_name} ({um}m lagi • Beku automatik {win_tag})"
         else:
             status = "SAFE"
             headline = "🛡️ PELINDUNG BERITA: PASARAN STABIL (Tiada Impak Merah)"
