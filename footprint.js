@@ -1,12 +1,12 @@
 
-/* ─── v122.0: Global Master 100% REAL Valid (Berwarna) -> Tak Valid (KELABU) H1 / H4 / H8 / D1 SNR Engine ─── */
+/* ─── v130.1: Global Master 100% REAL 3-Stage SNR Auto-Flip (SNR -> SBR/RBS FLIP -> KELABU TAK VALID) ─── */
 window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
   sessions = sessions || {};
   const curP = Number(currentPrice || window._lastMasterSnrPrice || 0);
   if (curP > 100) window._lastMasterSnrPrice = curP;
 
   if (!window._masterSnrTouchTracker) window._masterSnrTouchTracker = {};
-  if (!window._masterSnrBrokenSet) window._masterSnrBrokenSet = {};
+  if (!window._masterSnrState) window._masterSnrState = {};
 
   const BREAK_BUF = { D1: 2.80, H8: 2.00, H4: 1.40, H1: 0.80 };
   const GREY_STYLE = {
@@ -53,10 +53,14 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
         const tf = String(lv.tf).toUpperCase();
         const price = +Number(lv.price).toFixed(2);
         const origin = String(lv.origin || (lv.side === 'SUP' ? 'LOW' : 'HIGH')).toUpperCase();
+        const role = String(lv.role || lv.side || (origin === 'HIGH' ? 'RES' : 'SUP')).toUpperCase();
         return {
           price,
           tf,
           origin,
+          role,
+          serverFlipped: Boolean(lv.flipped),
+          serverFlipKind: String(lv.flip_kind || ''),
           kind: String(lv.kind || 'SWING'),
           baseTouches: Math.max(0, Number(lv.touches || 0)),
           serverValid: lv.valid !== false,
@@ -112,11 +116,14 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
         existing.invalidReason = '';
       }
     } else {
-      merged.push({
+        merged.push({
         price: item.price,
         tf: item.tf,
         tfs: [item.tf],
         origin: item.origin,
+        role: item.role || (item.origin === 'HIGH' ? 'RES' : 'SUP'),
+        serverFlipped: Boolean(item.serverFlipped),
+        serverFlipKind: String(item.serverFlipKind || ''),
         kind: item.kind,
         baseTouches: item.baseTouches,
         serverValid: item.serverValid,
@@ -127,7 +134,7 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
     }
   }
 
-  // 3. Evaluate live validity: VALID -> Vivid Color | TAK VALID (Broken or >= 4x Tested) -> AUTOMATIC GREY!
+  // 3. v130.1: Live 3-Stage Auto-Flip (SNR -> SBR/RBS FLIP [Vivid New Role] -> 2nd Break/4x [GREY TAK VALID]!)
   const nowTs = Date.now();
   const out = [];
   for (const m of merged) {
@@ -136,38 +143,73 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
     if (!window._masterSnrTouchTracker[k]) {
       window._masterSnrTouchTracker[k] = { liveCount: 0, lastTouch: 0 };
     }
+    if (!window._masterSnrState[k]) {
+      window._masterSnrState[k] = {
+        role: m.role || (m.origin === 'HIGH' ? 'RES' : 'SUP'),
+        flipped: Boolean(m.serverFlipped),
+        flipKind: String(m.serverFlipKind || ''),
+        broken: Boolean(m.serverBroken)
+      };
+    }
+    const st = window._masterSnrState[k];
+    // Sync authoritative server flip/break state forward
+    if (m.serverBroken) st.broken = true;
+    if (m.serverFlipped && !st.flipped) {
+      st.flipped = true;
+      st.role = m.role || (m.origin === 'HIGH' ? 'SUP' : 'RES');
+      st.flipKind = m.serverFlipKind || (st.role === 'RES' ? 'SBR' : 'RBS');
+      window._masterSnrTouchTracker[k].liveCount = 0;
+    }
+
+    // Instant live Auto-Flip on 1st breakout -> GREY only on 2nd breakout back (whipsaw)!
+    if (curP > 100 && !st.broken) {
+      if (st.role === 'RES' && curP > m.price + m.breakBuf) {
+        if (!st.flipped) {
+          st.flipped = true;
+          st.role = 'SUP';
+          st.flipKind = 'RBS';
+          window._masterSnrTouchTracker[k].liveCount = 0;
+        } else {
+          st.broken = true;
+        }
+      } else if (st.role === 'SUP' && curP < m.price - m.breakBuf) {
+        if (!st.flipped) {
+          st.flipped = true;
+          st.role = 'RES';
+          st.flipKind = 'SBR';
+          window._masterSnrTouchTracker[k].liveCount = 0;
+        } else {
+          st.broken = true;
+        }
+      }
+    }
+
     if (curP > 100 && Math.abs(curP - m.price) <= 0.18 && (nowTs - window._masterSnrTouchTracker[k].lastTouch > 35000)) {
       window._masterSnrTouchTracker[k].liveCount += 1;
       window._masterSnrTouchTracker[k].lastTouch = nowTs;
     }
 
-    // Instant live breakout detection -> latches into GREY permanently for this broken zone!
-    if (curP > 100) {
-      if (m.origin === 'HIGH' && curP > m.price + m.breakBuf) {
-        window._masterSnrBrokenSet[k] = 'BROKEN';
-      } else if (m.origin === 'LOW' && curP < m.price - m.breakBuf) {
-        window._masterSnrBrokenSet[k] = 'BROKEN';
-      }
-    }
-
-    const totalTouches = m.baseTouches + window._masterSnrTouchTracker[k].liveCount;
-    const isBroken = Boolean(m.serverBroken || window._masterSnrBrokenSet[k] === 'BROKEN');
+    const totalTouches = (st.flipped && !m.serverFlipped ? 0 : m.baseTouches) + window._masterSnrTouchTracker[k].liveCount;
+    const isBroken = Boolean(m.serverBroken || st.broken);
     const isExhausted = (totalTouches >= 4) || (m.invalidReason === 'EXHAUSTED');
-    const isGreyInvalid = Boolean(isBroken || isExhausted || !m.serverValid);
+    const isGreyInvalid = Boolean(isBroken || isExhausted || (!m.serverValid && !st.flipped));
 
     const side = isGreyInvalid
       ? (m.origin === 'HIGH' ? 'RES' : 'SUP')
-      : ((curP > 100 && m.price < curP) ? 'SUP' : 'RES');
+      : (st.flipped ? st.role : ((curP > 100 && m.price < curP) ? 'SUP' : 'RES'));
 
     const activeStyle = isGreyInvalid ? GREY_STYLE : styleRoot[side];
     const tfTag = m.tfs.join('+');
-    const label = `${tfTag} SNR ${side}`;
+    const roleTag = (!isGreyInvalid && st.flipped && st.flipKind) ? st.flipKind : 'SNR';
+    const label = `${tfTag} ${roleTag} ${side}`;
 
     let statusStr;
     if (isBroken) {
       statusStr = 'TAK VALID';
     } else if (isExhausted) {
       statusStr = `TAK VALID ${totalTouches}x`;
+    } else if (st.flipped) {
+      statusStr = totalTouches === 0 ? 'FLIP' : `FLIP ${totalTouches}x`;
     } else if (totalTouches === 0) {
       statusStr = 'FRESH';
     } else {
