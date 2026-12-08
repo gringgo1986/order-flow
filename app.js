@@ -4480,7 +4480,11 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         normStatus = status;
       } else if (status === 'SL_HIT' || status === 'LOSS') {
         normStatus = 'LOSS';
-        normPips = -50.0;
+        // v130.0: Preserve exact dynamic SL pips (-60p H1/Intraday, -75p H4/H8/D1) instead of hardcoded -50!
+        const calcSlPips = -Math.round(Math.abs(entryPrice - parseFloat(finalSl)) * 10 * 10) / 10;
+        normPips = (typeof resultPips === 'number' && !isNaN(resultPips) && resultPips < 0)
+          ? resultPips
+          : (calcSlPips < 0 ? calcSlPips : -60.0);
         normClosePrice = parseFloat(finalSl);
       } else if (status === 'BE_HIT' || status === 'BE') {
         normStatus = 'BE';
