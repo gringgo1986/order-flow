@@ -20,7 +20,7 @@ from mt5_engine import OrderFlowEngine
 
 from fastapi.middleware.gzip import GZipMiddleware
 app = FastAPI(title="Gringgo Orderflow")
-app.add_middleware(GZipMiddleware, minimum_size=800)
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # Prevent static file & HTML aggressive browser caching during trading
 @app.middleware("http")
