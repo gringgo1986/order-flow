@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=130.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=131.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -47,22 +47,16 @@
         <span id="txtTickLatency" style="color:#22c55e; font-size:9px; font-weight:700;">0ms</span>
       </div>
 
-      <!-- ATAS Speed of Tape (Tick Velocity Radar) -->
-      <div id="tapeSpeedGauge" class="speed-tape-pill" style="display:none;" title="ATAS Speed of Tape: Mengukur kelajuan transaksi sesaat (Tick Velocity) untuk mengesan ledakan volatiliti HFT jerung">
-        <span class="speed-icon">⚡</span>
-        <span class="speed-title">SPEED:</span>
-        <span id="txtTickVelocity" class="speed-val">1 t/s</span>
-        <div class="speed-meter-track"><div id="tapeSpeedFill" class="speed-meter-fill"></div></div>
-        <span id="tapeSpeedTag" class="speed-tag">NORMAL</span>
-      </div>
-
       <div class="session-badge" id="sessionHeaderBadge" title="Sesi Dagangan Semasa & Penjejak Sapuan Kecairan" style="display:inline-flex; align-items:center; gap:4px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.28); border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:10px; color:#fbbf24; font-weight:700;">
         <span>🌏</span>
         <span id="txtActiveSession">ASIA</span>
       </div>
-      <!-- v130.2: Live High-Impact USD News Freeze (-5m/+10m) Header Status Pill -->
+      <!-- v131.0: Live High-Impact USD News Freeze (-5m/+10m) & Choppy-Market Shield (3-SL Auto A+) Pills -->
       <div id="newsFreezeHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(239,68,68,0.18); border:1px solid #ef4444; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#fca5a5; font-weight:800; white-space:nowrap;" title="Beku Signal Automatik: 5 minit sebelum & 10 minit selepas berita merah USD (XAUUSD)">
         <span id="txtNewsFreezeHeader">❄️ BEKU NEWS</span>
+      </div>
+      <div id="choppyShieldHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#fde047; font-weight:800; white-space:nowrap;" title="Perisai Pasaran Choppy (3 SL Berturut): Hanya signal A+ / S+ dibenarkan buat sementara">
+        <span id="txtChoppyShieldHeader">🛡️ CHOPPY (A+ ONLY)</span>
       </div>
 
       <button class="mode-badge live" id="btnToggleFeedSource" title="Klik untuk tukar sumber harga" style="display:none;">
@@ -97,20 +91,11 @@
 
     </div>
 
-    <!-- RIGHT: Compact AI Radar, Prop-Shield, Dashboard Launcher, & Actions -->
+    <!-- RIGHT: Ultra-Clean Header (Redundant radarStatusPill removed in v131.0 — 5-Module Radar is live on chart!) -->
     <div class="radar-right-actions" style="display:flex; align-items:center; gap:5px;">
-      
-      <!-- AI Radar Sentiment Pill -->
-      <div class="radar-status-pill bullish" id="radarStatusPill" style="padding:2px 8px; font-size:10px; cursor:pointer;" title="Status AI Order Flow & Sentimen Lelongan">
-        <span class="radar-pulse-dot" id="radarPulseDot"></span>
-        <span class="radar-headline" id="radarHeadline">🟢 ANALISIS</span>
-      </div>
-      <div id="radarAdvice" style="display:none;"><span id="radarAdviceText"></span></div>
-
-
-
-      <!-- Hidden fallbacks for header account elements -->
       <div style="display:none;">
+        <div id="radarStatusPill"><span id="radarPulseDot"></span><span id="radarHeadline"></span></div>
+        <div id="radarAdvice"><span id="radarAdviceText"></span></div>
         <span id="hdrCvdVal"></span>
         <span id="hdrVwapVal"></span>
         <span id="hdrDpocVal"></span>
@@ -127,7 +112,7 @@
 
       <div class="chart-toolbar">
         <div class="chart-tools-left">
-          <!-- v130.2 Pilihan B Ultra-Clean Toolbar: Ray, Trend & Lapisan removed for maximum chart header space! -->
+          <!-- v131.0 Pilihan B Ultra-Clean Toolbar: Ray, Trend & Lapisan removed for maximum chart header space! -->
 
           <!-- Timeframe Selector (1-Click Buttons on Desktop, Compact Dropdown on Mobile <=768px) -->
           <span class="tool-tag" style="margin-left:2px; color:var(--gold-accent); font-weight:700;">TF:</span>
@@ -179,6 +164,14 @@
               <button class="tool-btn active" id="btnToggleNakedPoc" title="Papar / Sembunyi Garisan Magnet Naked POC (nPOC) Belum Diuji">★nPOC</button>
               <button class="tool-btn active" id="btnToggleFpStats" title="Papar / Sembunyi Jadual Statistik 5-Baris Institusi (VOL | Δ | Δ% | M/M | CVD)">📊Stat</button>
             </div>
+          </div>
+
+          <!-- v131.0 Fasa 2: Context-Aware 1-Click Layer Switches (Strictly Lilin [4] Only!) -->
+          <div id="csSpecificTools" style="display:none; align-items:center; gap:2px; margin-left:3px; border-left:1px solid #1e293b; padding-left:5px;">
+            <button type="button" class="tool-btn active" id="btnCsToggleRbr" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Zon MTF H1 & H4 RBR/DBD">📦RBR</button>
+            <button type="button" class="tool-btn active" id="btnCsToggleFvg" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Zon Halus MTF H1 & H4 FVG">⚡FVG</button>
+            <button type="button" class="tool-btn active" id="btnCsToggleLiq" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Liquidity Pools (PDH/PDL/Sesi) & Sweeps">💧LIQ</button>
+            <button type="button" class="tool-btn active" id="btnCsToggleTl" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Auto Trendline Halus">📐TL</button>
           </div>
 
 
@@ -310,10 +303,10 @@
             <button class="tool-btn" id="btnFastCloseAll" style="background:#1b1218; border:1px solid #f43f5e; color:#fb7185; font-weight:700; font-size:9px; padding:2px 0;" title="Tutup Semua Posisi Aktif (Kekunci Hotkey [X])">❌ TUTUP [X]</button>
           </div>
 
-          <!-- v130.2: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
+          <!-- v131.0: Quick MT5 Auto-Trade Master Toggle & EA Download in Sidebar -->
           <div style="padding:4px 5px; background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(17,24,39,0.95)); border:1px solid #1e293b; border-radius:4px; margin-bottom:4px;">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:3px;">
-              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v130.2">
+              <button class="tool-btn" id="btnSidebarAutoTrade" style="flex:1; background:rgba(148,163,184,0.12); border:1px solid #475569; color:#e2e8f0; font-weight:900; font-size:9px; padding:3px 4px; border-radius:3px; cursor:pointer; display:flex; justify-content:center; align-items:center; gap:4px;" title="Hidupkan / Matikan Auto-Trade MT5 Mengikut Signal v131.0">
                 <span>🤖 AUTO-TRADE:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
@@ -371,27 +364,32 @@
       <div class="dock-content">
         <!-- Tab 1: Signal Performance Journal & Win/Loss Tracker (Active Default) -->
         <div id="tabPaneSignals" style="display:block; padding:8px 10px;">
-          <!-- Telemetry Stats Cards -->
-          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:6px; margin-bottom:8px; font-family:var(--font-mono);">
-            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:6px 8px; text-align:center;">
-              <span style="font-size:9px; color:#94a3b8;">KADAR MENANG (WIN RATE)</span>
-              <div id="sigStatWinRate" style="font-size:16px; font-weight:900; color:#00e676;">0%</div>
+          <!-- v131.0 Fasa 3: Institutional Live Performance Telemetry Cards (5 Cards + Per-Tier Breakdown Strip!) -->
+          <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(112px, 1fr)); gap:6px; margin-bottom:6px; font-family:var(--font-mono);">
+            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:5px 7px; text-align:center;">
+              <span style="font-size:8.5px; color:#94a3b8;">KADAR MENANG (WR)</span>
+              <div id="sigStatWinRate" style="font-size:15px; font-weight:900; color:#00e676;">0%</div>
             </div>
-            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:6px 8px; text-align:center;">
-              <span style="font-size:9px; color:#94a3b8;">REKOD KEPUTUSAN</span>
-              <div id="sigStatRecord" style="font-size:13px; font-weight:800; color:#f8fafc;"><span id="sigStatWins" style="color:#00e676;">0 MENANG</span> / <span id="sigStatLosses" style="color:#ff3366;">0 KALAH</span></div>
+            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:5px 7px; text-align:center;">
+              <span style="font-size:8.5px; color:#94a3b8;">PROFIT FACTOR</span>
+              <div id="sigStatPF" style="font-size:15px; font-weight:900; color:#38bdf8;">0.00</div>
             </div>
-            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:6px 8px; text-align:center;">
-              <span style="font-size:9px; color:#94a3b8;">SEDANG BERJALAN</span>
-              <div id="sigStatActive" style="font-size:15px; font-weight:800; color:#38bdf8;">0 AKTIF ⏳</div>
+            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:5px 7px; text-align:center;">
+              <span style="font-size:8.5px; color:#94a3b8;">REKOD KEPUTUSAN</span>
+              <div id="sigStatRecord" style="font-size:12.5px; font-weight:800; color:#f8fafc;"><span id="sigStatWins" style="color:#00e676;">0 MENANG</span> / <span id="sigStatLosses" style="color:#ff3366;">0 KALAH</span></div>
             </div>
-            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:6px 8px; text-align:center;">
-              <span style="font-size:9px; color:#94a3b8;">NET PIPS TERKUMPUL</span>
-              <div id="sigStatNetPips" style="font-size:16px; font-weight:900; color:#ffd60a;">+0.0 PIP</div>
+            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:5px 7px; text-align:center;">
+              <span style="font-size:8.5px; color:#94a3b8;">SEDANG BERJALAN</span>
+              <div id="sigStatActive" style="font-size:14px; font-weight:800; color:#38bdf8;">0 AKTIF ⏳</div>
+            </div>
+            <div style="background:rgba(15,23,42,0.85); border:1px solid #1e293b; border-radius:5px; padding:5px 7px; text-align:center;">
+              <span style="font-size:8.5px; color:#94a3b8;">NET PIPS TERKUMPUL</span>
+              <div id="sigStatNetPips" style="font-size:15px; font-weight:900; color:#ffd60a;">+0.0 PIP</div>
             </div>
           </div>
+          <div id="sigStatTierStrip" style="display:flex; flex-wrap:wrap; gap:5px; margin-bottom:8px; font-family:var(--font-mono); font-size:9px; color:#94a3b8;"></div>
 
-          <!-- v130.2: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
+          <!-- v131.0: Multi-User Per-Account Institutional MT5 Auto-Trade Control Panel -->
           <div id="autoTradeControlPanel" style="background:linear-gradient(135deg, rgba(10,16,30,0.95), rgba(15,23,42,0.92)); border:1px solid #1e3a5f; border-radius:6px; padding:7px 10px; margin-bottom:8px; font-family:var(--font-mono); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; box-shadow:0 4px 14px rgba(0,0,0,0.45);">
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
               <span id="badgeAutoTradeUser" style="background:rgba(255,183,3,0.16); border:1px solid #ffb703; color:#ffd60a; font-size:9.5px; font-weight:900; padding:3px 7px; border-radius:4px; letter-spacing:0.3px;" title="Tetapan Auto-Trade ini diasingkan khusus untuk ID Login anda">👤 ID: ADMIN</span>
@@ -490,13 +488,13 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <!-- v130.2: Legacy hidden modals purged for 35% faster DOM load -->
+  <!-- v131.0: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=130.2"></script>
-  <script src="/static/js/footprint.js?v=130.2"></script>
-  <script src="/static/js/dom.js?v=130.2"></script>
-  <script src="/static/js/app.js?v=130.2"></script>
+  <script src="/static/js/bookmap.js?v=131.0"></script>
+  <script src="/static/js/footprint.js?v=131.0"></script>
+  <script src="/static/js/dom.js?v=131.0"></script>
+  <script src="/static/js/app.js?v=131.0"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -638,7 +636,7 @@
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=130.2').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=131.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
