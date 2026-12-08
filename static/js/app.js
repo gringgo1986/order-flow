@@ -2273,6 +2273,20 @@ class App {
       }
     }
 
+    // v132.0: Live Nearest Valid SNR / SBR / RBS Distance Strip at Top of DOM Sidebar
+    const elNearRes = document.getElementById('domNearRes');
+    const elNearSup = document.getElementById('domNearSup');
+    if (elNearRes && elNearSup && typeof window.getMasterBookmapSnrLevels === 'function') {
+      const lpDom = Number(s.last_price || s.bid || 0);
+      if (lpDom > 100) {
+        const snrLvls = window.getMasterBookmapSnrLevels(s.sessions || {}, lpDom).filter(lv => lv && lv.valid && !lv.isGreyInvalid);
+        const above = snrLvls.filter(lv => lv.price >= lpDom + 0.10).sort((a, b) => a.price - b.price)[0];
+        const below = snrLvls.filter(lv => lv.price <= lpDom - 0.10).sort((a, b) => b.price - a.price)[0];
+        elNearRes.textContent = above ? `RES +$${(above.price - lpDom).toFixed(2)} (${above.tf})` : 'RES: --';
+        elNearSup.textContent = below ? `SUP -$${(lpDom - below.price).toFixed(2)} (${below.tf})` : 'SUP: --';
+      }
+    }
+
     if (this.btnToggleNewsShield && s.news_shield) {
       const ns = s.news_shield;
       if (!ns.enabled) {
@@ -2773,131 +2787,7 @@ class App {
   }
 
   _detectInsights(s) {
-    return; // Removed redundant Insights tab in v113.0
-
-    const trades = s.trades || [];
-    const whales = trades.filter(t => t.is_large);
-    
-    let html = '';
-    if (whales.length > 0) {
-      const lastWhale = whales[whales.length - 1];
-      const timeStr = this.formatTime12h(lastWhale.timestamp);
-      const isBuy = lastWhale.side === 'buy';
-      html += `
-        <div class="insight-card ${isBuy ? 'alert-buy' : 'alert-sell'}">
-          <span class="insight-text">🐋 <b>WHALE ORDER:</b> ${lastWhale.volume.toFixed(2)} Lots ${isBuy ? 'BUY agresif' : 'SELL agresif'} @ ${lastWhale.price.toFixed(2)}</span>
-          <span class="insight-time">${timeStr}</span>
-        </div>
-      `;
-    }
-
-    const cvd = s.cvd || 0;
-    if (Math.abs(cvd) > 15.0) {
-      html += `
-        <div class="insight-card ${cvd > 0 ? 'alert-buy' : 'alert-sell'}">
-          <span class="insight-text">📊 <b>CVD DELTA PRESSURE:</b> Net agresif ${cvd > 0 ? 'BUYING (+Bulls)' : 'SELLING (+Bears)'} (${cvd.toFixed(1)} delta).</span>
-          <span class="insight-time">Realtime</span>
-        </div>
-      `;
-    }
-
-    // Buyer & Seller Zones in Order Flow Insights
-    if (trades.length >= 8) {
-      const step = 0.50;
-      const bkts = {};
-      for (const t of trades.slice(-100)) {
-        const bp = (Math.floor(t.price / step) * step).toFixed(2);
-        if (!bkts[bp]) bkts[bp] = { p: bp, b: 0, s: 0 };
-        bkts[bp].b += (t.buy_vol !== undefined ? t.buy_vol : (t.side === 'buy' ? t.volume : 0));
-        bkts[bp].s += (t.sell_vol !== undefined ? t.sell_vol : (t.side === 'sell' ? t.volume : 0));
-      }
-      let topB = null, topS = null;
-      for (const b of Object.values(bkts)) {
-        if (!topB || b.b > topB.b) topB = b;
-        if (!topS || b.s > topS.s) topS = b;
-      }
-      if (topB && topB.b >= 5.0) {
-        html += `
-          <div class="insight-card alert-buy">
-            <span class="insight-text">🟢 <b>ZON BUYER:</b> Demand Padat @ <b>$${topB.p}</b> (+${topB.b.toFixed(1)}L). Sokongan Institusi.</span>
-            <span class="insight-time">Demand</span>
-          </div>
-        `;
-      }
-      if (topS && topS.s >= 5.0) {
-        html += `
-          <div class="insight-card alert-sell">
-            <span class="insight-text">🔴 <b>ZON SELLER:</b> Supply Padat @ <b>$${topS.p}</b> (-${topS.s.toFixed(1)}L). Rintangan Institusi.</span>
-            <span class="insight-time">Supply</span>
-          </div>
-        `;
-      }
-    }
-
-    // Trapped Traders in Insights Feed
-    if (s.trapped_traders && s.trapped_traders.length > 0) {
-      const lastTrap = s.trapped_traders[s.trapped_traders.length - 1];
-      const isBuyerTrap = lastTrap.type === 'TRAPPED_BUYERS';
-      html += `
-        <div class="insight-card ${isBuyerTrap ? 'alert-sell' : 'alert-buy'}">
-          <span class="insight-text">🪤 <b>${lastTrap.badge}:</b> ${lastTrap.desc}</span>
-          <span class="insight-time">Reversal</span>
-        </div>
-      `;
-    }
-
-    // Session Liquidity Sweep (Judah Swing) in Insights Feed
-    if (s.sessions && s.sessions.sweep_alert) {
-      const sw = s.sessions.sweep_alert;
-      const isBuy = sw.bias === 'BUY';
-      html += `
-        <div class="insight-card ${isBuy ? 'alert-buy' : 'alert-sell'}">
-          <span class="insight-text"><b>${sw.badge}:</b> ${sw.desc}</span>
-          <span class="insight-time">Liquidity Sweep</span>
-        </div>
-      `;
-    }
-
-    // Iceberg Orders & Institutional Absorption in Insights Feed
-    if (s.icebergs && s.icebergs.length > 0) {
-      const lastIce = s.icebergs[s.icebergs.length - 1];
-      const isBuy = lastIce.bias === 'BUY';
-      html += `
-        <div class="insight-card ${isBuy ? 'alert-buy' : 'alert-sell'}">
-          <span class="insight-text"><b>${lastIce.badge}:</b> ${lastIce.desc}</span>
-          <span class="insight-time">Iceberg Absorption</span>
-        </div>
-      `;
-    }
-
-    // Composite Session Volume Profile (dPOC & Value Area) in Insights Feed
-    if (s.session_vp && s.session_vp.dpoc > 0) {
-      const svp = s.session_vp;
-      html += `
-        <div class="insight-card alert-buy" style="border-left-color:#ffd60a;">
-          <span class="insight-text">⭐ <b>COMPOSITE SESSION VP:</b> Developing POC pada <b>$${svp.dpoc.toFixed(2)}</b> | Value Area 70%: <b>$${svp.val.toFixed(2)} – $${svp.vah.toFixed(2)}</b> (${svp.total_volume.toFixed(0)} Lots).</span>
-          <span class="insight-time">Session Profile</span>
-        </div>
-      `;
-    }
-
-    // News & Volatility Shield Status in Insights Feed
-    if (s.news_shield && s.news_shield.is_danger) {
-      html += `
-        <div class="insight-card alert-sell">
-          <span class="insight-text"><b>${s.news_shield.headline}</b></span>
-          <span class="insight-time">News Shield</span>
-        </div>
-      `;
-    }
-
-    if (!html) {
-      html = '<div style="color:var(--text-dark); padding:10px;">Mengimbas aliran pesanan Order Flow & Bookmap...</div>';
-    }
-    if (this._lastInsightsHTML !== html) {
-      this._lastInsightsHTML = html;
-      list.innerHTML = html;
-    }
+    return; // v132.0: Legacy Insights code purged cleanly
   }
 
   showToast(msg) {
@@ -4154,34 +4044,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     }
   }
 
-  exportTapeToCSV() {
-    const trades = this._tapeHistoryBuffer || (this.latestSnapshot && this.latestSnapshot.trades) || [];
-    if (!trades || trades.length === 0) {
-      this.showToast('⚠️ Tiada rekod transaksi untuk dieksport.');
-      return;
-    }
-
-    let csv = "Masa,Harga,Saiz_Lots,Pihak,Kategori,Nilai_USD\n";
-    trades.forEach(t => {
-      const timeStr = t.time || (t.timestamp ? new Date(t.timestamp).toLocaleTimeString() : '');
-      const price = parseFloat(t.price || 0).toFixed(2);
-      const vol = parseFloat(t.volume || t.vol || 0).toFixed(2);
-      const side = t.side ? t.side.toUpperCase() : 'UNKNOWN';
-      const cat = t.category || (parseFloat(vol) >= 5.0 ? 'WHALE' : (parseFloat(vol) >= 1.0 ? 'LARGE' : 'RETAIL'));
-      const valUsd = (parseFloat(price) * parseFloat(vol) * 100).toFixed(2);
-      csv += `${timeStr},${price},${vol},${side},${cat},${valUsd}\n`;
-    });
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const timeSlug = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const filename = `gringgo-tape-xauusd-${timeSlug}.csv`;
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = filename;
-    link.click();
-    URL.revokeObjectURL(link.href);
-    this.showToast(`📥 ${trades.length} rekod transaksi berjaya dimuat turun ke CSV!`);
-  }
+  exportTapeToCSV() { return; } // v132.0: Legacy Tape CSV export purged
 
   _initSessionStats() {
     try {
