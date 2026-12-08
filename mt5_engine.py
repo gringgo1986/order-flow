@@ -4275,9 +4275,14 @@ class OrderFlowEngine:
                 if s_status in ("ACTIVE", "BE_HIT") or (now - s_ts < 1200.0):
                     return False
 
-            # 3. [v117.0] Post-SL Broken Price Radius Penalty: If SL_HIT occurred within ±$6.00 in last 30 minutes, block re-entry!
-            if s_dir == direction and s_status == "SL_HIT" and abs(s_price - price) <= 6.00 and (now - s_ts < 1800.0):
-                return False
+            # 3. [v130.0] Post-SL Dead-Zone Lock (Eliminates repeat same-level SL traps like H4 SUP $3789 0W/3L!):
+            #    - Within ±$4.00 of any same-direction SL_HIT: hard-lock for 3 HOURS (10800s)!
+            #    - Within ±$6.00 of any same-direction SL_HIT: hard-lock for 45 minutes (2700s)!
+            if s_dir == direction and s_status == "SL_HIT":
+                if abs(s_price - price) <= 4.00 and (now - s_ts < 10800.0):
+                    return False
+                if abs(s_price - price) <= 6.00 and (now - s_ts < 2700.0):
+                    return False
 
         # 4. Named Zone SL Cooldown (20 min penalty after SL hit)
         if now - self._failed_zone_cooldowns.get(zone_name, 0) < 1200.0:
@@ -5184,6 +5189,8 @@ class OrderFlowEngine:
 
             m1_pass = False
             m1_detail = "Tiada Zon SNR Valid"
+            m1_is_fresh = False
+            m1_counter_trend = False
             snr_tag = ""
             if best_snr is None:
                 if matching_grey:
@@ -5198,15 +5205,18 @@ class OrderFlowEngine:
                 c_l = float(cur_c.get("low", p))
                 c_rng = max(0.15, c_h - c_l)
                 wick_rej = ((c_cl - c_l) / c_rng) if is_buy else ((c_h - c_cl) / c_rng)
-                candle_ok = (wick_rej >= 0.32) or (c_cl > c_o if is_buy else c_cl < c_o)
+                candle_ok = (wick_rej >= 0.35) or (c_cl > c_o if is_buy else c_cl < c_o)
 
                 tf_name = str(best_snr.get("tf", "H1")).upper()
                 is_fresh = int(best_snr.get("touches", 0) or 0) == 0
+                m1_is_fresh = is_fresh
+                is_ct = (is_buy and macro["trend"] == "BEARISH") or ((not is_buy) and macro["trend"] == "BULLISH")
+                m1_counter_trend = is_ct
                 trend_ok = True
-                if is_buy and macro["trend"] == "BEARISH":
-                    trend_ok = (tf_name in ("D1", "H8", "H4") and is_fresh and wick_rej >= 0.45)
-                elif (not is_buy) and macro["trend"] == "BULLISH":
-                    trend_ok = (tf_name in ("D1", "H8", "H4") and is_fresh and wick_rej >= 0.45)
+                if is_ct:
+                    # v130.0: Counter-trend SNR strictly requires FRESH major zone + strong wick rejection >= 50%
+                    # (and Tier 4 below further requires BM✓ Bookmap Bank Wall for counter-trend!)
+                    trend_ok = (tf_name in ("D1", "H8", "H4") and is_fresh and wick_rej >= 0.50)
 
                 snr_tag = f"{tf_name} SNR {'SUP' if is_buy else 'RES'} ${float(best_snr['price']):.2f}"
                 if candle_ok and trend_ok:
@@ -5217,7 +5227,7 @@ class OrderFlowEngine:
                     m1_detail = f"Lawan Trend {macro['trend']}"
                 else:
                     m1_detail = "Tiada Penolakan Lilin"
-            mods["lilin"] = {"pass": m1_pass, "detail": m1_detail}
+            mods["lilin"] = {"pass": m1_pass, "detail": m1_detail, "is_fresh": m1_is_fresh, "counter_trend": m1_counter_trend}
 
             # ── MODUL 2: BOOKMAP [1] (v129.4: Real L2 Wall Held >= 3s Anti-Spoof + Local SVP OR Strong Standalone Bank Wall) ──
             # Note: Fixes trend-breakout lockout when price moves $50+ away from 24h POC/VAL/VAH!
@@ -5255,26 +5265,27 @@ class OrderFlowEngine:
 
                 if is_buy:
                     falling_knife = (c_delta <= -15.0 and close_pos <= 0.25)
-                    poc_up = (c_poc >= p_poc and c_delta >= 4.0)
-                    delta_absorb = (min_d <= -8.0 and (c_cl >= c_o or close_pos >= 0.45))
+                    # v130.0: Require stronger real Delta >= 10L for POC UP (eliminates weak 1m chop!)
+                    poc_up = (c_poc >= p_poc and c_delta >= 10.0)
+                    delta_absorb = (min_d <= -8.0 and (c_cl >= c_o or close_pos >= 0.48))
                     if falling_knife:
                         vetoes.append("VETO_CLUSTER_FALLING_KNIFE")
                         m3_detail = f"Delta {c_delta:.0f} Pisau Jatuh"
                     elif poc_up or delta_absorb:
                         m3_pass = True
-                        m3_detail = "POC UP + Delta+" if poc_up else "Delta Absorption Low"
+                        m3_detail = "Delta Absorption Low" if delta_absorb else "POC UP + Delta+"
                     else:
                         m3_detail = f"Delta {c_delta:+.0f}"
                 else:
                     runaway_up = (c_delta >= 15.0 and close_pos >= 0.75)
-                    poc_dn = (c_poc <= p_poc and c_delta <= -4.0)
-                    delta_absorb = (max_d >= 8.0 and (c_cl <= c_o or close_pos <= 0.55))
+                    poc_dn = (c_poc <= p_poc and c_delta <= -10.0)
+                    delta_absorb = (max_d >= 8.0 and (c_cl <= c_o or close_pos <= 0.52))
                     if runaway_up:
                         vetoes.append("VETO_CLUSTER_RUNAWAY")
                         m3_detail = f"Delta +{c_delta:.0f} Pecut Naik"
                     elif poc_dn or delta_absorb:
                         m3_pass = True
-                        m3_detail = "POC DN + Delta-" if poc_dn else "Delta Absorption High"
+                        m3_detail = "Delta Absorption High" if delta_absorb else "POC DN + Delta-"
                     else:
                         m3_detail = f"Delta {c_delta:+.0f}"
             mods["cluster"] = {"pass": m3_pass, "detail": m3_detail}
@@ -5342,22 +5353,43 @@ class OrderFlowEngine:
                 m5_detail = f"{'BID' if is_buy else 'ASK'} {dom_pct:.0f}% (<53%)"
             mods["dom"] = {"pass": m5_pass, "detail": m5_detail, "pct": round(dom_pct, 1)}
 
+            # v130.0: Universal Candle Alignment & Macro Trend Shield (backed by 132 live trade audit!)
+            is_counter_macro = (is_buy and macro["trend"] == "BEARISH") or ((not is_buy) and macro["trend"] == "BULLISH")
+            at_major_svp = any(k in (eff_svp_lbl or "") for k in ("dPOC", "VAH", "VAL"))
+            candle_aligned = True
+            if cur_c:
+                cc_h = float(cur_c.get("high", p))
+                cc_l = float(cur_c.get("low", p))
+                cc_cl = float(cur_c.get("close", p))
+                cc_rng = max(0.15, cc_h - cc_l)
+                cc_pos = (cc_cl - cc_l) / cc_rng
+                # Never fire SELL while live bar closes near peak (>0.68) or BUY while crashing at low (<0.32)
+                if is_buy and cc_pos < 0.32:
+                    candle_aligned = False
+                elif (not is_buy) and cc_pos > 0.68:
+                    candle_aligned = False
+
             score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
             has_no_hard_veto = (len(vetoes) == 0)
-            is_5_of_5 = (score == 5 and has_no_hard_veto)
+            is_5_of_5 = (score == 5 and has_no_hard_veto and candle_aligned)
             is_4_of_5_aplus = (
                 score == 4
                 and has_no_hard_veto
+                and candle_aligned
                 and mods["lilin"]["pass"]
                 and mods["bookmap"]["pass"]
             )
+            # BOOKMAP ZON A+: Must follow macro trend when outside SNR (unless anchored at dPOC/VAH/VAL: 100% WR!)
+            bm_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"] or at_major_svp
             is_bm_zon_aplus = (
                 score >= 3
                 and has_no_hard_veto
+                and candle_aligned
+                and bm_trend_ok
                 and mods["bookmap"]["pass"]
                 and w_val >= max(14.0, vis_peak_wall * 0.48)
             )
-            # v129.4: Fair Dominant-Module Signal Attribution (prevents Footprint from hijacking 100% of Lilin/Cluster/DOM!)
+            # v130.0: Institutional Sniper Quality Attribution (eliminates 22% WR DOM traps, 20% WR Tested SNR, & Counter-Trend LTF traps!)
             mod_tier = ""
             if is_5_of_5:
                 mod_tier = "5MOD_S+"
@@ -5365,36 +5397,44 @@ class OrderFlowEngine:
                 mod_tier = "KONFLUENS_A+"
             elif is_bm_zon_aplus:
                 mod_tier = "BOOKMAP_A+"
-            elif score >= 3 and has_no_hard_veto:
+            elif score >= 3 and has_no_hard_veto and candle_aligned:
                 fp_imb = buy_imb_cnt if is_buy else sell_imb_cnt
                 fp_big = big_buy_max if is_buy else big_sell_max
                 fp_extreme = mods["footprint"]["pass"] and (fp_imb >= 4)
-                fp_signature = mods["footprint"]["pass"] and (fp_imb >= 3 or "TRAPPED" in (m4_tag or "") or fp_big >= 65.0)
+                fp_signature = mods["footprint"]["pass"] and (fp_imb >= 3 or "TRAPPED" in (m4_tag or "") or fp_big >= 55.0)
+                cl_absorb = mods["cluster"]["pass"] and ("Absorption" in (m3_detail or ""))
                 cl_strong = mods["cluster"]["pass"] and (
-                    ("Absorption" in (m3_detail or ""))
-                    or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 14.0)
+                    cl_absorb
+                    or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 16.0)
                 )
 
-                if mods["lilin"]["pass"] and not fp_extreme:
-                    # Price is rejecting a REAL VALID H1/H4/H8/D1 SNR Zone -> credit LILIN SNR!
+                # Rule A: Standalone LILIN SNR strictly requires FRESH (0-touch, 62.5% WR vs 20% WR Tested!)
+                #         AND WITH-TREND (no counter-trend H8/D1 knife-catching without BM✓ Bookmap Wall!)
+                lilin_sniper_ok = (
+                    mods["lilin"]["pass"]
+                    and mods["lilin"].get("is_fresh", False)
+                    and (not mods["lilin"].get("counter_trend", False))
+                )
+                # Rule B: Outside SNR (STRUKTUR PASARAN), CLUSTER & FOOTPRINT MUST align with Macro Trend!
+                no_snr_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"]
+
+                if lilin_sniper_ok and not fp_extreme:
                     mod_tier = "LILIN_SNR"
-                elif mods["dom"]["pass"] and dom_pct >= 62.0:
-                    # Overwhelming 32-level L2 Order Book Pressure -> credit DOM IMBALANCE!
-                    mod_tier = "DOM"
-                elif cl_strong and not fp_signature:
-                    # Genuine Cluster Delta Absorption / Strong POC Migration -> credit CLUSTER!
-                    mod_tier = "CLUSTER"
-                elif fp_signature:
-                    # Stacked Imbalance >= 3x, Trapped/Iceberg, or Mega Print >= 65L -> credit FOOTPRINT!
+                elif no_snr_trend_ok and fp_signature and (fp_imb >= 3 or fp_big >= 55.0):
+                    # High-WR Footprint signatures (Big Print 100% WR, IMB 3x-6x 80% WR)
                     mod_tier = "FOOTPRINT"
-                elif mods["cluster"]["pass"]:
+                elif no_snr_trend_ok and cl_absorb:
+                    # Cluster Delta Absorption (75% WR!)
                     mod_tier = "CLUSTER"
-                elif mods["footprint"]["pass"]:
+                elif no_snr_trend_ok and fp_signature:
+                    # Trapped/Iceberg aligned with macro trend
                     mod_tier = "FOOTPRINT"
-                elif mods["lilin"]["pass"]:
-                    mod_tier = "LILIN_SNR"
-                elif mods["dom"]["pass"]:
-                    mod_tier = "DOM"
+                elif no_snr_trend_ok and cl_strong:
+                    mod_tier = "CLUSTER"
+                elif no_snr_trend_ok and mods["footprint"]["pass"] and (fp_imb >= 2 or fp_big >= 45.0):
+                    mod_tier = "FOOTPRINT"
+                # Note (v130.0): Standalone DOM IMBALANCE in STRUKTUR PASARAN (22.2% WR, 2W/7L) REMOVED!
+                # DOM stays active as Module #5 confirmation & Veto Shield for all 4 real modules.
 
             return {
                 "direction": direction,
