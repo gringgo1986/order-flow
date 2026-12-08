@@ -6257,6 +6257,11 @@ class OrderFlowEngine:
             headline = "⚖️ PASARAN BERCAMPUR / KONSOLIDASI (Tunggu Pengesahan)"
             score_pct = 50
 
+        # 5. H4 Macro Trend Bias (v132.0: Live EMA/Macro trend for MTF Bias Matrix!)
+        macro_st = self._get_macro_trend_state(price)
+        m_tr = str(macro_st.get("trend", "NEUTRAL")).upper()
+        h4_bias = "BUY" if m_tr == "BULLISH" else ("SELL" if m_tr == "BEARISH" else "NEUTRAL")
+
         return {
             "overall": overall,
             "headline": headline,
@@ -6264,7 +6269,8 @@ class OrderFlowEngine:
             "m1": {"bias": m1_bias, "label": "M1 (Delta)"},
             "m5": {"bias": m5_bias, "label": "M5 (POC)"},
             "m15": {"bias": m15_bias, "label": "M15 (VWAP)"},
-            "h1": {"bias": h1_bias, "label": "H1 (Sesi/Open)"}
+            "h1": {"bias": h1_bias, "label": "H1 (Sesi/Open)"},
+            "h4": {"bias": h4_bias, "label": "H4 (Macro)"}
         }
 
     def _evaluate_prop_firm_shield(self) -> Dict[str, Any]:
