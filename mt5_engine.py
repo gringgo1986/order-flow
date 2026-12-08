@@ -1139,30 +1139,63 @@ class OrderFlowEngine:
             "kind": "EXTREME_L",
         })
 
-        # 4. Count real subsequent touches & detect FULL BODY BREAKOUT (Broken -> Tak Valid / Grey!)
+        # 4. v130.1: 3-Stage Institutional SNR Auto-Flip (SBR = Support Become Resistance / RBS = Resistance Become Support):
+        #    Stage 1 (Origin) : Fresh/Tested Support or Resistance (VALID)
+        #    Stage 2 (1st Break): Support breaks down -> AUTO-FLIPS to SBR (RES, FRESH retest!) | Resistance breaks up -> RBS (SUP, FRESH retest!)
+        #    Stage 3 (2nd Break back [Whipsaw] OR >= 4x touches): Permanently TAK VALID (GREY)!
         scored = []
         for pv in raw_pivots:
             p = pv["price"]
             if p <= 100.0:
                 continue
+            cur_role = "RES" if pv["origin"] == "HIGH" else "SUP"
+            flipped = False
+            flip_kind = ""
             touches = 0
             broken = False
             for j in range(pv["idx"] + 1, n):
                 bh = float(closed[j]["high"])
                 bl = float(closed[j]["low"])
                 bc = float(closed[j]["close"])
-                if bl <= p + touch_tol and bh >= p - touch_tol:
+                if cur_role == "RES" and bc > p + break_buf:
+                    if not flipped:
+                        flipped = True
+                        cur_role = "SUP"
+                        flip_kind = "RBS"
+                        touches = 0  # Fresh 1st retest as Resistance-Become-Support!
+                    else:
+                        broken = True
+                        break
+                elif cur_role == "SUP" and bc < p - break_buf:
+                    if not flipped:
+                        flipped = True
+                        cur_role = "RES"
+                        flip_kind = "SBR"
+                        touches = 0  # Fresh 1st retest as Support-Become-Resistance!
+                    else:
+                        broken = True
+                        break
+                elif bl <= p + touch_tol and bh >= p - touch_tol:
                     touches += 1
-                if pv["origin"] == "HIGH" and bc > p + break_buf:
-                    broken = True
-                elif pv["origin"] == "LOW" and bc < p - break_buf:
-                    broken = True
 
-            # Live price breakout check too
-            if pv["origin"] == "HIGH" and ref_price > p + break_buf:
-                broken = True
-            elif pv["origin"] == "LOW" and ref_price < p - break_buf:
-                broken = True
+            # Live price breakout / auto-flip check too
+            if not broken:
+                if cur_role == "RES" and ref_price > p + break_buf:
+                    if not flipped:
+                        flipped = True
+                        cur_role = "SUP"
+                        flip_kind = "RBS"
+                        touches = 0
+                    else:
+                        broken = True
+                elif cur_role == "SUP" and ref_price < p - break_buf:
+                    if not flipped:
+                        flipped = True
+                        cur_role = "RES"
+                        flip_kind = "SBR"
+                        touches = 0
+                    else:
+                        broken = True
 
             exhausted = (touches >= 4)
             is_valid = (not broken) and (not exhausted)
@@ -1172,6 +1205,9 @@ class OrderFlowEngine:
                 "price": p,
                 "idx": pv["idx"],
                 "origin": pv["origin"],
+                "role": cur_role,
+                "flipped": flipped,
+                "flip_kind": flip_kind,
                 "major": pv["major"],
                 "kind": pv["kind"],
                 "touches": touches,
@@ -1179,7 +1215,7 @@ class OrderFlowEngine:
                 "valid": is_valid,
                 "invalid_reason": inv_reason,
                 "break_buf": break_buf,
-                "score": (6 if is_valid else 0) + (3 if pv["major"] else 1) + (2 if pv["kind"] in ("PDH", "PDL") else 0) + (pv["idx"] / max(1.0, float(n))),
+                "score": (6 if is_valid else 0) + (3 if pv["major"] else 1) + (2 if pv["kind"] in ("PDH", "PDL") else 0) + (1 if flipped and is_valid else 0) + (pv["idx"] / max(1.0, float(n))),
             })
 
         # 5. Cluster/merge nearby pivots of SAME timeframe within merge_tol
@@ -1213,13 +1249,20 @@ class OrderFlowEngine:
         selected = valid_res[:3] + valid_sup[:3] + inv_near[:2]
         out = []
         for item in selected:
-            side = "RES" if item["price"] >= ref_price else "SUP"
+            side = item.get("role") or ("RES" if item["price"] >= ref_price else "SUP")
+            if item["valid"]:
+                side = "RES" if item["price"] >= ref_price else "SUP"
+            fk = item.get("flip_kind", "")
+            lbl = f"{tf} {fk} {side}" if (item.get("flipped") and fk and item["valid"]) else f"{tf} SNR {side}"
             out.append({
                 "price": round(float(item["price"]), 2),
                 "tf": tf,
                 "side": side,
+                "role": side,
                 "origin": item["origin"],
-                "label": f"{tf} SNR {side}",
+                "flipped": bool(item.get("flipped", False)),
+                "flip_kind": fk,
+                "label": lbl,
                 "kind": item["kind"],
                 "touches": int(item["touches"]),
                 "strength": strength,
@@ -1322,29 +1365,55 @@ class OrderFlowEngine:
             if p <= 100.0 or tf not in by_tf_valid:
                 continue
             origin = str(lv.get("origin") or ("HIGH" if lv.get("side") == "RES" else "LOW")).upper()
+            cur_role = str(lv.get("role") or lv.get("side") or ("RES" if origin == "HIGH" else "SUP")).upper()
+            flipped = bool(lv.get("flipped", False))
             b_buf = float(lv.get("break_buf") or break_buf_map.get(tf, 1.00))
 
-            # Real-time live breakout check -> permanently flips to TAK VALID (GREY)
+            # v130.1: Real-time live 3-Stage Auto-Flip (SUP break -> SBR RES | RES break -> RBS SUP | 2nd break back -> GREY!)
             if not lv.get("broken"):
-                if origin == "HIGH" and price > p + b_buf:
-                    lv["broken"] = True
-                    lv["valid"] = False
-                    lv["invalid_reason"] = "BROKEN"
-                elif origin == "LOW" and price < p - b_buf:
-                    lv["broken"] = True
-                    lv["valid"] = False
-                    lv["invalid_reason"] = "BROKEN"
+                if cur_role == "RES" and price > p + b_buf:
+                    if not flipped:
+                        lv["flipped"] = True
+                        lv["flip_kind"] = "RBS"
+                        lv["role"] = "SUP"
+                        lv["side"] = "SUP"
+                        lv["touches"] = 0
+                        lv["valid"] = True
+                        lv["invalid_reason"] = ""
+                        cur_role = "SUP"
+                        flipped = True
+                    else:
+                        lv["broken"] = True
+                        lv["valid"] = False
+                        lv["invalid_reason"] = "BROKEN"
+                elif cur_role == "SUP" and price < p - b_buf:
+                    if not flipped:
+                        lv["flipped"] = True
+                        lv["flip_kind"] = "SBR"
+                        lv["role"] = "RES"
+                        lv["side"] = "RES"
+                        lv["touches"] = 0
+                        lv["valid"] = True
+                        lv["invalid_reason"] = ""
+                        cur_role = "RES"
+                        flipped = True
+                    else:
+                        lv["broken"] = True
+                        lv["valid"] = False
+                        lv["invalid_reason"] = "BROKEN"
 
             if int(lv.get("touches", 0) or 0) >= 4:
                 lv["valid"] = False
                 if not lv.get("invalid_reason"):
                     lv["invalid_reason"] = "EXHAUSTED"
 
-            # Keep original structural label for broken zones; live role for valid zones
-            new_side = "RES" if p >= price else "SUP"
+            # Keep clean role-reversal label (H1 SBR RES / H4 RBS SUP) for flipped valid zones!
             if lv.get("valid", True):
+                new_side = cur_role if flipped else ("RES" if p >= price else "SUP")
                 lv["side"] = new_side
-                lv["label"] = f"{tf} SNR {new_side}"
+                lv["role"] = new_side
+                fk = str(lv.get("flip_kind") or "")
+                lv["label"] = f"{tf} {fk} {new_side}" if (flipped and fk) else f"{tf} SNR {new_side}"
                 by_tf_valid[tf].append(lv)
             else:
                 orig_side = "RES" if origin == "HIGH" else "SUP"
@@ -5218,7 +5287,9 @@ class OrderFlowEngine:
                     # (and Tier 4 below further requires BM✓ Bookmap Bank Wall for counter-trend!)
                     trend_ok = (tf_name in ("D1", "H8", "H4") and is_fresh and wick_rej >= 0.50)
 
-                snr_tag = f"{tf_name} SNR {'SUP' if is_buy else 'RES'} ${float(best_snr['price']):.2f}"
+                fk = str(best_snr.get("flip_kind") or "")
+                snr_kind_lbl = fk if (best_snr.get("flipped") and fk) else "SNR"
+                snr_tag = f"{tf_name} {snr_kind_lbl} {'SUP' if is_buy else 'RES'} ${float(best_snr['price']):.2f}"
                 if candle_ok and trend_ok:
                     m1_pass = True
                     m1_detail = f"{snr_tag} ({'FRESH' if is_fresh else 'VALID'})"
