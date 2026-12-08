@@ -1,251 +1,7 @@
-
-/* ─── v130.1: Global Master 100% REAL 3-Stage SNR Auto-Flip (SNR -> SBR/RBS FLIP -> KELABU TAK VALID) ─── */
-window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
-  sessions = sessions || {};
-  const curP = Number(currentPrice || window._lastMasterSnrPrice || 0);
-  if (curP > 100) window._lastMasterSnrPrice = curP;
-
-  if (!window._masterSnrTouchTracker) window._masterSnrTouchTracker = {};
-  if (!window._masterSnrState) window._masterSnrState = {};
-
-  const BREAK_BUF = { D1: 2.80, H8: 2.00, H4: 1.40, H1: 0.80 };
-  const GREY_STYLE = {
-    col: '#94a3b8',
-    zoneFill: 'rgba(148, 163, 184, 0.06)',
-    badgeBg: 'rgba(30, 41, 59, 0.86)'
-  };
-
-  const TF_STYLE = {
-    D1: {
-      prio: 10,
-      strength: '95%',
-      RES: { col: '#fde047', zoneFill: 'rgba(253, 224, 71, 0.13)', badgeBg: 'rgba(42, 34, 6, 0.94)' },
-      SUP: { col: '#fde047', zoneFill: 'rgba(253, 224, 71, 0.13)', badgeBg: 'rgba(42, 34, 6, 0.94)' }
-    },
-    H8: {
-      prio: 9,
-      strength: '90%',
-      RES: { col: '#fb7185', zoneFill: 'rgba(244, 63, 94, 0.12)',  badgeBg: 'rgba(48, 8, 20, 0.94)' },
-      SUP: { col: '#34d399', zoneFill: 'rgba(16, 185, 129, 0.12)', badgeBg: 'rgba(5, 38, 24, 0.94)' }
-    },
-    H4: {
-      prio: 8,
-      strength: '85%',
-      RES: { col: '#f472b6', zoneFill: 'rgba(236, 72, 153, 0.11)', badgeBg: 'rgba(45, 10, 32, 0.94)' },
-      SUP: { col: '#10b981', zoneFill: 'rgba(16, 185, 129, 0.11)', badgeBg: 'rgba(6, 36, 24, 0.94)' }
-    },
-    H1: {
-      prio: 7,
-      strength: '80%',
-      RES: { col: '#fb923c', zoneFill: 'rgba(249, 115, 22, 0.11)', badgeBg: 'rgba(45, 18, 6, 0.94)' },
-      SUP: { col: '#38bdf8', zoneFill: 'rgba(56, 189, 248, 0.11)', badgeBg: 'rgba(6, 26, 44, 0.94)' }
-    }
-  };
-
-  // 1. STRICT 100% REAL SERVER SOURCE ONLY — zero fake offsets!
-  const rawServerList = Array.isArray(sessions.valid_htf_snr) ? sessions.valid_htf_snr : [];
-  let sourceEntries = [];
-
-  if (rawServerList.length > 0) {
-    sourceEntries = rawServerList
-      .filter(lv => lv && Number(lv.price) > 100 && TF_STYLE[String(lv.tf || '').toUpperCase()])
-      .map(lv => {
-        const tf = String(lv.tf).toUpperCase();
-        const price = +Number(lv.price).toFixed(2);
-        const origin = String(lv.origin || (lv.side === 'SUP' ? 'LOW' : 'HIGH')).toUpperCase();
-        const role = String(lv.role || lv.side || (origin === 'HIGH' ? 'RES' : 'SUP')).toUpperCase();
-        return {
-          price,
-          tf,
-          origin,
-          role,
-          serverFlipped: Boolean(lv.flipped),
-          serverFlipKind: String(lv.flip_kind || ''),
-          kind: String(lv.kind || 'SWING'),
-          baseTouches: Math.max(0, Number(lv.touches || 0)),
-          serverValid: lv.valid !== false,
-          serverBroken: Boolean(lv.broken),
-          invalidReason: String(lv.invalid_reason || ''),
-          breakBuf: Number(lv.break_buf || BREAK_BUF[tf] || 1.00)
-        };
-      });
-  } else if (sessions.valid_htf_snr_source) {
-    const scalarPairs = [
-      ['D1', sessions.d1_res || sessions.pdh, 'HIGH', 'PDH'],
-      ['D1', sessions.d1_sup || sessions.pdl, 'LOW',  'PDL'],
-      ['H8', sessions.h8_res, 'HIGH', 'SWING'],
-      ['H8', sessions.h8_sup, 'LOW',  'SWING'],
-      ['H4', sessions.h4_res, 'HIGH', 'SWING'],
-      ['H4', sessions.h4_sup, 'LOW',  'SWING'],
-      ['H1', sessions.h1_res, 'HIGH', 'SWING'],
-      ['H1', sessions.h1_sup, 'LOW',  'SWING']
-    ];
-    for (const [tf, val, origin, kind] of scalarPairs) {
-      const p = Number(val || 0);
-      if (p > 100) {
-        sourceEntries.push({
-          price: +p.toFixed(2),
-          tf,
-          origin,
-          kind,
-          baseTouches: 0,
-          serverValid: true,
-          serverBroken: false,
-          invalidReason: '',
-          breakBuf: BREAK_BUF[tf] || 1.00
-        });
-      }
-    }
-  }
-
-  if (sourceEntries.length === 0) {
-    return [];
-  }
-
-  // 2. Merge genuine multi-TF confluence within $0.30 at the EXACT higher-TF real price
-  //    Valid zones merge with valid zones; invalidated grey zones stay separated if needed.
-  sourceEntries.sort((a, b) => (Number(b.serverValid) - Number(a.serverValid)) || (TF_STYLE[b.tf].prio - TF_STYLE[a.tf].prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
-  const merged = [];
-  for (const item of sourceEntries) {
-    const existing = merged.find(m => Math.abs(m.price - item.price) <= 0.30);
-    if (existing) {
-      if (!existing.tfs.includes(item.tf)) existing.tfs.push(item.tf);
-      if (item.serverValid && !existing.serverValid) {
-        existing.serverValid = true;
-        existing.serverBroken = false;
-        existing.invalidReason = '';
-      }
-    } else {
-        merged.push({
-        price: item.price,
-        tf: item.tf,
-        tfs: [item.tf],
-        origin: item.origin,
-        role: item.role || (item.origin === 'HIGH' ? 'RES' : 'SUP'),
-        serverFlipped: Boolean(item.serverFlipped),
-        serverFlipKind: String(item.serverFlipKind || ''),
-        kind: item.kind,
-        baseTouches: item.baseTouches,
-        serverValid: item.serverValid,
-        serverBroken: item.serverBroken,
-        invalidReason: item.invalidReason,
-        breakBuf: item.breakBuf
-      });
-    }
-  }
-
-  // 3. v130.1: Live 3-Stage Auto-Flip (SNR -> SBR/RBS FLIP [Vivid New Role] -> 2nd Break/4x [GREY TAK VALID]!)
-  const nowTs = Date.now();
-  const out = [];
-  for (const m of merged) {
-    const styleRoot = TF_STYLE[m.tf] || TF_STYLE.H1;
-    const k = `${m.tf}_${m.price.toFixed(2)}`;
-    if (!window._masterSnrTouchTracker[k]) {
-      window._masterSnrTouchTracker[k] = { liveCount: 0, lastTouch: 0 };
-    }
-    if (!window._masterSnrState[k]) {
-      window._masterSnrState[k] = {
-        role: m.role || (m.origin === 'HIGH' ? 'RES' : 'SUP'),
-        flipped: Boolean(m.serverFlipped),
-        flipKind: String(m.serverFlipKind || ''),
-        broken: Boolean(m.serverBroken)
-      };
-    }
-    const st = window._masterSnrState[k];
-    // Sync authoritative server flip/break state forward
-    if (m.serverBroken) st.broken = true;
-    if (m.serverFlipped && !st.flipped) {
-      st.flipped = true;
-      st.role = m.role || (m.origin === 'HIGH' ? 'SUP' : 'RES');
-      st.flipKind = m.serverFlipKind || (st.role === 'RES' ? 'SBR' : 'RBS');
-      window._masterSnrTouchTracker[k].liveCount = 0;
-    }
-
-    // Instant live Auto-Flip on 1st breakout -> GREY only on 2nd breakout back (whipsaw)!
-    if (curP > 100 && !st.broken) {
-      if (st.role === 'RES' && curP > m.price + m.breakBuf) {
-        if (!st.flipped) {
-          st.flipped = true;
-          st.role = 'SUP';
-          st.flipKind = 'RBS';
-          window._masterSnrTouchTracker[k].liveCount = 0;
-        } else {
-          st.broken = true;
-        }
-      } else if (st.role === 'SUP' && curP < m.price - m.breakBuf) {
-        if (!st.flipped) {
-          st.flipped = true;
-          st.role = 'RES';
-          st.flipKind = 'SBR';
-          window._masterSnrTouchTracker[k].liveCount = 0;
-        } else {
-          st.broken = true;
-        }
-      }
-    }
-
-    if (curP > 100 && Math.abs(curP - m.price) <= 0.18 && (nowTs - window._masterSnrTouchTracker[k].lastTouch > 35000)) {
-      window._masterSnrTouchTracker[k].liveCount += 1;
-      window._masterSnrTouchTracker[k].lastTouch = nowTs;
-    }
-
-    const totalTouches = (st.flipped && !m.serverFlipped ? 0 : m.baseTouches) + window._masterSnrTouchTracker[k].liveCount;
-    const isBroken = Boolean(m.serverBroken || st.broken);
-    const isExhausted = (totalTouches >= 4) || (m.invalidReason === 'EXHAUSTED');
-    const isGreyInvalid = Boolean(isBroken || isExhausted || (!m.serverValid && !st.flipped));
-
-    const side = isGreyInvalid
-      ? (m.origin === 'HIGH' ? 'RES' : 'SUP')
-      : (st.flipped ? st.role : ((curP > 100 && m.price < curP) ? 'SUP' : 'RES'));
-
-    const activeStyle = isGreyInvalid ? GREY_STYLE : styleRoot[side];
-    const tfTag = m.tfs.join('+');
-    const roleTag = (!isGreyInvalid && st.flipped && st.flipKind) ? st.flipKind : 'SNR';
-    const label = `${tfTag} ${roleTag} ${side}`;
-
-    let statusStr;
-    if (isBroken) {
-      statusStr = 'TAK VALID';
-    } else if (isExhausted) {
-      statusStr = `TAK VALID ${totalTouches}x`;
-    } else if (st.flipped) {
-      statusStr = totalTouches === 0 ? 'FLIP' : `FLIP ${totalTouches}x`;
-    } else if (totalTouches === 0) {
-      statusStr = 'FRESH';
-    } else {
-      statusStr = `TESTED ${totalTouches}x`;
-    }
-
-    const kindSuffix = (!isGreyInvalid && (m.kind === 'PDH' || m.kind === 'PDL')) ? ` ${m.kind}` : '';
-    const fullText = isGreyInvalid
-      ? `${label} $${m.price.toFixed(2)} [${statusStr}]`
-      : `${label}${kindSuffix} $${m.price.toFixed(2)} [${statusStr}•${styleRoot.strength}]`;
-
-    out.push({
-      price: m.price,
-      label,
-      tf: m.tf,
-      tfs: m.tfs,
-      side,
-      origin: m.origin,
-      kind: m.kind,
-      touches: totalTouches,
-      statusStr,
-      strength: isGreyInvalid ? '0%' : styleRoot.strength,
-      col: activeStyle.col,
-      zoneFill: activeStyle.zoneFill,
-      badgeBg: activeStyle.badgeBg,
-      prio: isGreyInvalid ? (styleRoot.prio - 10) : (styleRoot.prio + (m.tfs.length > 1 ? 0.5 : 0)),
-      fullText,
-      valid: !isGreyInvalid,
-      isGreyInvalid
-    });
-  }
-
-  // Valid colorful zones first (highest TF prio), then grey invalidated zones in background
-  out.sort((a, b) => (b.prio - a.prio) || (Math.abs(a.price - curP) - Math.abs(b.price - curP)));
-  return out;
-};
+// v131.0: Single authoritative window.getMasterBookmapSnrLevels lives in bookmap.js (loaded first in index.html)
+if (typeof window !== 'undefined' && typeof window.getMasterBookmapSnrLevels !== 'function') {
+  window.getMasterBookmapSnrLevels = function() { return []; };
+}
 
 /**
  * Professional Institutional Order Flow Footprint Canvas Renderer
@@ -312,6 +68,8 @@ class FootprintRenderer {
     this.csShowLevels = true;
     this.csShowSignals = true;
     this.csShowFvgOb = false;
+    this.csShowRbr = true; // v131.0 Fasa 2: 1-Click toggle for MTF H1/H4 RBR/DBD
+    this.csShowFvg = true; // v131.0 Fasa 2: 1-Click toggle for MTF H1/H4 Unmitigated FVG
     this.csShowStructure = false;
     this.csShowEqhl = false;
     this.csShowSweeps = true; // v129.5 Pilihan A: Institutional Liquidity Pools (PDH/PDL/Sesi) & Sweeps active in Lilin [4]!
@@ -5726,10 +5484,9 @@ class FootprintRenderer {
 
     const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
 
-    // 7A. v129.0: MTF Institutional H1 & H4 RBR/DBD Zones Only (Pilihan A — visible across M1..D1!)
-    //     VALID (FRESH / TESTED 1x) -> Vivid Emerald/Rose | TAK VALID (Broken / >=2x) -> Automatic Muted GREY!
+    // 7A. v129.0 + v131.0: MTF Institutional H1 & H4 RBR/DBD Zones Only (1-Click toggleable via csShowRbr!)
     {
-      const rbrDbdZones = this._getMtfH1H4RbrDbdZones(snapshot, lastPrice);
+      const rbrDbdZones = (this.csShowRbr !== false) ? this._getMtfH1H4RbrDbdZones(snapshot, lastPrice) : [];
       const drawnRightLabelYs = [];
 
       for (const z of rbrDbdZones) {
@@ -5815,8 +5572,8 @@ class FootprintRenderer {
         ctx.restore();
       }
 
-      // 7B. v129.1: Subtle MTF H1 & H4 Unmitigated FVG (Max 2 closest zones — rebalance magnet, auto-hides once filled!)
-      const mtfFvgs = this._getMtfH1H4FvgZones(snapshot, lastPrice);
+      // 7B. v129.1 + v131.0: Subtle MTF H1 & H4 Unmitigated FVG (1-Click toggleable via csShowFvg!)
+      const mtfFvgs = (this.csShowFvg !== false) ? this._getMtfH1H4FvgZones(snapshot, lastPrice) : [];
       for (const f of mtfFvgs) {
         const yTop = Math.max(mainChartTop + 2, pToY(f.zoneTop));
         const yBot = Math.min(mainChartBottom - 2, pToY(f.zoneBot));
