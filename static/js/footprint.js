@@ -272,7 +272,7 @@ class FootprintRenderer {
     this.csShowFvgOb = false;
     this.csShowStructure = false;
     this.csShowEqhl = false;
-    this.csShowSweeps = false;
+    this.csShowSweeps = true; // v129.5 Pilihan A: Institutional Liquidity Pools (PDH/PDL/Sesi) & Sweeps active in Lilin [4]!
     this.csShowPatterns = false;
     this.csVerticalScale = 1.0;
 
@@ -5854,6 +5854,7 @@ class FootprintRenderer {
         ctx.fillText(fTxt, bx + 5, by + bh / 2 + 0.5);
         ctx.restore();
       }
+      this._csRightLabelYs = drawnRightLabelYs;
     }
 
     // Primary Candlestick Time Axis (Directly below candlesticks) & Bottom Time Axis Strip
@@ -6584,9 +6585,9 @@ class FootprintRenderer {
 
     const dispC = hoveredCandle || candles[candles.length - 1];
 
-    // 9.6. v129.1: Institutional Liquidity Sweep Detector & Clean Visual Renderer (Fixes broken legacy eqHighs/eqLows!)
-    //      Detects genuine stop-hunts on visible prior swing highs/lows & active H1/H4/H8/D1 SNR / Session levels (max 3 clean markers!)
-    if (!this.csZenMode && (this.csShowSweeps !== false) && candles.length >= 8) {
+    // 9.6. v129.5 Pilihan A: Institutional Liquidity Pools (Unswept PDH/PDL/Sesi) + Liquidity Sweep Renderer in Lilin [4]!
+    //      Active by default in clean Zen mode (without noisy legacy patterns/trendlines) — zero overlap with SNR/RBR/DBD/FVG!
+    if ((this.csShowSweeps !== false) && candles.length >= 8) {
       let sumRng = 0;
       for (let k = 0; k < candles.length; k++) sumRng += Math.max(0.10, candles[k].high - candles[k].low);
       const avgRng = Math.max(0.25, sumRng / candles.length);
@@ -6596,20 +6597,26 @@ class FootprintRenderer {
       // Collect external HTF/Session liquidity pools (real valid H1-D1 SNR + PDH/PDL + Asian/London/NY H/L)
       const extHighs = [];
       const extLows = [];
+      const sessPoolsHigh = [];
+      const sessPoolsLow = [];
       const sess = (snapshot && snapshot.sessions) ? snapshot.sessions : {};
       const htfSnr = (snapshot && snapshot.htf_snr) ? snapshot.htf_snr : {};
-      const addExt = (arr, p, lbl) => {
+      const addExt = (arr, p, lbl, poolArr = null) => {
         const v = Number(p || 0);
-        if (v > 100 && !arr.some(e => Math.abs(e.price - v) <= 0.25)) arr.push({ price: v, label: lbl });
+        if (v > 100 && !arr.some(e => Math.abs(e.price - v) <= 0.25)) {
+          const obj = { price: v, label: lbl };
+          arr.push(obj);
+          if (poolArr) poolArr.push(obj);
+        }
       };
-      addExt(extHighs, sess.pdh, 'PDH');
-      addExt(extHighs, sess.london_high, 'LDN H');
-      addExt(extHighs, sess.asian_high, 'ASIA H');
-      addExt(extHighs, sess.ny_high, 'NY H');
-      addExt(extLows, sess.pdl, 'PDL');
-      addExt(extLows, sess.london_low, 'LDN L');
-      addExt(extLows, sess.asian_low, 'ASIA L');
-      addExt(extLows, sess.ny_low, 'NY L');
+      addExt(extHighs, sess.pdh, 'PDH', sessPoolsHigh);
+      addExt(extHighs, sess.london_high, 'LDN H', sessPoolsHigh);
+      addExt(extHighs, sess.asian_high, 'ASIA H', sessPoolsHigh);
+      addExt(extHighs, sess.ny_high, 'NY H', sessPoolsHigh);
+      addExt(extLows, sess.pdl, 'PDL', sessPoolsLow);
+      addExt(extLows, sess.london_low, 'LDN L', sessPoolsLow);
+      addExt(extLows, sess.asian_low, 'ASIA L', sessPoolsLow);
+      addExt(extLows, sess.ny_low, 'NY L', sessPoolsLow);
       const vSnrArr = Array.isArray(htfSnr.valid_htf_snr) ? htfSnr.valid_htf_snr : [];
       for (const lv of vSnrArr) {
         if (!lv || lv.valid === false) continue;
@@ -6617,6 +6624,60 @@ class FootprintRenderer {
         const tfTag = String(lv.tf || 'HTF').toUpperCase();
         if (String(lv.side || '').toUpperCase() === 'RES') addExt(extHighs, p, tfTag);
         else addExt(extLows, p, tfTag);
+      }
+
+      // Draw up to 2 nearest UNSWEPT Liquidity Pools above price (BSL) + 2 below price (SSL) subtly on Lilin [4]
+      const rightYs = Array.isArray(this._csRightLabelYs) ? this._csRightLabelYs : [];
+      const unsweptHighPools = sessPoolsHigh
+        .filter(pl => pl.price > lastPrice + 0.15)
+        .sort((a, b) => Math.abs(a.price - lastPrice) - Math.abs(b.price - lastPrice))
+        .slice(0, 2);
+      const unsweptLowPools = sessPoolsLow
+        .filter(pl => pl.price < lastPrice - 0.15)
+        .sort((a, b) => Math.abs(a.price - lastPrice) - Math.abs(b.price - lastPrice))
+        .slice(0, 2);
+
+      for (const pl of [...unsweptHighPools.map(x => ({ ...x, isHigh: true })), ...unsweptLowPools.map(x => ({ ...x, isHigh: false }))]) {
+        const yPl = Math.round(pToY(pl.price)) + 0.5;
+        if (yPl < mainChartTop + 10 || yPl > mainChartBottom - 10) continue;
+        const col = pl.isHigh ? '#fbbf24' : '#38bdf8';
+        const bgCol = pl.isHigh ? 'rgba(69, 26, 3, 0.88)' : 'rgba(8, 47, 73, 0.88)';
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.44;
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([2, 4]);
+        ctx.beginPath();
+        ctx.moveTo(Math.round(chartW * 0.25), yPl);
+        ctx.lineTo(chartW, yPl);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        let tagY = yPl;
+        let tries = 0;
+        while (rightYs.some(dy => Math.abs(dy - tagY) < 14) && tries < 5) {
+          tagY += (pl.isHigh ? -14 : 14);
+          tries++;
+        }
+        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
+        rightYs.push(tagY);
+
+        const pTxt = `💧 ${pl.label} LIQ`;
+        ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(pTxt).width) + 10;
+        const bx = Math.max(4, chartW - tw - 8);
+        const by = Math.round(tagY - 6);
+        ctx.globalAlpha = 0.88;
+        ctx.fillStyle = bgCol;
+        ctx.fillRect(bx, by, tw, 12);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 0.8;
+        ctx.strokeRect(bx, by, tw, 12);
+        ctx.fillStyle = col;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pTxt, bx + 5, by + 6.5);
+        ctx.restore();
       }
 
       // Identify visible 2-bar fractal swing highs & lows
