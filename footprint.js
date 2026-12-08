@@ -6794,74 +6794,77 @@ class FootprintRenderer {
       ctx.fillText(timerLabel, chartW + rightAxisW / 2, timerY + 10);
     }
 
-    // 11b. Render Backtest Replay Simulated Trades and Banner
-    if (this.isReplayMode) {
-      // Top Replay Banner
-      const bW = 280;
-      const bH = 20;
-      const bX = Math.round((chartW - bW) / 2);
-      const bY = topBarH + 6;
-      ctx.fillStyle = 'rgba(79, 70, 229, 0.90)';
-      ctx.fillRect(bX, bY, bW, bH);
-      ctx.strokeStyle = '#c7d2fe';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(bX, bY, bW, bH);
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(`⏪ MOD REPLAY AKTIF • Bar ${this.replayIndex}/${this.allCandles.length}`, bX + bW / 2, bY + bH / 2);
+    // 11b. v132.0: Live 5-Module Consensus Radar Pill + MTF Trend Bias Matrix (M5 | M15 | H1 | H4) on Lilin [4]!
+    if (chartW > 240) {
+      ctx.save();
+      let hudY = mainChartTop + 6;
 
-      // Render Open Replay Trades
-      if (this.replayTrades && this.replayTrades.length > 0) {
-        for (const t of this.replayTrades) {
-          if (t.status !== 'OPEN') continue;
-          const yEntry = pToY(t.entryPrice);
-          const ySl = pToY(t.sl);
-          const yTp = pToY(t.tp);
-          const isBuy = t.type === 'BUY';
-          const col = isBuy ? '#10b981' : '#ef4444';
-
-          ctx.save();
-          // Entry line
-          ctx.strokeStyle = col;
-          ctx.setLineDash([5, 4]);
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(0, yEntry);
-          ctx.lineTo(chartW, yEntry);
-          ctx.stroke();
-
-          // Entry tag
-          const pnlStr = (t.pnl >= 0 ? '+' : '') + `$${t.pnl.toFixed(2)}`;
-          const txt = `⚡ SIM ${t.type} @ $${t.entryPrice.toFixed(2)} (${pnlStr})`;
-          ctx.font = 'bold 9px "JetBrains Mono", monospace';
-          const tw = ctx.measureText(txt).width + 12;
-          ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.95)' : 'rgba(136, 19, 55, 0.95)';
-          ctx.fillRect(8, yEntry - 8, tw, 16);
-          ctx.strokeStyle = col;
-          ctx.strokeRect(8, yEntry - 8, tw, 16);
-          ctx.fillStyle = '#ffffff';
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(txt, 14, yEntry);
-
-          // SL line
-          ctx.strokeStyle = '#ef4444';
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath(); ctx.moveTo(0, ySl); ctx.lineTo(chartW, ySl); ctx.stroke();
-          ctx.fillStyle = '#ef4444';
-          ctx.fillText(`SL $${t.sl.toFixed(2)}`, 14, ySl - 4);
-
-          // TP line
-          ctx.strokeStyle = '#10b981';
-          ctx.setLineDash([3, 3]);
-          ctx.beginPath(); ctx.moveTo(0, yTp); ctx.lineTo(chartW, yTp); ctx.stroke();
-          ctx.fillStyle = '#10b981';
-          ctx.fillText(`TP $${t.tp.toFixed(2)}`, 14, yTp - 4);
-          ctx.restore();
-        }
+      // 1. Live 5-Module Consensus Sniper Radar Pill (Top-Right, synced across all 4 modules!)
+      const c5m = snapshot && snapshot.consensus_5m;
+      if (c5m && c5m.summary) {
+        const sc = Number(c5m.best_score || 0);
+        const isRdy = (sc >= 5 && Number(c5m.veto_count || 0) === 0);
+        const isCls = (sc >= 4 && Number(c5m.veto_count || 0) === 0);
+        const pillTxt = `👑 5-MODUL: ${c5m.summary}`;
+        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
+        const pw = Math.ceil(ctx.measureText(pillTxt).width) + 14;
+        const ph = 16;
+        const px = chartW - pw - 8;
+        ctx.fillStyle = isRdy ? 'rgba(6, 78, 59, 0.94)' : (isCls ? 'rgba(66, 32, 6, 0.92)' : 'rgba(15, 23, 42, 0.88)');
+        ctx.fillRect(px, hudY, pw, ph);
+        ctx.strokeStyle = isRdy ? '#22c55e' : (isCls ? '#f59e0b' : '#475569');
+        ctx.lineWidth = isRdy ? 1.3 : 0.9;
+        ctx.strokeRect(px, hudY, pw, ph);
+        ctx.fillStyle = isRdy ? '#4ade80' : (isCls ? '#fde047' : '#cbd5e1');
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pillTxt, px + 7, hudY + ph / 2 + 0.5);
+        hudY += ph + 4;
       }
+
+      // 2. Compact MTF Trend Bias Matrix (M5 | M15 | H1 | H4) directly underneath
+      const mtf = snapshot && snapshot.mtf_confluence;
+      if (mtf) {
+        const items = [
+          { tf: 'M5',  b: String((mtf.m5  && mtf.m5.bias)  || 'NEUTRAL').toUpperCase() },
+          { tf: 'M15', b: String((mtf.m15 && mtf.m15.bias) || 'NEUTRAL').toUpperCase() },
+          { tf: 'H1',  b: String((mtf.h1  && mtf.h1.bias)  || 'NEUTRAL').toUpperCase() },
+          { tf: 'H4',  b: String((mtf.h4  && mtf.h4.bias)  || (mtf.h1 && mtf.h1.bias) || 'NEUTRAL').toUpperCase() }
+        ];
+        const segs = items.map(it => ({
+          txt: `${it.tf} ${it.b === 'BUY' ? '▲' : (it.b === 'SELL' ? '▼' : '●')}`,
+          col: it.b === 'BUY' ? '#34d399' : (it.b === 'SELL' ? '#fb7185' : '#94a3b8')
+        }));
+        ctx.font = 'bold 8.2px "JetBrains Mono", monospace';
+        const sep = ' │ ';
+        const fullW = Math.ceil(ctx.measureText('🧭 ' + segs.map(s => s.txt).join(sep)).width) + 14;
+        const mh = 15;
+        const mx = chartW - fullW - 8;
+        ctx.fillStyle = 'rgba(9, 15, 28, 0.90)';
+        ctx.fillRect(mx, hudY, fullW, mh);
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(mx, hudY, fullW, mh);
+
+        let cxPos = mx + 7;
+        const midY = hudY + mh / 2 + 0.5;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillText('🧭 ', cxPos, midY);
+        cxPos += ctx.measureText('🧭 ').width;
+        segs.forEach((sg, idx) => {
+          ctx.fillStyle = sg.col;
+          ctx.fillText(sg.txt, cxPos, midY);
+          cxPos += ctx.measureText(sg.txt).width;
+          if (idx < segs.length - 1) {
+            ctx.fillStyle = '#475569';
+            ctx.fillText(sep, cxPos, midY);
+            cxPos += ctx.measureText(sep).width;
+          }
+        });
+      }
+      ctx.restore();
     }
 
     // 12. Interactive Crosshair & High-Contrast Hovered Candle Time Pill (TradingView / MT5 Style)
