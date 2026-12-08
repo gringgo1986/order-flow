@@ -1180,6 +1180,39 @@ class App {
       });
     }
 
+    // v131.0 Fasa 2: 4 Context-Aware 1-Click Layer Switches for Lilin [4] (saved in localStorage!)
+    const lilinLayerCfg = [
+      { id: 'btnCsToggleRbr', prop: 'csShowRbr',         label: 'Zon MTF H1/H4 RBR & DBD' },
+      { id: 'btnCsToggleFvg', prop: 'csShowFvg',         label: 'Zon MTF H1/H4 FVG Halus' },
+      { id: 'btnCsToggleLiq', prop: 'csShowSweeps',      label: 'Liquidity Pools & Sweeps' },
+      { id: 'btnCsToggleTl',  prop: 'showAutoTrendline', label: 'Auto Trendline Halus' },
+    ];
+    let savedLilinLayers = {};
+    try { savedLilinLayers = JSON.parse(localStorage.getItem('gringgo_lilin_layers') || '{}') || {}; } catch (e) {}
+    for (const cfg of lilinLayerCfg) {
+      const btnEl = document.getElementById(cfg.id);
+      if (typeof savedLilinLayers[cfg.prop] === 'boolean' && this.footprint) {
+        this.footprint[cfg.prop] = savedLilinLayers[cfg.prop];
+      }
+      if (btnEl) {
+        const curVal = this.footprint ? (this.footprint[cfg.prop] !== false) : true;
+        btnEl.classList.toggle('active', curVal);
+        btnEl.addEventListener('click', () => {
+          if (!this.footprint) return;
+          const nextVal = !(this.footprint[cfg.prop] !== false);
+          this.footprint[cfg.prop] = nextVal;
+          btnEl.classList.toggle('active', nextVal);
+          try {
+            const st = JSON.parse(localStorage.getItem('gringgo_lilin_layers') || '{}') || {};
+            st[cfg.prop] = nextVal;
+            localStorage.setItem('gringgo_lilin_layers', JSON.stringify(st));
+          } catch (e) {}
+          this.showToast(`${cfg.label}: ${nextVal ? 'AKTIF' : 'DISEMBUNYIKAN'}`);
+          if (this.latestSnapshot) this.footprint.render(this.latestSnapshot);
+        });
+      }
+    }
+
     // Mobile Dropdown Timeframe Selector (<=768px) -> delegates to 1-click button handler
     const selTfMobile = document.getElementById('selTfMobile');
     if (selTfMobile) {
@@ -1573,6 +1606,7 @@ class App {
 
   _updateContextToolbar(view) {
     const fpTools = document.getElementById('fpSpecificTools');
+    const csTools = document.getElementById('csSpecificTools');
     const clusterWrap = document.getElementById('clusterJalurWrap');
     const bookmapWrap = document.getElementById('bookmapBubbleWrap');
     const whaleWrap = document.getElementById('bookmapWhaleCategoryWrap');
@@ -1580,6 +1614,7 @@ class App {
 
     const tvBar = document.getElementById('tvIndicatorsBar');
     if (tvBar && view !== 'candlestick') tvBar.style.display = 'none';
+    if (csTools) csTools.style.display = (view === 'candlestick') ? 'inline-flex' : 'none';
     if (view === 'bookmap') {
       if (fpTools) fpTools.style.display = 'none';
       if (clusterWrap) clusterWrap.style.display = 'none';
@@ -2225,6 +2260,18 @@ class App {
         newsHdrBadge.style.display = 'none';
       }
     }
+    // v131.0 Fasa 3: Live Daily Choppy-Market Shield (3-SL Auto A+ Guard) Header Pill
+    const choppyBadge = document.getElementById('choppyShieldHeaderBadge');
+    const choppyTxt = document.getElementById('txtChoppyShieldHeader');
+    if (choppyBadge && choppyTxt) {
+      const cs = s.choppy_shield;
+      if (cs && cs.active) {
+        choppyBadge.style.display = 'inline-flex';
+        choppyTxt.textContent = cs.badge || `🛡️ CHOPPY (${cs.streak || 3} SL • A+ ONLY)`;
+      } else {
+        choppyBadge.style.display = 'none';
+      }
+    }
 
     if (this.btnToggleNewsShield && s.news_shield) {
       const ns = s.news_shield;
@@ -2722,83 +2769,7 @@ class App {
   }
 
   _renderTape(trades) {
-    return; // v128.5: Tape module removed per user request (zero background tick CPU waste!)
-    if (!this._tapeHistoryBuffer) this._tapeHistoryBuffer = [];
-    if (trades && trades.length) {
-      if (trades.length >= 25) {
-        this._tapeHistoryBuffer = [...trades];
-      } else {
-        const seen = new Set(this._tapeHistoryBuffer.map(t => t.id != null ? t.id : `${t.timestamp}_${t.price}`));
-        for (const tr of trades) {
-          const tid = tr.id != null ? tr.id : `${tr.timestamp}_${tr.price}`;
-          if (!seen.has(tid)) {
-            this._tapeHistoryBuffer.push(tr);
-            seen.add(tid);
-          }
-        }
-      }
-      if (this._tapeHistoryBuffer.length > 80) {
-        this._tapeHistoryBuffer = this._tapeHistoryBuffer.slice(-80);
-      }
-    }
-    if (this.activeDockTab !== 'tape' || this.isDockCollapsed) return;
-    const effectiveTrades = (this._tapeHistoryBuffer && this._tapeHistoryBuffer.length > 0)
-      ? this._tapeHistoryBuffer
-      : (trades || []);
-
-    if (!this.tapeTableBody || !effectiveTrades || effectiveTrades.length === 0) return;
-    const minLot = this.tapeMinLot || 0.0;
-    let filtered = minLot > 0 ? effectiveTrades.filter(t => (t.volume || 0) >= minLot) : effectiveTrades;
-    if (this.tapeSideFilter && this.tapeSideFilter !== 'all') {
-      filtered = filtered.filter(t => t.side === this.tapeSideFilter);
-    }
-    const slice = filtered.slice(-25).reverse();
-
-    // v114.0: Accurate Tape Velocity Meter (handles both seconds & ms timestamps + server/client clock skew!)
-    const normTsMs = (ts) => {
-      const n = Number(ts || 0);
-      return n > 0 ? (n < 1e12 ? n * 1000 : n) : 0;
-    };
-    let latestTradeMs = 0;
-    for (const tr of effectiveTrades) {
-      const m = normTsMs(tr.timestamp);
-      if (m > latestTradeMs) latestTradeMs = m;
-    }
-    const refMs = latestTradeMs || Date.now();
-    const recentCount = effectiveTrades.filter(t => {
-      const m = normTsMs(t.timestamp);
-      return m > 0 && (refMs - m) <= 10000;
-    }).length;
-    const tps = (recentCount / 10.0).toFixed(1);
-    const speedMeter = document.getElementById('tapeSpeedMeter');
-    if (speedMeter) {
-      speedMeter.textContent = `⚡ ${tps} tps`;
-      speedMeter.style.color = Number(tps) >= 8.0 ? '#ff0055' : (Number(tps) >= 4.0 ? '#00f0ff' : '#facc15');
-    }
-    let html = '';
-
-    if (slice.length === 0) {
-      this.tapeTableBody.innerHTML = `<tr><td colspan="5" style="text-align:center; color:#64748b; padding:12px;">Tiada transaksi dengan saiz ≥ ${minLot.toFixed(1)} Lot dalam tetingkap masa ini.</td></tr>`;
-      return;
-    }
-
-    for (const t of slice) {
-      const isBuy = t.side === 'buy';
-      const timeStr = this.formatTime12h(t.timestamp);
-      html += `
-        <tr>
-          <td>${timeStr}</td>
-          <td style="color:#fff; font-weight:700;">${t.price.toFixed(2)}</td>
-          <td style="color:var(--gold-accent);">${t.volume.toFixed(2)}</td>
-          <td class="${isBuy ? 'pos-type-buy' : 'pos-type-sell'}">${isBuy ? 'BUY (Ask)' : 'SELL (Bid)'}</td>
-          <td>${t.is_large ? '<span style="color:#ff0055; font-weight:800;">WHALE 🐋</span>' : 'Retail'}</td>
-        </tr>
-      `;
-    }
-    if (this._lastTapeHTML !== html) {
-      this._lastTapeHTML = html;
-      this.tapeTableBody.innerHTML = html;
-    }
+    return; // v128.5 + v131.0: Tape module permanently removed (zero tick CPU waste)
   }
 
   _detectInsights(s) {
@@ -4695,28 +4666,74 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const winRate = closed > 0 ? Math.round((wins / closed) * 100) : 0;
 
     let netPips = 0;
+    let grossWinPips = 0;
+    let grossLossPips = 0;
+    const tierStats = {};
+    const classifyTier = (t) => {
+      const u = String(t || '').toUpperCase();
+      if (u.includes('5-MODUL')) return '👑 5M S+';
+      if (u.includes('KONFLUENS A+')) return '⭐ KONFLUENS A+';
+      if (u.includes('BOOKMAP')) return '⭐ BOOKMAP A+';
+      if (u.includes('FOOTPRINT')) return '🎯 FOOTPRINT';
+      if (u.includes('CLUSTER')) return '🎯 CLUSTER';
+      if (u.includes('LILIN')) return '🏆 LILIN SNR';
+      if (u.includes('DOM')) return '⚡ DOM';
+      return '📊 LAIN';
+    };
     visibleList.forEach(s => {
+      const tKey = classifyTier(s.type);
+      if (!tierStats[tKey]) tierStats[tKey] = { w: 0, l: 0, net: 0 };
       if (s.status && s.status.startsWith('WIN')) {
         let wp = (typeof s.resultPips === 'number' && !isNaN(s.resultPips)) ? s.resultPips : 50.0;
-        // Guard against legacy corrupted pip outliers (> 250p per single trade)
-        if (wp > 250 || wp <= 0) {
-          if (s.status.includes('TP4')) wp = 200.0;
-          else if (s.status.includes('TP3')) wp = 150.0;
-          else if (s.status.includes('TP2')) wp = 100.0;
-          else wp = 50.0;
+        // v131.0: Honor full TP1..TP20 (+50p..+1000p) jackpots accurately!
+        if (wp > 1200 || wp <= 0) {
+          const mTp = String(s.status).match(/TP(\d+)/i);
+          wp = mTp ? (parseInt(mTp[1], 10) * 50.0) : 50.0;
         }
         netPips += wp;
+        grossWinPips += wp;
+        tierStats[tKey].w += 1;
+        tierStats[tKey].net += wp;
       } else if (s.status === 'LOSS') {
-        let lp = (typeof s.resultPips === 'number' && !isNaN(s.resultPips)) ? s.resultPips : -50.0;
-        if (lp < -100 || lp > 0) lp = -50.0;
+        const calcSl = (s.entryPrice && (s.initialSlPrice || s.slPrice))
+          ? -Math.round(Math.abs(s.entryPrice - (s.initialSlPrice || s.slPrice)) * 10)
+          : -60.0;
+        let lp = (typeof s.resultPips === 'number' && !isNaN(s.resultPips) && s.resultPips < 0) ? s.resultPips : calcSl;
+        if (lp < -120 || lp > 0) lp = calcSl < 0 ? calcSl : -60.0;
         netPips += lp;
+        grossLossPips += Math.abs(lp);
+        tierStats[tKey].l += 1;
+        tierStats[tKey].net += lp;
       } else if (s.status === 'BE') {
         netPips += 0.0;
       } else if (s.status === 'ACTIVE') {
         const fp = Number(s.floatingPips || 0);
-        netPips += Math.max(-60, Math.min(250, isNaN(fp) ? 0 : fp));
+        netPips += Math.max(-80, Math.min(1000, isNaN(fp) ? 0 : fp));
       }
     });
+
+    const profitFactor = grossLossPips > 0 ? (grossWinPips / grossLossPips) : (grossWinPips > 0 ? 99.9 : 0.0);
+    const txtPF = document.getElementById('sigStatPF');
+    if (txtPF) {
+      txtPF.textContent = grossLossPips === 0 && grossWinPips > 0 ? '∞' : profitFactor.toFixed(2);
+      txtPF.style.color = profitFactor >= 2.0 ? '#00e676' : (profitFactor >= 1.2 ? '#facc15' : '#ff3366');
+    }
+
+    const tierStrip = document.getElementById('sigStatTierStrip');
+    if (tierStrip) {
+      const orderKeys = ['👑 5M S+', '⭐ KONFLUENS A+', '⭐ BOOKMAP A+', '🎯 FOOTPRINT', '🎯 CLUSTER', '🏆 LILIN SNR'];
+      const pills = orderKeys
+        .filter(k => tierStats[k] && (tierStats[k].w + tierStats[k].l) > 0)
+        .map(k => {
+          const st = tierStats[k];
+          const tot = st.w + st.l;
+          const wr = Math.round((st.w / tot) * 100);
+          const col = wr >= 65 ? '#34d399' : (wr >= 50 ? '#fde047' : '#fb7185');
+          const sign = st.net >= 0 ? '+' : '';
+          return `<span style="background:rgba(15,23,42,0.88); border:1px solid #1e293b; border-radius:4px; padding:2px 6px; white-space:nowrap;"><b>${k}</b>: <span style="color:${col}; font-weight:800;">${wr}%</span> <span style="color:#64748b;">(${st.w}W/${st.l}L • ${sign}${Math.round(st.net)}p)</span></span>`;
+        });
+      tierStrip.innerHTML = pills.join('');
+    }
 
     const badgeStr = `${wins}W / ${losses}L`;
     if (badgeHdr) badgeHdr.textContent = `[${total}/500] (${badgeStr})`;
