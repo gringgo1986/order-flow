@@ -208,10 +208,12 @@ class SupabaseClient:
     # ─── User Management Sync Methods (Admin Panel to Cloud DB) ───
 
     def save_user(self, u: Dict[str, Any]) -> bool:
-        """Save or upsert user in Supabase cloud database"""
+        """Save or upsert user in Supabase cloud database (auto-fallback if allow_signals column not yet in Postgres)"""
         if not u or not u.get("username"):
             return False
-        record = {
+        allow_sig = bool(int(u.get("allow_signals", 1) if u.get("allow_signals") is not None else 1))
+        raw_notes = str(u.get("notes") or "").replace("||SIG_OFF||", "").strip()
+        base_record = {
             "username": u["username"],
             "password_hash": u["password_hash"],
             "full_name": u.get("full_name", u["username"]),
@@ -221,9 +223,16 @@ class SupabaseClient:
             "expires_at": str(u.get("expires_at", "never")),
             "is_active": bool(u.get("is_active", 1)),
             "last_login": str(u.get("last_login") or ""),
-            "notes": str(u.get("notes") or "")
+            "notes": raw_notes
         }
-        return self.post("app_users", record, upsert=True, on_conflict="username")
+        rec_with_sig = dict(base_record)
+        rec_with_sig["allow_signals"] = allow_sig
+        if self.post("app_users", rec_with_sig, upsert=True, on_conflict="username"):
+            return True
+        # Fallback if Supabase app_users table doesn't have allow_signals column yet: persist flag safely via marker
+        if not allow_sig:
+            base_record["notes"] = f"{raw_notes} ||SIG_OFF||".strip()
+        return self.post("app_users", base_record, upsert=True, on_conflict="username")
 
     def load_all_users(self) -> List[Dict[str, Any]]:
         """Fetch all registered users from Supabase cloud database"""
