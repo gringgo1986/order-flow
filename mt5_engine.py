@@ -106,7 +106,7 @@ class OrderFlowEngine:
         self.auto_trade_config: Dict[str, Any] = {
             "enabled": False,
             "lot_size": 0.05,
-            "sl_pips": 50.0,
+            "sl_pips": 60.0,
             "tp_tier": 2,          # 1=50p ($5), 2=100p ($10), 3=150p ($15), 4=200p ($20)
             "tp_pips": 100.0,
             "filter_mode": "ALL",  # "A_PLUS" (Hanya A+ / BANK+SVP) or "ALL" (Semua Signal v101.0)
@@ -1995,6 +1995,38 @@ class OrderFlowEngine:
             if tf in ("H1", "H4"):
                 all_rbr_dbd.extend(self._extract_rbr_dbd_from_bars(bars, tf, ref_price))
                 all_fvg.extend(self._extract_unmitigated_fvg_from_bars(bars, tf, ref_price))
+                # v133.3 Fix #2: Cache real H1 & H4 structural trend bias for _get_macro_trend_state (0 extra API calls!)
+                try:
+                    closed_htf = bars[:-1] if len(bars) >= 12 else bars
+                    htf_cl = [float(b.get("close", 0.0) or 0.0) for b in closed_htf if float(b.get("close", 0.0) or 0.0) > 100.0]
+                    if len(htf_cl) >= 10:
+                        def _htf_ema(vals, per):
+                            k = 2.0 / (per + 1.0)
+                            e = vals[0]
+                            for v in vals[1:]:
+                                e = v * k + e * (1.0 - k)
+                            return e
+                        e9 = _htf_ema(htf_cl[-30:], 9)
+                        e21 = _htf_ema(htf_cl[-50:], 21)
+                        slope6 = htf_cl[-1] - htf_cl[-min(6, len(htf_cl))]
+                        buf = 1.20 if tf == "H4" else 0.60
+                        if ref_price > e21 + buf and e9 > e21 and slope6 > 0:
+                            htf_bias = "BULLISH"
+                        elif ref_price < e21 - buf and e9 < e21 and slope6 < 0:
+                            htf_bias = "BEARISH"
+                        else:
+                            htf_bias = "NEUTRAL"
+                        if not hasattr(self, "_htf_trend_cache") or not isinstance(self._htf_trend_cache, dict):
+                            self._htf_trend_cache = {}
+                        self._htf_trend_cache[tf] = {
+                            "bias": htf_bias,
+                            "ema9": round(e9, 2),
+                            "ema21": round(e21, 2),
+                            "slope6": round(slope6, 2),
+                            "ts": int(time.time()),
+                        }
+                except Exception:
+                    pass
 
             # v132.4 Pilihan A: Smart MTF Breakout-Retest Zones strictly on H1, H4 & H8 (Body-Close Confirmed!)
             if tf in ("H1", "H4", "H8"):
@@ -4464,6 +4496,17 @@ class OrderFlowEngine:
         if price < daily_open - 3.00: bear_score += 1
         elif price > daily_open + 3.00: bull_score += 1
 
+        # v133.3 Fix #2: Integrate genuine H1 & H4 structural trend bias (resilient even right after server restart!)
+        htf_cache = getattr(self, "_htf_trend_cache", None) or {}
+        h4_info = htf_cache.get("H4") or {}
+        h1_info = htf_cache.get("H1") or {}
+        h4_bias = str(h4_info.get("bias") or "NEUTRAL").upper()
+        h1_bias = str(h1_info.get("bias") or "NEUTRAL").upper()
+        if h4_bias == "BEARISH": bear_score += 3
+        elif h4_bias == "BULLISH": bull_score += 3
+        if h1_bias == "BEARISH": bear_score += 2
+        elif h1_bias == "BULLISH": bull_score += 2
+
         trend = "NEUTRAL"
         if bear_score >= 5 and bear_score > bull_score + 2:
             trend = "BEARISH"
@@ -4474,6 +4517,8 @@ class OrderFlowEngine:
             "trend": trend,
             "bear_score": bear_score,
             "bull_score": bull_score,
+            "h1_bias": h1_bias,
+            "h4_bias": h4_bias,
             "ema21": ema21,
             "ema50": ema50,
             "ema150": ema150,
@@ -5581,6 +5626,30 @@ class OrderFlowEngine:
             matching_valid.sort(key=lambda x: (-int(x.get("prio", 0)), abs(float(x["price"]) - p)))
             best_snr = matching_valid[0] if matching_valid else None
 
+            # v133.3 Fix #4: Also recognize active H1/H4/H8 Body-Close Breakout-Retest Zones (🚀BO RBS/SBR) as valid Lilin [4] location!
+            bo_zones_all = sess.get("htf_breakout_zones") or []
+            matching_bo = [
+                b for b in bo_zones_all
+                if b.get("valid", False) and (not b.get("broken", False))
+                and str(b.get("direction", "")).upper() == direction
+                and (float(b.get("zone_bot", 0.0) or 0.0) - 0.50) <= p <= (float(b.get("zone_top", 0.0) or 0.0) + 0.50)
+            ]
+            if matching_bo:
+                matching_bo.sort(key=lambda x: (-int(x.get("prio", 0)), abs(float(x.get("trigger_price", 0.0)) - p)))
+                top_bo = matching_bo[0]
+                if best_snr is None or int(top_bo.get("prio", 0)) >= int(best_snr.get("prio", 0)):
+                    best_snr = {
+                        "tf": str(top_bo.get("tf", "H1")).upper(),
+                        "price": float(top_bo.get("trigger_price", top_bo.get("mid", p))),
+                        "role": "SUP" if is_buy else "RES",
+                        "flipped": True,
+                        "flip_kind": f"BO {top_bo.get('flip_kind', 'RBS' if is_buy else 'SBR')}",
+                        "touches": int(top_bo.get("retests", 0) or 0),
+                        "prio": int(top_bo.get("prio", 8)),
+                        "valid": True,
+                        "broken": False,
+                    }
+
             m1_pass = False
             m1_detail = "Tiada Zon SNR Valid"
             m1_is_fresh = False
@@ -5953,12 +6022,12 @@ class OrderFlowEngine:
                 ticks_str = fmt_ticks(ev)
                 zone_lbl = f"{snr_tag} • {ev['score']}/5 ({ticks_str})"
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
-                    # v126.1 Smart Dynamic SL based on SNR Timeframe & Gold Volatility ($3700+):
-                    #   - H4 / H8 / D1 Macro SNR Zone -> 75 pips ($7.50)
-                    #   - H1 / Intraday Module        -> 60 pips ($6.00)
+                    # v133.3 Fix #3: ATR-Adaptive Dynamic SL (55p - 85p) calibrated to live Gold volatility (Asia vs NY)
+                    #   - H4 / H8 / D1 Macro SNR Zone -> Base 75p (tightens to 65p in quiet Asia, widens to 85p in NY spikes)
+                    #   - H1 / Intraday Module        -> Base 60p (tightens to 55p in quiet Asia, widens to 75p in NY spikes)
                     is_macro_tf = any(tf_k in snr_tag.upper() for tf_k in ("D1 ", "H8 ", "H4 "))
-                    sl_dist = 7.50 if is_macro_tf else 6.00
-                    sl_pips_val = round(sl_dist * 10.0, 1)
+                    sl_pips_val = self._compute_dynamic_sl_pips(is_macro_tf)
+                    sl_dist = round(sl_pips_val / 10.0, 2)
                     sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
                     tp_step = 5.00 if d_str == "BUY" else -5.00
 
@@ -6143,8 +6212,42 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+    def _compute_dynamic_sl_pips(self, is_macro_tf: bool = False) -> float:
+        """
+        v133.3 Fix #3: Real ATR-Adaptive Dynamic SL (strictly bounded 55p..85p for XAUUSD $3700+):
+          - Quiet Asian session (M15 equiv vol < $2.20)  -> 55p (H1) / 65p (H4-D1)
+          - Normal session ($2.20 .. $4.50)              -> 60p (H1) / 75p (H4-D1)
+          - High-volatility NY session (> $4.50)         -> 70p..75p (H1) / 80p..85p (H4-D1)
+        """
+        base_pips = 75.0 if is_macro_tf else 60.0
+        bars = list((self.candles or [])[-20:])
+        if len(bars) < 8:
+            return base_pips
+        trs = []
+        for b in bars:
+            bh = float(b.get("high", 0.0) or 0.0)
+            bl = float(b.get("low", 0.0) or 0.0)
+            if bh > 100.0 and bl > 100.0 and bh >= bl:
+                trs.append(bh - bl)
+        if len(trs) < 6:
+            return base_pips
+        avg_m1_tr = sum(trs) / len(trs)
+        m15_vol = avg_m1_tr * 3.8
+        if m15_vol < 2.20:
+            adj = -10.0 if is_macro_tf else -5.0
+        elif m15_vol <= 4.50:
+            adj = 0.0
+        elif m15_vol <= 6.50:
+            adj = 5.0 if is_macro_tf else 10.0
+        else:
+            adj = 10.0 if is_macro_tf else 15.0
+        return round(max(55.0, min(85.0, base_pips + adj)), 1)
+
     def _update_signals_status(self, p: float):
-        """Updates win/loss status of active signals across TP1 to TP20 (50 to 1000 pips), preserves initial_sl, and records true closed_at timestamp (v101.0)"""
+        """
+        Updates win/loss status of active signals across TP1..TP20 (50..1000p), preserves initial_sl,
+        and v133.3 Fix #1: Permanently locks closed (is_closed=True) once BE/Trailing-SL is hit (ZERO Zombie TP resurrections!).
+        """
         now_ts = int(time.time())
         for sig in self.bookmap_signals:
             st = sig.get("status", "ACTIVE")
@@ -6153,22 +6256,23 @@ class OrderFlowEngine:
             if entry <= 0:
                 continue
 
-            # Always preserve true initial SL (±$5.00 / -50 pips) so SL never overwrites to Entry price in CSV/Journal
-            default_initial_sl = round(entry - 5.00 if is_buy else entry + 5.00, 2)
+            # Always preserve true initial SL so SL never overwrites to Entry price in CSV/Journal
+            default_initial_sl = round(entry - 6.00 if is_buy else entry + 6.00, 2)
             cur_sl = float(sig.get("sl", 0) or 0)
             if not sig.get("initial_sl") or abs(float(sig.get("initial_sl", 0)) - entry) < 0.05:
                 sig["initial_sl"] = cur_sl if abs(cur_sl - entry) >= 0.50 else default_initial_sl
             sig["sl"] = sig["initial_sl"]
 
-            # Once a signal has hit SL_HIT or BE_HIT, it is permanently closed
-            if st in ("SL_HIT", "BE_HIT"):
+            # v133.3 Fix #1: Permanently closed trades (SL_HIT, BE_HIT, or trailing-locked TP) NEVER resurrect!
+            if sig.get("is_closed") or st in ("SL_HIT", "BE_HIT"):
+                sig["is_closed"] = True
                 if not sig.get("closed_at"):
                     sig["closed_at"] = now_ts
                 continue
 
             gain_pips = round((p - entry) * 10, 1) if is_buy else round((entry - p) * 10, 1)
 
-            # 1. Auto Break-Even Trigger when TP1 (50 pips) is hit (keep sig['sl'] as initial_sl, store be_sl separately)
+            # 1. Auto Break-Even Trigger when TP1 (50 pips) is hit
             if gain_pips >= 50.0 and not sig.get("is_be_active"):
                 sig["is_be_active"] = True
                 sig["be_sl"] = entry
@@ -6183,6 +6287,9 @@ class OrderFlowEngine:
                 sig["result_pips"] = highest_tier * 50.0
                 sig["close_price"] = round(entry + (highest_tier * 5.0) if is_buy else entry - (highest_tier * 5.0), 2)
                 sig["closed_at"] = now_ts
+                if highest_tier >= 20:
+                    sig["is_closed"] = True
+                    continue
             elif highest_tier >= 1:
                 sig["status"] = f"TP{highest_tier}_HIT"
                 sig["result_pips"] = highest_tier * 50.0
@@ -6191,24 +6298,31 @@ class OrderFlowEngine:
                 if not sig.get("closed_at"):
                     sig["closed_at"] = int(sig.get("timestamp", now_ts)) + (highest_tier * 180)
 
-            # 3. Break-Even or Dynamic SL exit checks (v126.1: honors each signal's exact 60p H1 / 75p H4-D1 SL!)
+            # 3. Break-Even / Institutional Trailing-SL / Dynamic SL permanent exit checks
             sig_sl_pips = float(sig.get("sl_pips") or 0.0)
             if sig_sl_pips < 25.0:
                 sig_sl_pips = round(abs(entry - float(sig["initial_sl"])) * 10.0, 1)
             if sig_sl_pips < 25.0:
                 sig_sl_pips = 60.0
 
-            if sig.get("is_be_active") and gain_pips <= 0.0:
-                if not sig.get("status", "").startswith("TP"):
-                    sig["status"] = "BE_HIT"
-                    sig["result_pips"] = 0.0
-                    sig["close_price"] = entry
-                    sig["closed_at"] = now_ts
-            elif not sig.get("is_be_active") and gain_pips <= -sig_sl_pips:
+            if sig.get("is_be_active"):
+                # At TP1 -> BE lock at Entry (0p); at TP2+ -> trailing lock 1 tier below highest TP ((tier-1)*50p)
+                trail_lock_pips = max(0.0, (highest_tier - 1) * 50.0)
+                if gain_pips <= trail_lock_pips:
+                    sig["is_closed"] = True
+                    if highest_tier <= 0:
+                        sig["status"] = "BE_HIT"
+                        sig["result_pips"] = 0.0
+                        sig["close_price"] = entry
+                        sig["closed_at"] = now_ts
+                    elif not sig.get("closed_at"):
+                        sig["closed_at"] = now_ts
+            elif gain_pips <= -sig_sl_pips:
                 sig["status"] = "SL_HIT"
                 sig["result_pips"] = -sig_sl_pips
                 sig["close_price"] = sig["initial_sl"]
                 sig["closed_at"] = now_ts
+                sig["is_closed"] = True
                 z_name = sig.get("zone")
                 if z_name:
                     self._failed_zone_cooldowns[z_name] = time.time()
@@ -6242,7 +6356,7 @@ class OrderFlowEngine:
             "ea_token": self._generate_user_ea_token(clean_u),
             "enabled": False,
             "lot_size": 0.05,
-            "sl_pips": 50.0,
+            "sl_pips": 60.0,
             "tp_tier": 2,
             "tp_pips": 100.0,
             "filter_mode": "ALL",
@@ -6430,7 +6544,8 @@ class OrderFlowEngine:
             lot_size = float(cfg.get("lot_size", 0.05))
             cfg_sl = float(cfg.get("sl_pips", 60.0))
             sig_sl = float(sig.get("sl_pips") or 60.0)
-            sl_pips = sig_sl if cfg_sl <= 55.0 else cfg_sl
+            # v133.3 Fix #3: Always match signal's ATR-adaptive dynamic SL unless user manually configured wider SL (>65p)
+            sl_pips = sig_sl if cfg_sl <= 65.0 else cfg_sl
             tp_pips = float(cfg.get("tp_pips", 100.0))
 
             self._auto_executed_signal_ids.add(sig_id)
@@ -6498,7 +6613,7 @@ class OrderFlowEngine:
                 "direction": sig.get("direction", "BUY"),
                 "entry_price": sig.get("price", self.last_price),
                 "lot_size": cfg.get("lot_size", 0.05),
-                "sl_pips": int(sig.get("sl_pips") or 60) if float(cfg.get("sl_pips", 50)) <= 55.0 else int(cfg.get("sl_pips", 60)),
+                "sl_pips": int(round(float(sig.get("sl_pips") or 60.0))) if float(cfg.get("sl_pips", 60.0)) <= 65.0 else int(round(float(cfg.get("sl_pips", 60.0)))),
                 "tp_pips": int(cfg.get("tp_pips", 100)),
                 "max_positions": int(cfg.get("max_positions", 2)),
                 "auto_be": bool(cfg.get("auto_be", True)),
