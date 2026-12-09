@@ -7013,7 +7013,7 @@ class OrderFlowEngine:
         if tf_u == (self.timeframe or "M1").upper():
             return self.get_historical_candles(limit=limit)
 
-        b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "D1": "1d"}
+        b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "H8": "8h", "D1": "1d"}
         b_int = b_map.get(tf_u)
         if not b_int:
             return self.get_historical_candles(limit=limit)
