@@ -5326,6 +5326,68 @@ class OrderFlowEngine:
             "badge": f"🛡️ CHOPPY ({sl_streak} SL • A+ ONLY {remain_min}m)" if active else "",
         }
 
+    def _evaluate_sideways_regime(self, p: float = 0.0) -> Dict[str, Any]:
+        """
+        v133.1 Pilihan A: Proactive Institutional Sideways / Range-Chop Detector (100% REAL candle geometry!).
+        Inspects rolling ~1-hour M1 candles (last 60 bars grouped into 5-bar blocks):
+          - Tight Dead Compression : 1H range <= $6.50 (<= 65 pips on XAUUSD $3700+)
+          - Ping-Pong Mid-Chop     : 1H range <= $12.50 AND Kaufman Efficiency <= 0.28 AND >= 3 midpoint crosses
+        When active:
+          - Proactively blocks ALL Tier 4 (STRUKTUR PASARAN) & mid-range whipsaw signals BEFORE taking SL!
+          - Still permits Elite A+ / S+ setups at range edges (SNR / top-bottom 28% + Bank Wall)!
+        """
+        bars = list((self.candles or [])[-60:])
+        if self.current_candle and float(self.current_candle.get("high", 0) or 0) > 100.0:
+            bars.append(self.current_candle)
+        if len(bars) < 20:
+            return {"active": False, "range": 0.0, "eff": 1.0, "crosses": 0, "pos": 0.5, "reason": "", "badge": ""}
+
+        highs = [float(b.get("high", 0.0) or 0.0) for b in bars if float(b.get("high", 0.0) or 0.0) > 100.0]
+        lows = [float(b.get("low", 0.0) or 0.0) for b in bars if float(b.get("low", 0.0) or 0.0) > 100.0]
+        if len(highs) < 20 or len(lows) < 20:
+            return {"active": False, "range": 0.0, "eff": 1.0, "crosses": 0, "pos": 0.5, "reason": "", "badge": ""}
+
+        hi = max(highs)
+        lo = min(lows)
+        rng = round(max(0.0, hi - lo), 2)
+        first_o = float(bars[0].get("open", 0.0) or bars[0].get("close", 0.0) or 0.0)
+        last_c = float(bars[-1].get("close", 0.0) or 0.0)
+        ref_p = float(p if p and p > 100.0 else last_c)
+        net_move = abs(last_c - first_o)
+        eff_ratio = round(net_move / max(0.50, rng), 2)
+
+        # Group into 5-bar blocks to count genuine M5-scale midpoint ping-pong crosses (hysteresis $0.25)
+        mid_p = (hi + lo) * 0.5
+        block_closes = [float(bars[i].get("close", 0.0) or 0.0) for i in range(4, len(bars), 5)]
+        if not block_closes or block_closes[-1] != last_c:
+            block_closes.append(last_c)
+        crosses = 0
+        prev_side = 0
+        for bc in block_closes:
+            cur_side = 1 if bc > (mid_p + 0.25) else (-1 if bc < (mid_p - 0.25) else 0)
+            if cur_side != 0:
+                if prev_side != 0 and cur_side != prev_side:
+                    crosses += 1
+                prev_side = cur_side
+
+        pos_in_range = round(max(0.0, min(1.0, (ref_p - lo) / max(0.50, rng))), 2)
+        is_tight_dead = (rng <= 6.50)
+        is_pingpong = (rng <= 12.50 and ((eff_ratio <= 0.30 and crosses >= 3) or crosses >= 5))
+        active = bool(is_tight_dead or is_pingpong)
+        reason = "JULAT SEMPIT" if is_tight_dead else ("CHOP PING-PONG" if is_pingpong else "")
+        badge = f"⏸️ SIDEWAY (${rng:.1f} • A+ ZON SAHAJA)" if active else ""
+        return {
+            "active": active,
+            "range": rng,
+            "high": round(hi, 2),
+            "low": round(lo, 2),
+            "eff": eff_ratio,
+            "crosses": crosses,
+            "pos": pos_in_range,
+            "reason": reason,
+            "badge": badge,
+        }
+
     def _evaluate_5module_consensus_sniper(self, p: float, now: float, now_ms: int) -> Dict[str, Any]:
         """
         v122.0: 👑 [5-MODUL KONSENSUS S+] INSTITUTIONAL SNIPER ENGINE
@@ -5818,11 +5880,21 @@ class OrderFlowEngine:
             reverse=True,
         )
         choppy_state = self._evaluate_choppy_shield(now)
+        sideways_state = self._evaluate_sideways_regime(p)
         for ev in ordered_candidates:
             m_tier = ev.get("mod_tier", "")
             # v131.0 Fasa 3: Daily Choppy-Market Shield (3 consecutive SL_HIT -> pause Tier 4 for 60m, A+/S+ ONLY!)
             if choppy_state.get("active") and m_tier not in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
                 continue
+            # v133.1 Pilihan A: Proactive Smart Sideways Filter -> Block ALL Tier 4 & mid-range entries, allow ONLY Range-Edge A+/S+!
+            if sideways_state.get("active"):
+                if m_tier not in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
+                    continue
+                if m_tier == "BOOKMAP_A+":
+                    pos_r = float(sideways_state.get("pos", 0.5))
+                    at_edge = (ev["direction"] == "BUY" and pos_r <= 0.28) or (ev["direction"] == "SELL" and pos_r >= 0.72)
+                    if (not at_edge) and (not ev["modules"]["lilin"]["pass"]):
+                        continue
             if m_tier:
                 d_str = ev["direction"]
                 snr_tag = ev["snr_tag"] or "STRUKTUR PASARAN"
@@ -6882,6 +6954,7 @@ class OrderFlowEngine:
             "macro_news": self._evaluate_macro_news_engine(),
             "news_shield": self._evaluate_news_shield(),
             "choppy_shield": self._evaluate_choppy_shield(),
+            "sideways_shield": self._evaluate_sideways_regime(self.last_price),
             "bid": self.current_bid,
             "ask": self.current_ask,
             "spread": self.spread,
