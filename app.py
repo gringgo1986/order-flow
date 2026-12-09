@@ -158,6 +158,7 @@ class CreateUserRequest(BaseModel):
     plan: str = "Bulanan 30 Hari"
     duration_days: int = 30
     notes: str = ""
+    allow_signals: int = 1
 
 class UpdateUserRequest(BaseModel):
     full_name: Optional[str] = None
@@ -165,6 +166,7 @@ class UpdateUserRequest(BaseModel):
     role: Optional[str] = None
     plan: Optional[str] = None
     is_active: Optional[int] = None
+    allow_signals: Optional[int] = None
     add_days: Optional[int] = None
     set_lifetime: Optional[bool] = None
     notes: Optional[str] = None
@@ -476,24 +478,58 @@ async def keep_alive_cloud_pinger():
             pass
 
 
-_SNAP_CACHE = {"ts": 0.0, "json": "", "init_ts": 0.0, "init_json": ""}
+_SNAP_CACHE = {
+    "ts": 0.0, "json": "", "nosig_json": "",
+    "init_ts": 0.0, "init_json": "", "init_nosig_json": "",
+}
 
-def _get_cached_snapshot_json(initial: bool = False) -> str:
-    """v126.0: Thread-safe 350ms JSON snapshot cache — eliminates redundant JSON serialization CPU spikes on Enzonic!"""
+def _user_has_signal_access(user: Optional[dict]) -> bool:
+    """v133.0: Admin always allowed; members follow per-user allow_signals setting."""
+    if not user:
+        return True
+    if str(user.get("role", "")).lower() == "admin":
+        return True
+    val = user.get("allow_signals", 1)
+    return True if val is None else (int(val) != 0)
+
+def _build_nosig_snapshot_dict(snap: dict) -> dict:
+    """v133.0: Server-side tamper-proof stripping of all signals for users with allow_signals=0."""
+    ns = dict(snap)
+    ns["user_allow_signals"] = False
+    ns["bookmap_signals"] = []
+    ns["snr_valid_signals"] = []
+    ns["consensus_5m"] = None
+    sess = snap.get("sessions")
+    if isinstance(sess, dict):
+        ns_sess = dict(sess)
+        ns_sess["sweep_alert"] = None
+        ns["sessions"] = ns_sess
+    return ns
+
+def _get_cached_snapshot_json(initial: bool = False, allow_signals: bool = True) -> str:
+    """v126.0 + v133.0: Thread-safe 350ms JSON snapshot cache (full vs zero-signal per-user tier)."""
     now_t = time.time()
     if initial:
         if _SNAP_CACHE["init_json"] and (now_t - _SNAP_CACHE["init_ts"]) < 0.45:
-            return _SNAP_CACHE["init_json"]
-        txt = json.dumps(engine.get_full_snapshot(initial=True))
+            return _SNAP_CACHE["init_json"] if allow_signals else _SNAP_CACHE["init_nosig_json"]
+        snap = engine.get_full_snapshot(initial=True)
+        snap["user_allow_signals"] = True
+        txt = json.dumps(snap)
+        nosig_txt = json.dumps(_build_nosig_snapshot_dict(snap))
         _SNAP_CACHE["init_ts"] = now_t
         _SNAP_CACHE["init_json"] = txt
-        return txt
+        _SNAP_CACHE["init_nosig_json"] = nosig_txt
+        return txt if allow_signals else nosig_txt
     if _SNAP_CACHE["json"] and (now_t - _SNAP_CACHE["ts"]) < 0.35:
-        return _SNAP_CACHE["json"]
-    txt = json.dumps(engine.get_full_snapshot(initial=False))
+        return _SNAP_CACHE["json"] if allow_signals else _SNAP_CACHE["nosig_json"]
+    snap = engine.get_full_snapshot(initial=False)
+    snap["user_allow_signals"] = True
+    txt = json.dumps(snap)
+    nosig_txt = json.dumps(_build_nosig_snapshot_dict(snap))
     _SNAP_CACHE["ts"] = now_t
     _SNAP_CACHE["json"] = txt
-    return txt
+    _SNAP_CACHE["nosig_json"] = nosig_txt
+    return txt if allow_signals else nosig_txt
 
 
 async def background_tick_stream():
@@ -518,23 +554,25 @@ async def background_tick_stream():
                 if do_audit:
                     _last_session_audit_ts = now_ts
 
-                # v126.0 Low-CPU Fast-Cache: Build & serialize snapshot once every 350ms shared by WS + HTTP!
-                payload_text = _get_cached_snapshot_json(initial=False)
+                # v126.0 + v133.0: Cached dual JSON payloads (full vs zero-signal for signal-disabled users)
+                payload_text_full = _get_cached_snapshot_json(initial=False, allow_signals=True)
+                payload_text_nosig = _get_cached_snapshot_json(initial=False, allow_signals=False)
                 dead_clients = set()
                 for client in list(connected_clients):
                     try:
-                        if do_audit:
-                            c_meta = client_sessions.get(client)
-                            if c_meta and c_meta.get("session_id"):
-                                valid_u = auth_db.validate_session(c_meta["session_id"])
-                                if not valid_u:
-                                    await client.send_text(json.dumps({
-                                        "type": "session_kicked",
-                                        "message": "⚠️ Akaun anda telah log masuk pada peranti lain. Sesi pada peranti ini ditamatkan (Had: 1 Peranti Sahaja)."
-                                    }))
-                                    dead_clients.add(client)
-                                    continue
-                        await client.send_text(payload_text)
+                        c_meta = client_sessions.get(client) or {}
+                        if do_audit and c_meta.get("session_id"):
+                            valid_u = auth_db.validate_session(c_meta["session_id"])
+                            if not valid_u:
+                                await client.send_text(json.dumps({
+                                    "type": "session_kicked",
+                                    "message": "⚠️ Akaun anda telah log masuk pada peranti lain. Sesi pada peranti ini ditamatkan (Had: 1 Peranti Sahaja)."
+                                }))
+                                dead_clients.add(client)
+                                continue
+                            c_meta["allow_signals"] = _user_has_signal_access(valid_u)
+                        allow_sig = c_meta.get("allow_signals", True)
+                        await client.send_text(payload_text_full if allow_sig else payload_text_nosig)
                     except Exception:
                         dead_clients.add(client)
                 for dead in dead_clients:
@@ -1068,7 +1106,8 @@ def admin_create_user(req: CreateUserRequest, request: Request):
         role=req.role,
         plan=req.plan,
         duration_days=req.duration_days,
-        notes=req.notes
+        notes=req.notes,
+        allow_signals=req.allow_signals
     )
     if not ok:
         raise HTTPException(status_code=400, detail=err)
@@ -1089,6 +1128,12 @@ def admin_update_user(user_id: int, req: UpdateUserRequest, request: Request):
     ok, err = auth_db.update_user(user_id, **data)
     if not ok:
         raise HTTPException(status_code=400, detail=err)
+    # v133.0: Immediately apply live signal permission toggle to any active WebSocket sessions for this user!
+    if "allow_signals" in data and data["allow_signals"] is not None:
+        new_allow = bool(int(data["allow_signals"]) != 0)
+        for ws_c, meta in list(client_sessions.items()):
+            if meta.get("user_id") == user_id and str(meta.get("role", "")).lower() != "admin":
+                meta["allow_signals"] = new_allow
     my_host = (request.headers.get("host") or "").lower().split(":")[0]
     _broadcast_users_to_peers_async(my_host)
     return {
@@ -1207,10 +1252,16 @@ async def websocket_endpoint(websocket: WebSocket):
                 client_sessions.pop(existing_ws, None)
 
     connected_clients.add(websocket)
-    client_sessions[websocket] = {"user_id": user.get("id"), "session_id": active_sid}
+    init_allow_sig = _user_has_signal_access(user)
+    client_sessions[websocket] = {
+        "user_id": user.get("id"),
+        "role": user.get("role", "member"),
+        "session_id": active_sid,
+        "allow_signals": init_allow_sig,
+    }
     try:
-        # Send initial full state immediately
-        await websocket.send_json(engine.get_full_snapshot(initial=True))
+        # Send initial full state immediately (respecting per-user allow_signals setting!)
+        await websocket.send_text(_get_cached_snapshot_json(initial=True, allow_signals=init_allow_sig))
         while True:
             # Keep alive & listen for client messages
             data = await websocket.receive_text()
@@ -1341,6 +1392,8 @@ def update_autotrade_config_endpoint(req: AutoTradeConfigRequest, request: Reque
 @app.get("/api/mt5_bridge/pending")
 def mt5_bridge_pending_endpoint(username: str = "admin", token: str = ""):
     """Polled by Gringgo_AutoTrade_Bridge.mq5 inside each user's MetaTrader 5 terminal"""
+    if not auth_db.get_user_allow_signals_by_username(username):
+        return {"status": "no_signal", "signal": None, "reason": "signals_disabled_by_admin"}
     return engine.get_mt5_bridge_pending_signal(username=username, token=token)
 
 @app.get("/api/mt5_bridge/ack")
@@ -1389,13 +1442,16 @@ def download_mt5_ea_endpoint(request: Request, username: str = ""):
 @app.get("/api/signals")
 def get_all_signals_endpoint(request: Request):
     """Returns all 24/7 autonomous signals recorded by the server engine + logged-in user's Auto-Trade config + signals_reset_ts"""
+    user = get_current_user(request)
+    allow_sig = _user_has_signal_access(user)
     uname = _resolve_request_username(request)
     eff_reset_ts = max(_local_signals_reset_ts, float(getattr(engine, "signals_reset_ts", 0.0)))
     return {
         "status": "success",
         "username": uname,
+        "allow_signals": allow_sig,
         "signals_reset_ts": eff_reset_ts,
-        "signals": engine.bookmap_signals,
+        "signals": engine.bookmap_signals if allow_sig else [],
         "auto_trade": engine.get_auto_trade_status(uname),
     }
 
@@ -1495,9 +1551,11 @@ def price_pulse_endpoint():
     }
 
 @app.get("/api/snapshot")
-def full_snapshot_http_endpoint(initial: bool = False):
+def full_snapshot_http_endpoint(request: Request, initial: bool = False):
     from fastapi.responses import Response
-    return Response(content=_get_cached_snapshot_json(initial=initial), media_type="application/json")
+    user = get_current_user(request)
+    allow_sig = _user_has_signal_access(user)
+    return Response(content=_get_cached_snapshot_json(initial=initial, allow_signals=allow_sig), media_type="application/json")
 
 @app.get("/api/status")
 def status_endpoint():
