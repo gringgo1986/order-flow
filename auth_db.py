@@ -124,6 +124,21 @@ def _load_users_from_supabase() -> list:
     except Exception:
         return []
 
+def _extract_allow_signals_and_clean_notes(u: Dict[str, Any], default_val: int = 1) -> Tuple[int, str]:
+    raw_notes = str(u.get("notes") or "")
+    has_marker = "||SIG_OFF||" in raw_notes
+    clean_notes = raw_notes.replace("||SIG_OFF||", "").strip()
+    if u.get("allow_signals") is not None:
+        allow_sig = 1 if int(u.get("allow_signals")) != 0 else 0
+    elif has_marker:
+        allow_sig = 0
+    else:
+        allow_sig = int(default_val)
+    if str(u.get("role") or "").lower() == "admin":
+        allow_sig = 1
+    return allow_sig, clean_notes
+
+
 def _sync_all_to_supabase():
     sb = _get_supabase_client()
     if not sb:
@@ -131,7 +146,7 @@ def _sync_all_to_supabase():
     try:
         conn = get_connection()
         c = conn.cursor()
-        c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes FROM users")
+        c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, allow_signals, last_login, notes FROM users")
         users = [dict(r) for r in c.fetchall()]
         conn.close()
         for u in users:
@@ -141,10 +156,10 @@ def _sync_all_to_supabase():
 # ─────────────────────────────────────────────────────────────────
 
 def export_sync_payload() -> Dict[str, Any]:
-    """v118.3: Export all user accounts + deletion tombstones for 2-way Hostless <-> Enzonic sync"""
+    """v118.3 + v133.0: Export all user accounts (incl. allow_signals) + deletion tombstones for 2-way Hostless <-> Enzonic sync"""
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes, COALESCE(updated_at, 0.0) AS updated_at FROM users")
+    c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, COALESCE(allow_signals, 1) AS allow_signals, last_login, notes, COALESCE(updated_at, 0.0) AS updated_at FROM users")
     users = [dict(r) for r in c.fetchall()]
     c.execute("SELECT username, deleted_at FROM deleted_users")
     deleted_map = {str(r["username"]).lower(): float(r["deleted_at"] or 0.0) for r in c.fetchall()}
@@ -210,10 +225,11 @@ def merge_sync_payload(payload: Dict[str, Any]) -> int:
 
         c.execute("SELECT * FROM users WHERE LOWER(username) = ?", (u_low,))
         lrow = c.fetchone()
+        ru_allow_sig, ru_clean_notes = _extract_allow_signals_and_clean_notes(ru, default_val=1)
         if not lrow:
             c.execute("""
-            INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, allow_signals, last_login, notes, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 uname,
                 phash,
@@ -223,8 +239,9 @@ def merge_sync_payload(payload: Dict[str, Any]) -> int:
                 ru.get("created_at", datetime.datetime.utcnow().isoformat()),
                 ru.get("expires_at", "never"),
                 int(ru.get("is_active", 1)),
+                ru_allow_sig,
                 ru.get("last_login"),
-                ru.get("notes", ""),
+                ru_clean_notes,
                 ru_upd,
             ))
             changed += 1
@@ -237,9 +254,11 @@ def merge_sync_payload(payload: Dict[str, Any]) -> int:
 
             if ru_upd > l_upd + 0.01:
                 new_active = int(ru.get("is_active", 1))
+                l_allow_sig = int(lrow["allow_signals"]) if "allow_signals" in lrow.keys() and lrow["allow_signals"] is not None else 1
+                new_allow_sig, clean_notes = _extract_allow_signals_and_clean_notes(ru, default_val=l_allow_sig)
                 c.execute("""
                 UPDATE users
-                SET password_hash = ?, full_name = ?, role = ?, plan = ?, created_at = ?, expires_at = ?, is_active = ?, last_login = ?, notes = ?, updated_at = ?
+                SET password_hash = ?, full_name = ?, role = ?, plan = ?, created_at = ?, expires_at = ?, is_active = ?, allow_signals = ?, last_login = ?, notes = ?, updated_at = ?
                 WHERE id = ?
                 """, (
                     phash,
@@ -249,13 +268,14 @@ def merge_sync_payload(payload: Dict[str, Any]) -> int:
                     ru.get("created_at", lrow["created_at"]),
                     ru.get("expires_at", lrow["expires_at"]),
                     new_active,
+                    new_allow_sig,
                     best_ll,
-                    ru.get("notes", lrow["notes"]),
+                    clean_notes if "notes" in ru else lrow["notes"],
                     ru_upd,
                     lrow["id"],
                 ))
+                invalidated_user_ids.add(lrow["id"])
                 if not new_active:
-                    invalidated_user_ids.add(lrow["id"])
                     c.execute("DELETE FROM sessions WHERE user_id = ?", (lrow["id"],))
                 changed += 1
             elif r_ll > l_ll:
@@ -317,12 +337,13 @@ def restore_from_dict_list(users: List[Dict[str, Any]]) -> int:
         if not u.get("username") or not u.get("password_hash"):
             continue
         u_upd = float(u.get("updated_at") or now_ts)
+        u_allow_sig, u_clean_notes = _extract_allow_signals_and_clean_notes(u, default_val=1)
         c.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(?)", (u["username"],))
         ex = c.fetchone()
         if ex:
             c.execute("""
             UPDATE users
-            SET password_hash = ?, full_name = ?, role = ?, plan = ?, created_at = ?, expires_at = ?, is_active = ?, last_login = ?, notes = ?, updated_at = ?
+            SET password_hash = ?, full_name = ?, role = ?, plan = ?, created_at = ?, expires_at = ?, is_active = ?, allow_signals = ?, last_login = ?, notes = ?, updated_at = ?
             WHERE id = ?
             """, (
                 u["password_hash"],
@@ -332,15 +353,16 @@ def restore_from_dict_list(users: List[Dict[str, Any]]) -> int:
                 u.get("created_at", datetime.datetime.utcnow().isoformat()),
                 u.get("expires_at", "never"),
                 int(u.get("is_active", 1)),
+                u_allow_sig,
                 u.get("last_login"),
-                u.get("notes", ""),
+                u_clean_notes,
                 u_upd,
                 ex["id"],
             ))
         else:
             c.execute("""
-            INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, allow_signals, last_login, notes, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 u["username"],
                 u["password_hash"],
@@ -350,8 +372,9 @@ def restore_from_dict_list(users: List[Dict[str, Any]]) -> int:
                 u.get("created_at", datetime.datetime.utcnow().isoformat()),
                 u.get("expires_at", "never"),
                 int(u.get("is_active", 1)),
+                u_allow_sig,
                 u.get("last_login"),
-                u.get("notes", ""),
+                u_clean_notes,
                 u_upd,
             ))
         c.execute("DELETE FROM deleted_users WHERE username = ?", (u["username"].strip().lower(),))
@@ -377,6 +400,7 @@ def init_db():
         created_at TEXT NOT NULL,
         expires_at TEXT NOT NULL,
         is_active INTEGER NOT NULL DEFAULT 1,
+        allow_signals INTEGER NOT NULL DEFAULT 1,
         last_login TEXT,
         notes TEXT,
         updated_at REAL NOT NULL DEFAULT 0
@@ -386,6 +410,10 @@ def init_db():
     # Safe migration for existing SQLite databases on Enzonic
     try:
         c.execute("ALTER TABLE users ADD COLUMN updated_at REAL NOT NULL DEFAULT 0")
+    except Exception:
+        pass
+    try:
+        c.execute("ALTER TABLE users ADD COLUMN allow_signals INTEGER NOT NULL DEFAULT 1")
     except Exception:
         pass
 
@@ -600,9 +628,29 @@ def validate_session(session_id: str) -> Optional[Dict[str, Any]]:
     conn.close()
     data.pop("password_hash", None)
     data["remaining_days"] = calculate_remaining_days(data["expires_at"])
+    data["allow_signals"] = 1 if str(data.get("role", "")).lower() == "admin" else (1 if int(data.get("allow_signals", 1) if data.get("allow_signals") is not None else 1) != 0 else 0)
     import time as _t
     _FAST_SESSION_CACHE[session_id] = (_t.time(), data)
     return data
+
+def get_user_allow_signals_by_username(username: str) -> bool:
+    """v133.0: Fast check whether a user is allowed to receive signals (Admin always True)"""
+    uname = (username or "").strip()
+    if not uname:
+        return True
+    try:
+        conn = get_connection()
+        c = conn.cursor()
+        c.execute("SELECT role, COALESCE(allow_signals, 1) AS allow_signals FROM users WHERE LOWER(username) = LOWER(?)", (uname,))
+        row = c.fetchone()
+        conn.close()
+        if not row:
+            return True
+        if str(row["role"] or "").lower() == "admin":
+            return True
+        return int(row["allow_signals"]) != 0
+    except Exception:
+        return True
 
 def destroy_session(session_id: str):
     _FAST_SESSION_CACHE.pop(session_id, None)
@@ -615,13 +663,14 @@ def destroy_session(session_id: str):
 def list_users() -> List[Dict[str, Any]]:
     conn = get_connection()
     c = conn.cursor()
-    c.execute("SELECT id, username, full_name, role, plan, created_at, expires_at, is_active, last_login, notes FROM users ORDER BY id DESC")
+    c.execute("SELECT id, username, full_name, role, plan, created_at, expires_at, is_active, COALESCE(allow_signals, 1) AS allow_signals, last_login, notes FROM users ORDER BY id DESC")
     rows = c.fetchall()
     conn.close()
     users = []
     now = datetime.datetime.utcnow()
     for r in rows:
         u = dict(r)
+        u["allow_signals"] = 1 if str(u.get("role", "")).lower() == "admin" else (1 if int(u.get("allow_signals", 1)) != 0 else 0)
         u["remaining_days"] = calculate_remaining_days(u["expires_at"])
         if not u["is_active"]:
             u["status_label"] = "DIGANTUNG"
@@ -642,7 +691,8 @@ def create_user(
     role: str = "member",
     plan: str = "Bulanan 30 Hari",
     duration_days: int = 30,
-    notes: str = ""
+    notes: str = "",
+    allow_signals: int = 1
 ) -> Tuple[bool, Optional[int], Optional[str]]:
     username = username.strip()
     if not username or len(username) < 3:
@@ -656,6 +706,7 @@ def create_user(
     else:
         expires_at = (now + datetime.timedelta(days=max(1, duration_days))).isoformat()
 
+    allow_sig_int = 1 if str(role).lower() == "admin" else (1 if int(allow_signals) != 0 else 0)
     conn = get_connection()
     c = conn.cursor()
     try:
@@ -663,8 +714,8 @@ def create_user(
         now_ts = _t.time()
         p_hash = hash_password(password)
         c.execute("""
-        INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, notes, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO users (username, password_hash, full_name, role, plan, created_at, expires_at, is_active, allow_signals, notes, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             username,
             p_hash,
@@ -674,6 +725,7 @@ def create_user(
             now.isoformat(),
             expires_at,
             1,
+            allow_sig_int,
             notes.strip(),
             now_ts
         ))
@@ -691,6 +743,7 @@ def create_user(
             "created_at": now.isoformat(),
             "expires_at": expires_at,
             "is_active": 1,
+            "allow_signals": allow_sig_int,
             "notes": notes.strip()
         })
         return True, user_id, None
@@ -710,14 +763,17 @@ def update_user(user_id: int, **kwargs) -> Tuple[bool, Optional[str]]:
         conn.close()
         return False, "Pengguna tidak ditemui."
 
-    allowed = ["full_name", "role", "plan", "is_active", "notes"]
+    allowed = ["full_name", "role", "plan", "is_active", "allow_signals", "notes"]
     updates = []
     params = []
 
     for k in allowed:
         if k in kwargs and kwargs[k] is not None:
+            val = kwargs[k]
+            if k == "allow_signals":
+                val = 1 if str(row["role"]).lower() == "admin" else (1 if int(val) != 0 else 0)
             updates.append(f"{k} = ?")
-            params.append(kwargs[k])
+            params.append(val)
 
     if "password" in kwargs and kwargs["password"]:
         updates.append("password_hash = ?")
@@ -757,7 +813,7 @@ def update_user(user_id: int, **kwargs) -> Tuple[bool, Optional[str]]:
     conn.commit()
     for k_sid in [k for k, v in list(_FAST_SESSION_CACHE.items()) if v[1].get("id") == user_id]:
         _FAST_SESSION_CACHE.pop(k_sid, None)
-    c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, last_login, notes FROM users WHERE id = ?", (user_id,))
+    c.execute("SELECT username, password_hash, full_name, role, plan, created_at, expires_at, is_active, COALESCE(allow_signals, 1) AS allow_signals, last_login, notes FROM users WHERE id = ?", (user_id,))
     updated_row = c.fetchone()
     conn.close()
     export_backup_json()
