@@ -1212,9 +1212,9 @@ class FootprintRenderer {
     // Pure user vertical zoom (no baseVertZoom fighting the user's zoom!)
     this.verticalZoom = Math.max(0.45, Math.min(3.2, this.fpUserVerticalZoom || 1.0));
 
-    // Clean top/bottom breathing room (2.5 steps)
-    const padMin = lowest - (step * 2.5);
-    const padMax = highest + (step * 2.5);
+    // v132.3: Tighter top/bottom breathing room (1.1 steps) so candles & real Order Lots fill ~88% of height cleanly
+    const padMin = lowest - (step * 1.1);
+    const padMax = highest + (step * 1.1);
     if (!this._boundsInitialized || Math.abs(this.minPrice - padMin) > 6.0) {
       this.minPrice = padMin;
       this.maxPrice = padMax;
@@ -1470,56 +1470,66 @@ class FootprintRenderer {
     ingestBook(rawAsks, askBuckets, true);
     ingestBook(rawBids, bidBuckets, false);
 
+    // v132.3: 100% REAL exchange resting orders only (Binance PAXGUSDT + OKX XAUT-USDT + MT5 up to ±$55 — ZERO fake lots!)
     const allDomRows = [];
     for (const [k, v] of Object.entries(askBuckets)) {
-      allDomRows.push({ price: parseFloat(k), vol: Math.round(v), isAsk: true });
+      if (v >= 0.05) allDomRows.push({ price: parseFloat(k), vol: v >= 1 ? Math.round(v) : Math.round(v * 10) / 10, rawVol: v, isAsk: true });
     }
     for (const [k, v] of Object.entries(bidBuckets)) {
-      allDomRows.push({ price: parseFloat(k), vol: Math.round(v), isAsk: false });
+      if (v >= 0.05) allDomRows.push({ price: parseFloat(k), vol: v >= 1 ? Math.round(v) : Math.round(v * 10) / 10, rawVol: v, isAsk: false });
     }
 
+    // Scale histogram width strictly against ON-SCREEN visible real lots so far off-screen whales never crush visible bars
     let maxDomVol = 10;
-    for (const r of allDomRows) {
-      if (r.vol > maxDomVol) maxDomVol = r.vol;
+    const visibleDomRows = [];
+    for (const row of allDomRows) {
+      const yTop = this.priceToY(row.price + step);
+      const yBtm = this.priceToY(row.price);
+      const rowH = Math.max(5, Math.abs(yBtm - yTop));
+      const boxY = Math.min(yTop, yBtm);
+      if (boxY + rowH < 6 || boxY > this.height - 6) continue;
+      visibleDomRows.push({ row, boxY, rowH });
+      if (row.rawVol > maxDomVol) maxDomVol = row.rawVol;
     }
 
     ctx.save();
-    // Subtle divider between Footprint candles and Right Live DOM Strip
+    // Subtle full-height divider & clipped column between Footprint candles and Right Live DOM Strip
     ctx.fillStyle = 'rgba(15, 18, 24, 0.55)';
-    ctx.fillRect(axisX - maxHistW - 6, 0, maxHistW + 6, this.height - 34);
+    ctx.fillRect(axisX - maxHistW - 6, 0, maxHistW + 6, this.height);
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(axisX - maxHistW - 6, 0);
-    ctx.lineTo(axisX - maxHistW - 6, this.height - 34);
+    ctx.lineTo(axisX - maxHistW - 6, this.height);
     ctx.stroke();
 
-    for (const row of allDomRows) {
-      const p = row.price;
-      const yTop = this.priceToY(p + step);
-      const yBtm = this.priceToY(p);
-      const rowH = Math.max(6, Math.abs(yBtm - yTop));
-      const boxY = Math.min(yTop, yBtm);
-      if (boxY < 14 || boxY + rowH > this.height - 40) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(axisX - maxHistW - 5, 2, maxHistW + 5, this.height - 4);
+    ctx.clip();
 
-      const ratio = Math.min(1.0, row.vol / maxDomVol);
+    for (const { row, boxY, rowH } of visibleDomRows) {
+      const ratio = Math.min(1.0, row.rawVol / maxDomVol);
       const barW = Math.max(12, Math.round(ratio * maxHistW));
       const barX = axisX - barW;
-      const isBankWall = row.vol >= 48;
+      const isBankWall = row.rawVol >= 48;
 
       ctx.fillStyle = row.isAsk
         ? (isBankWall ? '#ef4444' : 'rgba(239, 68, 68, 0.65)')
         : (isBankWall ? '#3b82f6' : 'rgba(59, 130, 246, 0.65)');
-      ctx.fillRect(barX, boxY + 0.5, barW, Math.max(4, rowH - 1));
+      ctx.fillRect(barX, boxY + 0.5, barW, Math.max(3.5, rowH - 1));
 
-      if (rowH >= 10 && row.vol > 0) {
-        ctx.font = `${isBankWall ? 'bold ' : '600 '}${Math.min(9.5, Math.max(7.5, rowH * 0.62)).toFixed(1)}px "Inter", sans-serif`;
+      if (rowH >= 7 && row.vol > 0) {
+        const fontSz = Math.min(9.5, Math.max(6.8, rowH * 0.64));
+        ctx.font = `${isBankWall ? 'bold ' : '600 '}${fontSz.toFixed(1)}px "Inter", sans-serif`;
         ctx.fillStyle = isBankWall ? '#ffffff' : '#e2e8f0';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
-        ctx.fillText(isBankWall ? `${row.vol}L` : String(row.vol), axisX - 4, boxY + rowH / 2);
+        const lbl = isBankWall ? `${Math.round(row.rawVol)}L` : (row.vol >= 1 ? String(Math.round(row.vol)) : row.vol.toFixed(1));
+        ctx.fillText(lbl, axisX - 4, boxY + rowH / 2);
       }
     }
+    ctx.restore();
 
     // Real Bank Sell / Bank Buy horizontal markers synced from Bookmap (ONLY when real >= 48L zone exists in view!)
     const bmSigs = (typeof window !== 'undefined' && Array.isArray(window._activeBookmapBankSvpSignals)) ? window._activeBookmapBankSvpSignals : [];
@@ -1632,23 +1642,25 @@ class FootprintRenderer {
       tagY = Math.max(24, Math.min(this.height - 52, tagY));
       drawnLabelYs.push(tagY);
 
-      const text = isMobileScreen ? `${lv.label} $${lv.price.toFixed(2)}` : `${lv.label} $${lv.price.toFixed(2)} [${lv.statusStr}]`;
-      ctx.font = 'bold 8px "JetBrains Mono", monospace';
-      const tw = Math.ceil(ctx.measureText(text).width) + 12;
-      const bx = 6;
-      const by = Math.round(tagY - 7);
+      // v132.3: Sleeker compact semi-transparent left-edge SNR tag so leftmost candle Bid|Ask order lots stay legible
+      const text = `${lv.label} $${lv.price.toFixed(2)}`;
+      ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
+      const tw = Math.ceil(ctx.measureText(text).width) + 10;
+      const bx = 5;
+      const by = Math.round(tagY - 6.5);
 
-      ctx.globalAlpha = 0.92;
+      ctx.globalAlpha = 0.72;
       ctx.fillStyle = lv.badgeBg;
-      ctx.fillRect(bx, by, tw, 14);
+      ctx.fillRect(bx, by, tw, 13);
       ctx.strokeStyle = lv.col;
-      ctx.lineWidth = 1.0;
-      ctx.strokeRect(bx, by, tw, 14);
+      ctx.lineWidth = 0.85;
+      ctx.strokeRect(bx, by, tw, 13);
       ctx.fillStyle = lv.col;
-      ctx.fillRect(bx, by, 2.5, 14);
+      ctx.fillRect(bx, by, 2.5, 13);
+      ctx.globalAlpha = 0.92;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, bx + 6, by + 7);
+      ctx.fillText(text, bx + 5, by + 6.5);
       ctx.restore();
     }
     ctx.restore();
@@ -2154,8 +2166,8 @@ class FootprintRenderer {
           ctx.stroke();
         }
 
-        if (boxHeight >= 9 && cellHalfW >= 14) {
-          const dynFont = Math.min(10, Math.max(7.2, Math.min(boxHeight * 0.60, cellHalfW * 0.38)));
+        if (boxHeight >= 7.5 && cellHalfW >= 13) {
+          const dynFont = Math.min(10, Math.max(6.8, Math.min(boxHeight * 0.62, cellHalfW * 0.38)));
           const textY = boxY + (boxHeight - 1) / 2;
           ctx.textBaseline = 'middle';
           ctx.textAlign = 'center';
@@ -2193,8 +2205,8 @@ class FootprintRenderer {
           ctx.stroke();
         }
 
-        if (boxHeight >= 9.5 && cellHalfW >= 15) {
-          const dynFont = Math.min(10, Math.max(7.2, Math.min(boxHeight * 0.60, cellHalfW * 0.38)));
+        if (boxHeight >= 7.5 && cellHalfW >= 13) {
+          const dynFont = Math.min(10, Math.max(6.8, Math.min(boxHeight * 0.62, cellHalfW * 0.38)));
           ctx.font = `bold ${dynFont.toFixed(1)}px "Inter", sans-serif`;
           const textY = boxY + (boxHeight - 1) / 2;
           ctx.textBaseline = 'middle';
