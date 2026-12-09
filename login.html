@@ -754,6 +754,13 @@
             </select>
           </div>
           <div>
+            <label class="form-label">AKSES SIGNAL & REKOD:</label>
+            <select id="genAllowSignals" class="form-input" style="padding:8px 10px; color:#34d399; cursor:pointer;">
+              <option value="1" selected>📡 SIGNAL: ON (Penuh)</option>
+              <option value="0">🔇 SIGNAL: OFF (Carta Sahaja)</option>
+            </select>
+          </div>
+          <div>
             <button type="submit" id="btnGenSubmit" style="width:100%; background:linear-gradient(135deg, #059669, #047857); border:1px solid #10b981; border-radius:8px; padding:9px; font-family:var(--font-mono); font-weight:800; font-size:11.5px; color:#fff; cursor:pointer; box-shadow:0 2px 12px rgba(16,185,129,0.35);">
               ➕ CIPTA ID & JANA RESIT
             </button>
@@ -795,6 +802,7 @@
                 <th>PAKEJ</th>
                 <th>BAKI HARI</th>
                 <th>STATUS</th>
+                <th style="text-align:center;">SIGNAL</th>
                 <th style="text-align:right;">TINDAKAN PANTAS</th>
               </tr>
             </thead>
@@ -1291,6 +1299,7 @@
           ? '<span style="color:#fbbf24; font-weight:700;">∞ Seumur Hidup</span>' 
           : (u.remaining_days > 0 ? `<b style="color:#38bdf8;">${u.remaining_days} Hari</b>` : '<b style="color:#ef4444;">Tamat</b>');
 
+        const sigOn = (u.role === 'admin') || (u.allow_signals === undefined || u.allow_signals === null || Number(u.allow_signals) !== 0);
         tr.innerHTML = `
           <td style="color:#fff; font-weight:700;">
             ${u.role === 'admin' ? '👑 ' : '👤 '}${u.username}
@@ -1304,6 +1313,11 @@
             <span style="display:inline-block; padding:1px 6px; border-radius:3px; font-size:9px; font-weight:800; background:rgba(0,0,0,0.5); border:1px solid ${u.status_color}; color:${u.status_color};">
               ${u.status_label}
             </span>
+          </td>
+          <td style="text-align:center;">
+            ${u.role !== 'admin' ? `
+              <button class="btn-action-sm" onclick="quickToggleSignals(${u.id}, ${sigOn ? 1 : 0}, '${u.username}')" style="background:${sigOn ? '#059669' : '#991b1b'}; border:1px solid ${sigOn ? '#34d399' : '#f87171'}; color:#fff; font-weight:800;" title="Klik untuk ON / OFF Signal & Rekod Signal bagi pengguna ini">${sigOn ? '📡 ON' : '🔇 OFF'}</button>
+            ` : '<span style="color:#34d399; font-weight:800; font-size:9px;">📡 SENTIASA ON</span>'}
           </td>
           <td style="text-align:right;">
             <div style="display:inline-flex; gap:4px; justify-content:flex-end;">
@@ -1347,6 +1361,23 @@
         });
         if (res.ok) {
           alert(`✅ Berjaya menambah ${days} hari!`);
+          loadAdminDashboardData();
+        }
+      } catch (e) { alert('Ralat pelayan.'); }
+    }
+
+    async function quickToggleSignals(id, currentSig, username) {
+      const nextSig = currentSig === 1 ? 0 : 1;
+      try {
+        const res = await fetch(`/api/admin/users/${id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ allow_signals: nextSig })
+        });
+        if (res.ok) {
+          alert(nextSig === 1
+            ? `📡 Signal & Rekod Signal untuk '${username}' telah DIAKTIFKAN (ON)!`
+            : `🔇 Signal & Rekod Signal untuk '${username}' telah DIMATIKAN (OFF) — pengguna tidak akan menerima signal atau melihat Rekod Signal!`);
           loadAdminDashboardData();
         }
       } catch (e) { alert('Ralat pelayan.'); }
@@ -1409,6 +1440,8 @@
       const password = document.getElementById('genPassword').value.trim();
       const fullName = document.getElementById('genFullName').value.trim();
       const planVal = document.getElementById('genPlanDuration').value;
+      const allowSigEl = document.getElementById('genAllowSignals');
+      const allowSignals = allowSigEl ? (allowSigEl.value === '0' ? 0 : 1) : 1;
       const [daysStr, planTitle] = planVal.split('|');
       const durationDays = parseInt(daysStr);
 
@@ -1427,7 +1460,8 @@
             role: 'member',
             plan: planTitle,
             duration_days: durationDays,
-            notes: fullName
+            notes: fullName,
+            allow_signals: allowSignals
           })
         });
         const data = await res.json();
