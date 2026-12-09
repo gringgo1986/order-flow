@@ -50,8 +50,11 @@ class App {
       if (m === 'A_PLUS' || m === 'ALL') savedAppSigMode = m;
     } catch (e) {}
     this.appSignalMode = savedAppSigMode;
+    this.userAllowSignals = true;
+    window.userAllowSignals = true;
     window.appSignalDisplayMode = savedAppSigMode;
     window.isAppSignalAllowed = (sig) => {
+      if (window.userAllowSignals === false) return false;
       if ((window.appSignalDisplayMode || 'ALL') !== 'A_PLUS') return true;
       if (!sig) return false;
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
@@ -1991,6 +1994,9 @@ class App {
       return;
     }
     this.latestSnapshot = snapshot;
+    if (typeof snapshot.user_allow_signals === 'boolean') {
+      this._applyUserSignalPermission(snapshot.user_allow_signals);
+    }
     if (this.bookmap && typeof this.bookmap.ingestSnapshot === 'function') {
       try { this.bookmap.ingestSnapshot(snapshot); } catch (e) {}
     }
@@ -2043,6 +2049,9 @@ class App {
           return;
         }
         this.latestSnapshot = snapshot;
+        if (typeof snapshot.user_allow_signals === 'boolean') {
+          this._applyUserSignalPermission(snapshot.user_allow_signals);
+        }
         // 24/7 Simultaneous Module Data Ingestion: ALL modules (Bookmap, Cluster, Footprint) ingest every tick in background!
         if (this.bookmap && typeof this.bookmap.ingestSnapshot === 'function') {
           try { this.bookmap.ingestSnapshot(snapshot); } catch (e) {}
@@ -2672,6 +2681,9 @@ class App {
   }
 
   toggleBottomDock(collapse) {
+    if (!collapse && this.userAllowSignals === false) {
+      collapse = true;
+    }
     this.isDockCollapsed = collapse;
     const ws = document.querySelector('.main-workspace');
     if (ws) {
@@ -3119,6 +3131,56 @@ class App {
 
   // --- SaaS Authentication & Customer Admin Panel Logic ---
 
+  _applyUserSignalPermission(allowed) {
+    const nextAllowed = (allowed !== false && allowed !== 0);
+    const prevAllowed = this.userAllowSignals;
+    this.userAllowSignals = nextAllowed;
+    window.userAllowSignals = nextAllowed;
+
+    const elTabSig = document.getElementById('tabBtnSignals');
+    const elSelSig = document.getElementById('selAppSignalMode');
+    const elPaneSig = document.getElementById('tabPaneSignals');
+    const elExpDock = document.getElementById('btnExpandDock');
+    const elTogDock = document.getElementById('btnToggleDock');
+    const elDragH = document.getElementById('dockDragHandle');
+
+    if (!nextAllowed) {
+      if (elTabSig) elTabSig.style.display = 'none';
+      if (elSelSig) elSelSig.style.display = 'none';
+      if (elPaneSig) elPaneSig.style.display = 'none';
+      if (elExpDock) elExpDock.style.display = 'none';
+      if (elTogDock) elTogDock.style.display = 'none';
+      if (elDragH) elDragH.style.display = 'none';
+      if (!this.isDockCollapsed) this.toggleBottomDock(true);
+      this.signalsList = [];
+      if (this.bookmap) {
+        this.bookmap._bmSignalsHistory = [];
+        this.bookmap._persistedBankSvpSignals = [];
+      }
+      window._activeBookmapBankSvpSignals = [];
+      const badge = document.getElementById('badgeSignalWinLoss');
+      if (badge) badge.textContent = '0W / 0L';
+      if (prevAllowed !== false) {
+        this.needsRedraw = true;
+        if (this.latestSnapshot) {
+          try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
+          try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
+        }
+      }
+    } else {
+      if (elTabSig) elTabSig.style.display = '';
+      if (elSelSig) elSelSig.style.display = '';
+      if (elPaneSig) elPaneSig.style.display = 'block';
+      if (elExpDock) elExpDock.style.display = '';
+      if (elTogDock) elTogDock.style.display = '';
+      if (elDragH) elDragH.style.display = '';
+      if (prevAllowed === false) {
+        this._fetchServerSignals();
+        this.needsRedraw = true;
+      }
+    }
+  }
+
   async initAuthAndAdmin() {
     try {
       const token = localStorage.getItem('session_id');
@@ -3133,6 +3195,8 @@ class App {
       if (data && data.user) {
         const u = data.user;
         this.currentUser = u;
+        const allowSig = (String(u.role || '').toLowerCase() === 'admin') || (u.allow_signals === undefined || u.allow_signals === null || Number(u.allow_signals) !== 0);
+        this._applyUserSignalPermission(allowSig);
         const elU = document.getElementById('lblUsername');
         const elP = document.getElementById('lblPlanBadge');
         const btnAdmin = document.getElementById('btnOpenAdminModal');
@@ -3164,7 +3228,7 @@ class App {
           }
         }
 
-        // Single-Device Guard Heartbeat: Check session validity every 10s
+        // Single-Device Guard Heartbeat + Live Per-User Signal Permission Sync (every 10s)
         if (!this._singleDeviceGuardTimer) {
           this._singleDeviceGuardTimer = setInterval(async () => {
             if (this._isSessionKicked) return;
@@ -3177,6 +3241,13 @@ class App {
                 try { localStorage.removeItem('session_id'); } catch (e) {}
                 try { if (this.ws) this.ws.close(); } catch (e) {}
                 window.location.href = '/login?msg=kicked_other_device';
+              } else if (checkRes.ok) {
+                const chkData = await checkRes.json();
+                if (chkData && chkData.user) {
+                  const cu = chkData.user;
+                  const canSig = (String(cu.role || '').toLowerCase() === 'admin') || (cu.allow_signals === undefined || cu.allow_signals === null || Number(cu.allow_signals) !== 0);
+                  this._applyUserSignalPermission(canSig);
+                }
               }
             } catch (err) {}
           }, 10000);
@@ -3256,6 +3327,7 @@ class App {
 
         const daysStr = u.expires_at === 'never' ? '<span style="color:#fbbf24; font-weight:700;">∞ Seumur Hidup</span>' : (u.remaining_days > 0 ? `<b style="color:#38bdf8;">${u.remaining_days} Hari</b>` : '<b style="color:#ef4444;">Tamat</b>');
 
+        const sigOn = (u.role === 'admin') || (u.allow_signals === undefined || u.allow_signals === null || Number(u.allow_signals) !== 0);
         tr.innerHTML = `
           <td style="padding:8px 8px; color:#fff; font-weight:700;">
             ${u.role === 'admin' ? '👑 ' : '👤 '}${u.username}
@@ -3273,6 +3345,11 @@ class App {
             <span style="display:inline-block; padding:1px 6px; border-radius:3px; font-size:9px; font-weight:800; background:rgba(0,0,0,0.4); border:1px solid ${u.status_color}; color:${u.status_color};">
               ${u.status_label}
             </span>
+          </td>
+          <td style="padding:8px 8px; text-align:center;">
+            ${u.role !== 'admin' ? `
+              <button class="btn-user-action" data-action="toggle_sig" data-id="${u.id}" data-sig="${sigOn ? 1 : 0}" style="background:${sigOn ? '#059669' : '#991b1b'}; border:1px solid ${sigOn ? '#34d399' : '#f87171'}; color:#fff; border-radius:4px; padding:2px 7px; font-size:9px; cursor:pointer; font-weight:800;" title="Klik untuk ON / OFF Signal & Rekod Signal bagi pengguna ini">${sigOn ? '📡 ON' : '🔇 OFF'}</button>
+            ` : '<span style="font-size:9px; color:#34d399; font-weight:800;">📡 SENTIASA ON</span>'}
           </td>
           <td style="padding:8px 8px; text-align:right;">
             <div style="display:inline-flex; gap:3px; justify-content:flex-end;">
@@ -3294,6 +3371,9 @@ class App {
           const id = btn.dataset.id;
           if (action === 'renew') {
             await this.updateUser(id, { add_days: 30 });
+          } else if (action === 'toggle_sig') {
+            const curSig = parseInt(btn.dataset.sig) === 1;
+            await this.updateUser(id, { allow_signals: curSig ? 0 : 1 });
           } else if (action === 'toggle') {
             const currentActive = parseInt(btn.dataset.active) === 1;
             await this.updateUser(id, { is_active: currentActive ? 0 : 1 });
@@ -3352,6 +3432,8 @@ class App {
     const password = document.getElementById('newPassword').value.trim();
     const fullName = document.getElementById('newFullName').value.trim();
     const planVal = document.getElementById('newPlanDuration').value;
+    const allowSigEl = document.getElementById('newAllowSignals');
+    const allowSignals = allowSigEl ? (allowSigEl.value === '0' ? 0 : 1) : 1;
     const [daysStr, planTitle] = planVal.split('|');
     const durationDays = parseInt(daysStr);
 
@@ -3370,7 +3452,8 @@ class App {
           role: 'member',
           plan: planTitle,
           duration_days: durationDays,
-          notes: fullName
+          notes: fullName,
+          allow_signals: allowSignals
         })
       });
 
@@ -4223,10 +4306,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
   }
 
   async _fetchServerSignals() {
+    if (this.userAllowSignals === false) return;
     try {
       const res = await fetch('/api/signals');
       if (!res.ok) return;
       const data = await res.json();
+      if (data && data.allow_signals === false) {
+        this._applyUserSignalPermission(false);
+        return;
+      }
       if (data && data.auto_trade) {
         this._syncAutoTradeUI(data.auto_trade);
       }
@@ -4249,6 +4337,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
   }
 
   addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50 }) {
+    if (this.userAllowSignals === false || window.userAllowSignals === false) return;
     if (type) {
       type = String(type)
         .replace(/1D \(DAILY\) SUPPLY/g, 'D1 SNR RESISTANCE')
@@ -4378,7 +4467,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
   }
 
   _evaluateSignals(s) {
-    if (!s) return;
+    if (!s || this.userAllowSignals === false || window.userAllowSignals === false) return;
 
     // v118.2 Cross-Server & Cross-Browser Instant Reset Sync
     if (s.signals_reset_ts) {
