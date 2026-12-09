@@ -2025,9 +2025,8 @@ class OrderFlowEngine:
             )
             if not overlaps:
                 dedup_rbr.append(z)
-        valid_rbr = [z for z in dedup_rbr if z["valid"]][:4]
-        grey_rbr = [z for z in dedup_rbr if z["is_grey_invalid"] and abs(float(z["mid"]) - ref_price) <= 35.0][:2]
-        final_rbr_dbd = grey_rbr + valid_rbr
+        # v132.5 Pilihan A: Send ONLY active VALID RBR/DBD zones (auto-hide invalidated grey zones!)
+        final_rbr_dbd = [z for z in dedup_rbr if z["valid"]][:4]
 
         # v129.1: Select at most 2 closest UNMITIGATED H1/H4 FVG zones (max 1 BULL below/at + max 1 BEAR above/at, within $65)
         near_fvg = [f for f in all_fvg if abs(float(f["ce_mid"]) - ref_price) <= 65.0]
