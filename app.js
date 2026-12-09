@@ -2282,6 +2282,19 @@ class App {
         choppyBadge.style.display = 'none';
       }
     }
+    // v133.1 Pilihan A: Live Proactive Sideways Regime Shield Header Pill
+    const swBadge = document.getElementById('sidewaysShieldHeaderBadge');
+    const swTxt = document.getElementById('txtSidewaysShieldHeader');
+    if (swBadge && swTxt) {
+      const sw = s.sideways_shield;
+      if (sw && sw.active) {
+        swBadge.style.display = 'inline-flex';
+        swTxt.textContent = sw.badge || `⏸️ SIDEWAY ($${Number(sw.range || 0).toFixed(1)} • A+ ZON SAHAJA)`;
+        swBadge.title = `Pasaran Sideway (${sw.reason || 'JULAT SEMPIT'}) — Julat 1J: $${Number(sw.range || 0).toFixed(2)} | Kecekapan: ${Math.round(Number(sw.eff || 0) * 100)}% | Silangan Tengah: ${sw.crosses || 0}x. Signal Tier 4 tengah julat disekat; hanya A+/S+ di bucu SNR & Bank Wall dibenarkan.`;
+      } else {
+        swBadge.style.display = 'none';
+      }
+    }
 
     // v132.0: Live Nearest Valid SNR / SBR / RBS Distance Strip at Top of DOM Sidebar
     const elNearRes = document.getElementById('domNearRes');
