@@ -3640,7 +3640,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       let startCandleW = 10;
       let startCols = 12;
       let startFpBars = 10;
+      let startCsBars = 35;
       let initialPinchDist = 0;
+      let didPinchZoom = false;
       let lastTapTime = 0;
       let twoFingerStartX = 0;
       let twoFingerStartY = 0;
@@ -3787,6 +3789,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         } else if (e.touches.length === 2) {
           isTouching = false;
           isPinching = true;
+          didPinchZoom = false;
           initialPinchDist = getPinchDistance(e.touches[0], e.touches[1]);
           twoFingerStartX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
           twoFingerStartY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
@@ -3796,10 +3799,11 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             if (type === 'bookmap') {
               startSpan = mod.bmHalfSpan || 4.5;
             } else {
-              startZoom = mod.fpUserVerticalZoom || mod.verticalZoom || 1.0;
+              startZoom = mod.viewMode === 'candlestick' ? (mod.csVerticalScale || 1.0) : (mod.fpUserVerticalZoom || mod.verticalZoom || 1.0);
               startCandleW = mod.candleWidth || 12;
               startCols = mod.cdVisibleCols || 12;
               startFpBars = mod.fpVisibleBars || 10;
+              startCsBars = mod.csVisibleBars || 35;
             }
           }
         }
@@ -3856,12 +3860,14 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
               const dPrice = (dy / chartH) * (priceSpan * 0.75);
               mod.priceOffset = Number((startPriceOffset + dPrice).toFixed(2));
 
-              // Calculate actual bar width for Cluster vs Footprint so 1-finger horizontal pan is 1:1 responsive!
+              // Calculate actual bar width for Lilin / Cluster / Footprint so 1-finger horizontal pan is 1:1 responsive!
               let effectiveBarW = Math.max(24, mod.candleWidth || 45);
-              if (mod.viewMode === 'clusterdelta') {
+              if (mod.viewMode === 'candlestick') {
+                effectiveBarW = Math.max(4, (mod.width - 76) / Math.max(10, mod.csVisibleBars || 35));
+              } else if (mod.viewMode === 'clusterdelta') {
                 effectiveBarW = Math.max(16, (mod.width - 70) / Math.max(6, mod.cdVisibleCols || 12));
               }
-              const dBars = Math.round(dx / (effectiveBarW * 0.75));
+              const dBars = Math.round(dx / Math.max(3, effectiveBarW * 0.80));
               mod.barOffset = Math.max(0, startBarOffset + dBars);
             }
           }
@@ -3876,6 +3882,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const currentDist = getPinchDistance(e.touches[0], e.touches[1]);
           if (initialPinchDist > 8) {
             const pinchRatio = currentDist / initialPinchDist;
+            if (Math.abs(pinchRatio - 1.0) > 0.10) {
+              didPinchZoom = true;
+            }
 
             if (type === 'bookmap') {
               const newSpan = startSpan / pinchRatio;
@@ -3885,14 +3894,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
               const targetCols = Math.round(startCols / pinchRatio);
               if (mod.setJalurCount) mod.setJalurCount(targetCols);
             } else if (mod.viewMode === 'candlestick') {
-              const newCandleW = startCandleW * pinchRatio;
-              mod.candleWidth = Math.max(4, Math.min(50, Math.round(newCandleW)));
+              // v132.6: True smooth 60fps Lilin [4] pinch-to-zoom (pinch out -> fewer bigger candles, pinch in -> more candles up to 180!)
+              const targetBars = Math.round(startCsBars / pinchRatio);
+              mod.csVisibleBars = Math.max(10, Math.min(180, targetBars));
             } else {
               // Footprint [3]: Pinch out -> fewer bars (bigger candles) + taller vertical cells
               const newZoom = startZoom * pinchRatio;
               mod.fpUserVerticalZoom = Math.max(0.45, Math.min(3.2, Number(newZoom.toFixed(2))));
               mod.verticalZoom = mod.fpUserVerticalZoom;
-              mod.fpVisibleBars = Math.max(4, Math.min(22, Math.round(startFpBars / pinchRatio)));
+              mod.fpVisibleBars = Math.max(4, Math.min(45, Math.round(startFpBars / pinchRatio)));
             }
             if (this.latestSnapshot) {
               try { mod.render(this.latestSnapshot); } catch (e) {}
@@ -3905,8 +3915,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       const onTouchEnd = (e) => {
         if (e.cancelable) e.preventDefault();
 
-        // 2-Finger Horizontal Swipe Module Swap Detection
-        if (isPinching) {
+        // 2-Finger Horizontal Swipe Module Swap Detection (blocked if user was pinching to zoom!)
+        if (isPinching && !didPinchZoom) {
           const deltaX = twoFingerCurX - twoFingerStartX;
           const deltaY = twoFingerCurY - twoFingerStartY;
           if (Math.abs(deltaX) > 48 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2) {
