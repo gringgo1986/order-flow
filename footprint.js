@@ -74,7 +74,7 @@ class FootprintRenderer {
     this.csShowStructure = false;
     this.csShowEqhl = false;
     this.csShowSweeps = true; // v129.5 Pilihan A: Institutional Liquidity Pools (PDH/PDL/Sesi) & Sweeps active in Lilin [4]!
-    this.csShowPatterns = false;
+    this.csShowPatterns = true; // v133.4: 6 Institutional HTF Candlestick Patterns strictly on H1, H4, H8 & D1 ONLY!
     this.csVerticalScale = 1.0;
 
     // Deep Historical Buffer (1,000+ bars across timeframes)
@@ -895,7 +895,7 @@ class FootprintRenderer {
     // If server broadcasts M1 while this Phone/Tablet/PC is viewing M5/M15/M30/H1/H4,
     // NEVER dump server's M1 candles into this.allCandles! Instead, update ONLY the live forming bar cleanly!
     if (localTf !== srvTf && this.allCandles && this.allCandles.length > 0) {
-      const tfSecMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+      const tfSecMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
       const tfSec = tfSecMap[localTf] || 60;
       const liveP = Number((snapshot && (snapshot.last_price || snapshot.bid)) || snapshotCandles[snapshotCandles.length - 1].close || 0);
       if (liveP <= 100) return;
@@ -5977,7 +5977,7 @@ class FootprintRenderer {
     }
 
     try {
-      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400 };
+      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'H8': 28800, 'D1': 86400 };
       const candleInterval = tfSecMap[this.timeframe || 'M1'] || (snapshot && snapshot.candle_interval) || 60;
 
       // 1. Direct Sync: Map authoritative Server Master Signals (snapshot.bookmap_signals & window.orderFlowApp.signalsList) onto their exact Candle timestamp!
@@ -6451,58 +6451,7 @@ class FootprintRenderer {
         }
       }
 
-      // 9.5. Candlestick Reversal Patterns (Hammer, Shooting Star, Engulfing)
-      //      (v129.1: Institutional Liquidity Sweeps moved to dedicated clean post-candle pass 9.6 below!)
-      const cRange = Math.max(0.1, c.high - c.low);
-      const cBody = Math.abs(c.close - c.open);
-      const cUpperWick = c.high - Math.max(c.open, c.close);
-      const cLowerWick = Math.min(c.open, c.close) - c.low;
-
-      // Check Reversal Patterns (Hammer, Shooting Star, Engulfing)
-      if (!this.csZenMode && (this.csShowPatterns !== false) && cRange >= 0.30) {
-        let patTxt = null;
-        let patCol = '#10b981';
-        let patY = yLow + 12;
-
-        const isHammer = cLowerWick / cRange >= 0.52 && cBody / cRange <= 0.32;
-        const isStar = cUpperWick / cRange >= 0.52 && cBody / cRange <= 0.32;
-        const prevC = i > 0 ? candles[i - 1] : null;
-        const isBullEngulf = prevC && c.close > c.open && prevC.close < prevC.open && c.close >= prevC.open && c.open <= prevC.close && cBody >= 0.40;
-        const isBearEngulf = prevC && c.close < c.open && prevC.close > prevC.open && c.close <= prevC.open && c.open >= prevC.close && cBody >= 0.40;
-
-        if (isHammer) {
-          patTxt = '🔨 HAMMER';
-          patCol = '#10b981';
-          patY = yLow + 12;
-        } else if (isStar) {
-          patTxt = '⭐ STAR';
-          patCol = '#f43f5e';
-          patY = yHigh - 12;
-        } else if (isBullEngulf) {
-          patTxt = '🔥 ENGULF';
-          patCol = '#00e676';
-          patY = yLow + 12;
-        } else if (isBearEngulf) {
-          patTxt = '🔥 ENGULF';
-          patCol = '#ff3366';
-          patY = yHigh - 12;
-        }
-
-        if (patTxt) {
-          ctx.save();
-          ctx.font = 'bold 7px "JetBrains Mono", monospace';
-          const tw = ctx.measureText(patTxt).width + 6;
-          ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
-          ctx.fillRect(cx - tw / 2, patY - 5, tw, 11);
-          ctx.strokeStyle = patCol;
-          ctx.lineWidth = 0.8;
-          ctx.strokeRect(cx - tw / 2, patY - 5, tw, 11);
-          ctx.fillStyle = patCol;
-          ctx.textAlign = 'center';
-          ctx.fillText(patTxt, cx, patY + 3);
-          ctx.restore();
-        }
-      }
+    // 9.5. v133.4: Legacy noisy per-bar patterns replaced by clean post-candle HTF (H1/H4/H8/D1 ONLY) 6-pattern engine below!
 
       if (i === hoveredCandleIdx) {
         const d = new Date(c.time * 1000);
@@ -6519,6 +6468,185 @@ class FootprintRenderer {
     }
 
     const dispC = hoveredCandle || candles[candles.length - 1];
+
+    // 9.5B. v133.4: Smart Institutional Candlestick Pattern Detector — STRICTLY H1, H4, H8 & D1 ONLY!
+    // Detects 6 premier patterns on CLOSED candles (zero repaint, zero M1-M30 micro noise, location-filtered):
+    //   1. 🌅 MORNING STAR   2. 🌆 EVENING STAR   3. 🔥 BULL/BEAR ENGULF
+    //   4. 🔨 HAMMER         5. 🌠 S.STAR         6. ➕ D.DOJI / G.DOJI / DOJI
+    const curTfPat = String(this.timeframe || 'M1').toUpperCase();
+    if ((curTfPat === 'H1' || curTfPat === 'H4' || curTfPat === 'H8' || curTfPat === 'D1') && (this.csShowPatterns !== false) && candles.length >= 6) {
+      const closedEnd = candles.length - 1; // Strictly closed bars only (zero live-bar flicker)
+      const rngs = candles.map(bc => Math.max(0.10, Number(bc.high || 0) - Number(bc.low || 0)));
+      const getLocalAvgR = (idx) => {
+        const s = Math.max(0, idx - 14);
+        let sum = 0, cnt = 0;
+        for (let k = s; k < idx; k++) { sum += rngs[k]; cnt++; }
+        return cnt > 0 ? Math.max(0.80, sum / cnt) : Math.max(0.80, rngs[idx]);
+      };
+
+      // Collect authoritative HTF SNR / BO / RBR prices for location relevance check
+      const keyLevels = [];
+      if (window.getMasterBookmapSnrLevels && snapshot && snapshot.sessions) {
+        const snrs = window.getMasterBookmapSnrLevels(snapshot.sessions, lastPrice) || [];
+        for (const lv of snrs) if (lv && lv.valid && lv.price > 100) keyLevels.push(Number(lv.price));
+      }
+      const sessPat = (snapshot && snapshot.sessions) ? snapshot.sessions : null;
+      if (sessPat && Array.isArray(sessPat.htf_breakout_zones)) {
+        for (const bo of sessPat.htf_breakout_zones) {
+          if (bo && bo.valid && bo.trigger_price > 100) keyLevels.push(Number(bo.trigger_price));
+        }
+      }
+      const zoneTol = (curTfPat === 'D1') ? 6.0 : ((curTfPat === 'H8') ? 4.5 : ((curTfPat === 'H4') ? 3.5 : 2.2));
+      const isNearKeyZone = (lo, hi) => keyLevels.some(kp => kp >= (lo - zoneTol) && kp <= (hi + zoneTol));
+
+      const detectedPatterns = [];
+      let lastPatIdx = -10;
+      for (let pi = 2; pi < closedEnd; pi++) {
+        if (pi - lastPatIdx < 2) continue;
+        const c0 = candles[pi - 2];
+        const c1 = candles[pi - 1];
+        const c2 = candles[pi];
+        const avgR = getLocalAvgR(pi);
+
+        const r0 = Math.max(0.10, c0.high - c0.low);
+        const b0 = Math.abs(c0.close - c0.open);
+        const r1 = Math.max(0.10, c1.high - c1.low);
+        const b1 = Math.abs(c1.close - c1.open);
+        const r2 = Math.max(0.10, c2.high - c2.low);
+        const b2 = Math.abs(c2.close - c2.open);
+        if (r2 < Math.max(1.00, avgR * 0.45)) continue;
+
+        const uW2 = c2.high - Math.max(c2.open, c2.close);
+        const lW2 = Math.min(c2.open, c2.close) - c2.low;
+
+        // Check local swing extreme (within [pi-3 .. pi+1]) or near HTF SNR/BO zone
+        let isLocalLow = true;
+        let isLocalHigh = true;
+        for (let k = Math.max(0, pi - 3); k <= Math.min(closedEnd - 1, pi + 1); k++) {
+          if (candles[k].low < c2.low - 0.05) isLocalLow = false;
+          if (candles[k].high > c2.high + 0.05) isLocalHigh = false;
+        }
+        const nearZ = isNearKeyZone(c2.low, c2.high);
+
+        let pat = null;
+
+        // 1. 🌅 MORNING STAR (3-Bar Bullish Reversal)
+        const isMorningStar = (
+          c0.close < c0.open && b0 >= avgR * 0.45 && (b0 / r0) >= 0.45 &&
+          b1 <= r0 * 0.35 && c1.low <= c0.low + avgR * 0.30 &&
+          c2.close > c2.open && b2 >= avgR * 0.40 && c2.close >= (c0.open + c0.close) * 0.50
+        );
+        // 2. 🌆 EVENING STAR (3-Bar Bearish Reversal)
+        const isEveningStar = (
+          c0.close > c0.open && b0 >= avgR * 0.45 && (b0 / r0) >= 0.45 &&
+          b1 <= r0 * 0.35 && c1.high >= c0.high - avgR * 0.30 &&
+          c2.close < c2.open && b2 >= avgR * 0.40 && c2.close <= (c0.open + c0.close) * 0.50
+        );
+        // 3. 🔥 BULL / BEAR ENGULFING (True Institutional Engulfing at Swing/Zone)
+        const isBullEngulf = (
+          (isLocalLow || nearZ) &&
+          c1.close < c1.open && c2.close > c2.open &&
+          c2.close >= c1.open && c2.open <= c1.close &&
+          b2 >= avgR * 0.55 && b2 >= b1 * 1.15
+        );
+        const isBearEngulf = (
+          (isLocalHigh || nearZ) &&
+          c1.close > c1.open && c2.close < c2.open &&
+          c2.close <= c1.open && c2.open >= c1.close &&
+          b2 >= avgR * 0.55 && b2 >= b1 * 1.15
+        );
+        // 4. 🔨 HAMMER (Bullish Pinbar at Swing Low / Zone)
+        const isHammer = (
+          (isLocalLow || nearZ) &&
+          (lW2 / r2) >= 0.55 && (b2 / r2) <= 0.30 && (uW2 / r2) <= 0.18
+        );
+        // 5. 🌠 SHOOTING STAR (Bearish Pinbar at Swing High / Zone)
+        const isShootingStar = (
+          (isLocalHigh || nearZ) &&
+          (uW2 / r2) >= 0.55 && (b2 / r2) <= 0.30 && (lW2 / r2) <= 0.18
+        );
+        // 6. ➕ DOJI (Dragonfly / Gravestone / Long-Legged strictly at Swing / Zone!)
+        const isDojiBar = (
+          (isLocalLow || isLocalHigh || nearZ) &&
+          (b2 / r2) <= 0.12 && r2 >= avgR * 0.55
+        );
+
+        if (isMorningStar) {
+          pat = { idx: pi, text: '🌅 MORNING STAR', col: '#10b981', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low };
+        } else if (isEveningStar) {
+          pat = { idx: pi, text: '🌆 EVENING STAR', col: '#f43f5e', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high };
+        } else if (isBullEngulf) {
+          pat = { idx: pi, text: '🔥 BULL ENGULF', col: '#00e676', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low };
+        } else if (isBearEngulf) {
+          pat = { idx: pi, text: '🔥 BEAR ENGULF', col: '#ff3366', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high };
+        } else if (isHammer) {
+          pat = { idx: pi, text: '🔨 HAMMER', col: '#34d399', bg: 'rgba(6, 78, 59, 0.90)', above: false, price: c2.low };
+        } else if (isShootingStar) {
+          pat = { idx: pi, text: '🌠 S.STAR', col: '#fb7185', bg: 'rgba(76, 5, 25, 0.90)', above: true, price: c2.high };
+        } else if (isDojiBar) {
+          if ((lW2 / r2) >= 0.60) {
+            pat = { idx: pi, text: '➕ D.DOJI', col: '#fbbf24', bg: 'rgba(69, 26, 3, 0.92)', above: false, price: c2.low };
+          } else if ((uW2 / r2) >= 0.60) {
+            pat = { idx: pi, text: '➕ G.DOJI', col: '#fbbf24', bg: 'rgba(69, 26, 3, 0.92)', above: true, price: c2.high };
+          } else if ((uW2 / r2) >= 0.32 && (lW2 / r2) >= 0.32) {
+            pat = { idx: pi, text: '➕ DOJI', col: '#facc15', bg: 'rgba(69, 26, 3, 0.90)', above: isLocalHigh && !isLocalLow, price: (isLocalHigh && !isLocalLow) ? c2.high : c2.low };
+          }
+        }
+
+        if (pat) {
+          detectedPatterns.push(pat);
+          lastPatIdx = pi;
+        }
+      }
+
+      // Draw up to 6 most recent clean HTF patterns with zero overlap
+      const showPats = detectedPatterns.slice(-6);
+      const placedPatBoxes = [];
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
+      ctx.clip();
+      ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
+      for (const pObj of showPats) {
+        const px = getBarX(pObj.idx);
+        const anchorY = pToY(pObj.price);
+        const tw = Math.ceil(ctx.measureText(pObj.text).width) + 10;
+        const bh = 13;
+        let bx = Math.round(px - tw / 2);
+        bx = Math.max(4, Math.min(chartW - tw - 4, bx));
+        let by = pObj.above ? Math.round(anchorY - bh - 10) : Math.round(anchorY + 10);
+        // Shift slightly vertically if colliding with an earlier pattern pill
+        let tries = 0;
+        while (placedPatBoxes.some(b => !(bx + tw < b.x - 2 || bx > b.x + b.w + 2 || by + bh < b.y - 2 || by > b.y + b.h + 2)) && tries < 3) {
+          by += pObj.above ? -(bh + 3) : (bh + 3);
+          tries++;
+        }
+        by = Math.max(mainChartTop + 4, Math.min(mainChartBottom - bh - 4, by));
+        placedPatBoxes.push({ x: bx, y: by, w: tw, h: bh });
+
+        // Thin vertical pointer stem to candle high/low
+        ctx.strokeStyle = pObj.col;
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(px) + 0.5, anchorY);
+        ctx.lineTo(Math.round(px) + 0.5, pObj.above ? (by + bh) : by);
+        ctx.stroke();
+
+        // Compact sleek pill
+        ctx.globalAlpha = 0.93;
+        ctx.fillStyle = pObj.bg;
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.strokeStyle = pObj.col;
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, bh - 1);
+        ctx.fillStyle = pObj.col;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pObj.text, bx + tw / 2, by + bh / 2 + 0.5);
+      }
+      ctx.restore();
+    }
 
     // 9.6. v129.5 Pilihan A: Institutional Liquidity Pools (Unswept PDH/PDL/Sesi) + Liquidity Sweep Renderer in Lilin [4]!
     //      Active by default in clean Zen mode (without noisy legacy patterns/trendlines) — zero overlap with SNR/RBR/DBD/FVG!
@@ -6914,7 +7042,7 @@ class FootprintRenderer {
       ctx.textAlign = 'center';
       ctx.fillText(lastPrice.toFixed(2), chartW + rightAxisW / 2, liveY + 3.5);
 
-      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'D1': 86400 };
+      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'H8': 28800, 'D1': 86400 };
       const intervalSec = tfSecMap[this.timeframe || 'M1'] || 60;
       const nowSec = Math.floor(Date.now() / 1000);
       const remSec = Math.max(0, intervalSec - (nowSec % intervalSec));
