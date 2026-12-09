@@ -367,15 +367,18 @@ class OrderFlowEngine:
                         basis = self._paxg_basis
                         for p_str, q_str in raw_bids:
                             mapped_p = float(p_str) + basis
-                            if (ref_mid - 26.0) <= mapped_p < (ref_mid - 0.02):
-                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
+                            dist = ref_mid - mapped_p
+                            if 0.02 < dist <= 55.0:
+                                # v132.3: 100% REAL L2 bids up to -$55 ($0.10 exact inside ±$16, real summed $0.50 outer — ZERO fake!)
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2) if dist <= 16.0 else round(round(mapped_p * 2.0) / 2.0, 2)
                                 qty_oz = float(q_str)
                                 if qty_oz > 0:
                                     l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + qty_oz, 2)
                         for p_str, q_str in raw_asks:
                             mapped_p = float(p_str) + basis
-                            if (ref_mid + 0.02) < mapped_p <= (ref_mid + 26.0):
-                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
+                            dist = mapped_p - ref_mid
+                            if 0.02 < dist <= 55.0:
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2) if dist <= 16.0 else round(round(mapped_p * 2.0) / 2.0, 2)
                                 qty_oz = float(q_str)
                                 if qty_oz > 0:
                                     l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + qty_oz, 2)
@@ -405,15 +408,17 @@ class OrderFlowEngine:
                         basis = self._xaut_basis
                         for row in raw_bids:
                             mapped_p = float(row[0]) + basis
-                            if (ref_mid - 26.0) <= mapped_p < (ref_mid - 0.02):
-                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
+                            dist = ref_mid - mapped_p
+                            if 0.02 < dist <= 55.0:
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2) if dist <= 16.0 else round(round(mapped_p * 2.0) / 2.0, 2)
                                 qty_oz = float(row[1])
                                 if qty_oz > 0:
                                     l2_bids[target_p] = round(l2_bids.get(target_p, 0.0) + qty_oz, 2)
                         for row in raw_asks:
                             mapped_p = float(row[0]) + basis
-                            if (ref_mid + 0.02) < mapped_p <= (ref_mid + 26.0):
-                                target_p = round(round(mapped_p * 10.0) / 10.0, 2)
+                            dist = mapped_p - ref_mid
+                            if 0.02 < dist <= 55.0:
+                                target_p = round(round(mapped_p * 10.0) / 10.0, 2) if dist <= 16.0 else round(round(mapped_p * 2.0) / 2.0, 2)
                                 qty_oz = float(row[1])
                                 if qty_oz > 0:
                                     l2_asks[target_p] = round(l2_asks.get(target_p, 0.0) + qty_oz, 2)
@@ -2540,10 +2545,10 @@ class OrderFlowEngine:
         bids: Dict[str, float] = {}
         asks: Dict[str, float] = {}
         for bp, bv in live_l2_b.items():
-            if bv > 0 and bp < center_price and (center_price - bp) <= 26.0:
+            if bv > 0 and bp < center_price and (center_price - bp) <= 55.0:
                 bids[f"{bp:.2f}"] = round(float(bv), 2)
         for ap, av in live_l2_a.items():
-            if av > 0 and ap > center_price and (ap - center_price) <= 26.0:
+            if av > 0 and ap > center_price and (ap - center_price) <= 55.0:
                 asks[f"{ap:.2f}"] = round(float(av), 2)
 
         self.order_book_bids = bids
@@ -6749,7 +6754,7 @@ class OrderFlowEngine:
                 "bids": self.order_book_bids,
                 "asks": self.order_book_asks
             } if initial else {
-                "bids": {k: v for k, v in self.order_book_bids.items() if abs(float(k) - (self.last_price or 4008.0)) <= 15.0},
-                "asks": {k: v for k, v in self.order_book_asks.items() if abs(float(k) - (self.last_price or 4008.0)) <= 15.0}
+                "bids": {k: v for k, v in self.order_book_bids.items() if abs(float(k) - (self.last_price or 4008.0)) <= 55.0},
+                "asks": {k: v for k, v in self.order_book_asks.items() if abs(float(k) - (self.last_price or 4008.0)) <= 55.0}
             }
         }
