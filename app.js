@@ -1183,13 +1183,14 @@ class App {
       });
     }
 
-    // v131.0 + v132.4: 5 Context-Aware 1-Click Layer Switches for Lilin [4] (saved in localStorage!)
+    // v131.0 + v133.4: 6 Context-Aware 1-Click Layer Switches for Lilin [4] (saved in localStorage!)
     const lilinLayerCfg = [
       { id: 'btnCsToggleRbr', prop: 'csShowRbr',         label: 'Zon MTF H1/H4 RBR & DBD' },
       { id: 'btnCsToggleFvg', prop: 'csShowFvg',         label: 'Zon MTF H1/H4 FVG Halus' },
       { id: 'btnCsToggleBo',  prop: 'csShowBreakout',    label: 'Zon Breakout-Retest H1/H4/H8' },
       { id: 'btnCsToggleLiq', prop: 'csShowSweeps',      label: 'Liquidity Pools & Sweeps' },
       { id: 'btnCsToggleTl',  prop: 'showAutoTrendline', label: 'Auto Trendline Halus' },
+      { id: 'btnCsTogglePat', prop: 'csShowPatterns',    label: 'Corak Lilin HTF (H1/H4/H8/D1)' },
     ];
     let savedLilinLayers = {};
     try { savedLilinLayers = JSON.parse(localStorage.getItem('gringgo_lilin_layers') || '{}') || {}; } catch (e) {}
