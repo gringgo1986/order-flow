@@ -3268,6 +3268,10 @@ class BookmapRenderer {
 
   /* ─── Real-Time Institutional Order Flow Buy/Sell Signals (Strict Location-First) ─── */
   _drawOrderFlowSignals(ctx, snapshot, now, currentPrice) {
+    if (typeof window !== 'undefined' && window.userAllowSignals === false) {
+      this._bmSignalsHistory = [];
+      return;
+    }
     if (!snapshot) return;
     const p = currentPrice || snapshot.last_price || snapshot.bid;
     if (!p || p <= 0) return;
@@ -3971,6 +3975,12 @@ class BookmapRenderer {
     try {
       sessionStorage.setItem('gringgo_persisted_bank_svp_v104', JSON.stringify(this._persistedBankSvpSignals));
     } catch (e) {}
+
+    // v133.0: Respect Admin per-user Signal OFF setting — suppress all Bookmap Bank/SVP signal markers
+    if (typeof window !== 'undefined' && window.userAllowSignals === false) {
+      window._activeBookmapBankSvpSignals = [];
+      return;
+    }
 
     // 3. Render 2-Phase '⏳ ZON BANK ...' (Pending) vs '⚡/⭐ A+ BANK ... [SAH]' (Confirmed) on the Bookmap Chart
     const drawnBankSigYs = [];
