@@ -4915,10 +4915,8 @@ class FootprintRenderer {
       if (!overlaps) deduped.push(z);
     }
 
-    // Keep cleanest institutional set: up to 4 active VALID zones + up to 2 most recent GREY invalidated zones
-    const validList = deduped.filter(z => z.valid).slice(0, 4);
-    const greyList = deduped.filter(z => z.isGreyInvalid).slice(0, 2);
-    return [...greyList, ...validList]; // Draw grey in back, bright valid in front!
+    // v132.5 Pilihan A: Keep ONLY active VALID RBR/DBD zones (up to 4); invalidated zones auto-disappear!
+    return deduped.filter(z => z.valid && !z.isGreyInvalid).slice(0, 4);
   }
 
   /**
@@ -4985,9 +4983,7 @@ class FootprintRenderer {
             );
             if (!ov) dedup.push(z);
           }
-          const validL = dedup.filter(z => z.valid).slice(0, 4);
-          const greyL = dedup.filter(z => z.isGreyInvalid && Math.abs(z.mid - lp) <= 35.0).slice(0, 2);
-          this._mtfRbrDbdFallbackZones = [...greyL, ...validL];
+          this._mtfRbrDbdFallbackZones = dedup.filter(z => z.valid && !z.isGreyInvalid).slice(0, 4);
 
           // v129.1: Also compute up to 2 closest UNMITIGATED H1/H4 FVG zones from the SAME fetched bars (0 extra requests!)
           const fvgAll = [];
@@ -5044,10 +5040,12 @@ class FootprintRenderer {
           z.statusStr = 'TAK VALID';
         }
       }
+      // v132.5 Pilihan A: Auto-hide invalidated / broken RBR & DBD zones immediately
+      if (z.isGreyInvalid || !z.valid || z.broken) continue;
       out.push(z);
     }
-    // Draw GREY invalid zones behind, bright VALID zones in front (H4 on top of H1)
-    out.sort((a, b) => (Number(a.valid) - Number(b.valid)) || (a.prio - b.prio));
+    // Bright VALID zones only (H4 on top of H1)
+    out.sort((a, b) => (a.prio - b.prio));
     return out;
   }
 
