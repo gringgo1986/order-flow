@@ -3052,6 +3052,7 @@ class FootprintRenderer {
   }
 
   _drawFootprintSignals(ctx, snapshot, candles, startX) {
+    if (typeof window !== 'undefined' && window.userAllowSignals === false) return;
     // v124.0: Render authoritative 👑 [5-MODUL S+] signals from server directly on matching Footprint candles + Live 5-Module Consensus Pill!
     ctx.save();
     const chartRightX = (this._fpScaleStats && this._fpScaleStats.chartRightX) ? (this._fpScaleStats.chartRightX - 6) : (this.width - 170);
@@ -6353,7 +6354,7 @@ class FootprintRenderer {
       const signalBadge = cachedSig ? cachedSig.signalBadge : null;
       const signalCol   = cachedSig ? cachedSig.signalCol : '#00e676';
 
-      if (this.csShowSignals && (aPlusSignal || signalBadge)) {
+      if (this.csShowSignals && (typeof window === 'undefined' || window.userAllowSignals !== false) && (aPlusSignal || signalBadge)) {
         if (aPlusSignal) {
           const isBuy = aPlusSignal.direction === 'BUY';
           const isFocus = (i === latestSignalCandleIdx) || (i === hoveredCandleIdx && !!aPlusSignal);
