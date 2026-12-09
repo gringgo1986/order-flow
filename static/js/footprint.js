@@ -7373,8 +7373,12 @@ class FootprintRenderer {
   _drawMobileToolbar(ctx) {
     if (!this.width) return;
     this.mobileHitboxes = [];
-    // v114.0: Show floating touch zoom capsule ONLY on mobile/narrow touch screens (< 768px) so Desktop Footprint footer & Lilin stay 100% unobstructed!
-    if (this.width >= 768) return;
+    // v132.6: Show floating touch zoom capsule on ALL phones (portrait & landscape) + tablets (coarse touch <= 1280px), keeping non-touch Desktop unobstructed!
+    const isTouchDevice = (typeof window !== 'undefined') && (
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ||
+      (('ontouchstart' in window) && (navigator.maxTouchPoints > 0))
+    );
+    if (this.width >= 768 && !(isTouchDevice && this.width <= 1280)) return;
     ctx.save();
 
     const barW = 176;
@@ -7405,8 +7409,10 @@ class FootprintRenderer {
       action: () => {
         this.centerVertical();
         this.barOffset = 0;
+        if (this.viewMode === 'candlestick') this.csVerticalScale = 1.0;
         if (window.orderFlowApp && window.orderFlowApp.showToast) {
-          window.orderFlowApp.showToast('🎯 Footprint Dipusatkan Semula');
+          const modLbl = this.viewMode === 'candlestick' ? 'Lilin' : (this.viewMode === 'clusterdelta' ? 'Cluster' : 'Footprint');
+          window.orderFlowApp.showToast(`🎯 ${modLbl} Dipusatkan Semula`);
         }
       }
     });
