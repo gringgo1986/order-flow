@@ -5549,11 +5549,27 @@ class OrderFlowEngine:
             vetoes = []
             mods = {}
 
-            # ── MODUL 1: LILIN [4] (Struktur Zon SNR VALID [BUKAN KELABU!] + Rejection + Trend) ──
+            # ── MODUL 1: LILIN [4] (Struktur Zon SNR VALID [BUKAN KELABU!] + Role-Strict SBR/RBS + Rejection + Trend) ──
             snr_tol = 1.60
+            def _snr_role_ok(z_obj: Dict[str, Any]) -> bool:
+                # v133.2 Fix #1: Strict SBR/RBS & SNR role enforcement (eliminates 25% WR SBR SUP / RBS RES direction bug!)
+                fk_u = str(z_obj.get("flip_kind") or "").upper()
+                role_u = str(z_obj.get("role") or "").upper()
+                if z_obj.get("flipped"):
+                    if fk_u == "SBR" or role_u == "RES":
+                        return not is_buy
+                    if fk_u == "RBS" or role_u == "SUP":
+                        return is_buy
+                if role_u == "SUP":
+                    return is_buy
+                if role_u == "RES":
+                    return not is_buy
+                return True
+
             matching_valid = [
                 z for z in valid_snr_all
                 if z.get("valid", False) and (not z.get("broken", False))
+                and _snr_role_ok(z)
                 and abs(float(z.get("price", 0.0)) - p) <= snr_tol
                 and ((is_buy and float(z.get("price", 0.0)) <= p + 0.55) or ((not is_buy) and float(z.get("price", 0.0)) >= p - 0.55))
             ]
@@ -5569,6 +5585,8 @@ class OrderFlowEngine:
             m1_detail = "Tiada Zon SNR Valid"
             m1_is_fresh = False
             m1_counter_trend = False
+            m1_tf_name = ""
+            m1_wick_rej = 0.0
             snr_tag = ""
             if best_snr is None:
                 if matching_grey:
@@ -5583,9 +5601,11 @@ class OrderFlowEngine:
                 c_l = float(cur_c.get("low", p))
                 c_rng = max(0.15, c_h - c_l)
                 wick_rej = ((c_cl - c_l) / c_rng) if is_buy else ((c_h - c_cl) / c_rng)
+                m1_wick_rej = round(wick_rej, 3)
                 candle_ok = (wick_rej >= 0.35) or (c_cl > c_o if is_buy else c_cl < c_o)
 
                 tf_name = str(best_snr.get("tf", "H1")).upper()
+                m1_tf_name = tf_name
                 is_fresh = int(best_snr.get("touches", 0) or 0) == 0
                 m1_is_fresh = is_fresh
                 is_ct = (is_buy and macro["trend"] == "BEARISH") or ((not is_buy) and macro["trend"] == "BULLISH")
@@ -5607,7 +5627,14 @@ class OrderFlowEngine:
                     m1_detail = f"Lawan Trend {macro['trend']}"
                 else:
                     m1_detail = "Tiada Penolakan Lilin"
-            mods["lilin"] = {"pass": m1_pass, "detail": m1_detail, "is_fresh": m1_is_fresh, "counter_trend": m1_counter_trend}
+            mods["lilin"] = {
+                "pass": m1_pass,
+                "detail": m1_detail,
+                "is_fresh": m1_is_fresh,
+                "counter_trend": m1_counter_trend,
+                "tf": m1_tf_name,
+                "wick_rej": m1_wick_rej,
+            }
 
             # ── MODUL 2: BOOKMAP [1] (v129.4: Real L2 Wall Held >= 3s Anti-Spoof + Local SVP OR Strong Standalone Bank Wall) ──
             # Note: Fixes trend-breakout lockout when price moves $50+ away from 24h POC/VAL/VAH!
@@ -5720,7 +5747,8 @@ class OrderFlowEngine:
             opp_dom_pct = dom_ask_pct if is_buy else dom_bid_pct
             opp_blocker = tp_block_ask if is_buy else tp_block_bid
             m5_pass = False
-            if opp_dom_pct >= 65.0:
+            # v133.2 Fix #3: Tightened opposing L2 DOM veto (65% -> 62%) to block 2-5 min fast stop-outs!
+            if opp_dom_pct >= 62.0:
                 vetoes.append("VETO_DOM_OPPOSING_PRESSURE")
                 m5_detail = f"DOM Lawan {opp_dom_pct:.0f}%"
             elif opp_blocker >= block_wall_thresh:
@@ -5733,21 +5761,40 @@ class OrderFlowEngine:
                 m5_detail = f"{'BID' if is_buy else 'ASK'} {dom_pct:.0f}% (<53%)"
             mods["dom"] = {"pass": m5_pass, "detail": m5_detail, "pct": round(dom_pct, 1)}
 
-            # v130.0: Universal Candle Alignment & Macro Trend Shield (backed by 132 live trade audit!)
+            # v130.0 + v133.2 Fix #3: Universal Candle Alignment + Anti-Momentum-Spike Shield (blocks fast <5m stop-outs!)
             is_counter_macro = (is_buy and macro["trend"] == "BEARISH") or ((not is_buy) and macro["trend"] == "BULLISH")
             at_major_svp = any(k in (eff_svp_lbl or "") for k in ("dPOC", "VAH", "VAL"))
             candle_aligned = True
             if cur_c:
+                cc_o = float(cur_c.get("open", p))
                 cc_h = float(cur_c.get("high", p))
                 cc_l = float(cur_c.get("low", p))
                 cc_cl = float(cur_c.get("close", p))
                 cc_rng = max(0.15, cc_h - cc_l)
                 cc_pos = (cc_cl - cc_l) / cc_rng
+                cc_opp_body = (cc_o - cc_cl) if is_buy else (cc_cl - cc_o)
+                cc_rej_wick = ((cc_cl - cc_l) / cc_rng) if is_buy else ((cc_h - cc_cl) / cc_rng)
                 # Never fire SELL while live bar closes near peak (>0.68) or BUY while crashing at low (<0.32)
                 if is_buy and cc_pos < 0.32:
                     candle_aligned = False
                 elif (not is_buy) and cc_pos > 0.68:
                     candle_aligned = False
+                # v133.2 Fix #3: Never step in front of a >= $2.20 live opposing impulse spike without >= 45% rejection wick!
+                if cc_opp_body >= 2.20 and cc_rej_wick < 0.45:
+                    candle_aligned = False
+                # Also block if prior closed bar just printed a >= $3.00 extreme opposing breakout spike & live bar hasn't reversed in our favor!
+                if candle_aligned and prev_c:
+                    pc_o = float(prev_c.get("open", p))
+                    pc_h = float(prev_c.get("high", p))
+                    pc_l = float(prev_c.get("low", p))
+                    pc_cl = float(prev_c.get("close", p))
+                    pc_rng = max(0.15, pc_h - pc_l)
+                    pc_pos = (pc_cl - pc_l) / pc_rng
+                    pc_opp_body = (pc_o - pc_cl) if is_buy else (pc_cl - pc_o)
+                    pc_extreme = (pc_pos < 0.20) if is_buy else (pc_pos > 0.80)
+                    live_reversed = (cc_cl > cc_o) if is_buy else (cc_cl < cc_o)
+                    if pc_opp_body >= 3.00 and pc_extreme and (not live_reversed):
+                        candle_aligned = False
 
             score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
             has_no_hard_veto = (len(vetoes) == 0)
@@ -5788,12 +5835,17 @@ class OrderFlowEngine:
                     or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 16.0)
                 )
 
-                # Rule A: Standalone LILIN SNR strictly requires FRESH (0-touch, 62.5% WR vs 20% WR Tested!)
-                #         AND WITH-TREND (no counter-trend H8/D1 knife-catching without BM✓ Bookmap Wall!)
+                # Rule A (v133.2 Fix #2): Standalone LILIN SNR (BM✗) strictly requires FRESH + WITH-TREND
+                #         AND EITHER DOM✓ confirmation OR Major Macro HTF (H4/H8/D1) with strong wick rejection >= 50%!
+                #         (Eliminates low-WR H1 BM✗ DOM✗ falling-knife stops!)
+                ln_tf = str(mods["lilin"].get("tf") or "").upper()
+                ln_rej = float(mods["lilin"].get("wick_rej") or 0.0)
+                lilin_quality_ok = mods["dom"]["pass"] or (ln_tf in ("D1", "H8", "H4") and ln_rej >= 0.50)
                 lilin_sniper_ok = (
                     mods["lilin"]["pass"]
                     and mods["lilin"].get("is_fresh", False)
                     and (not mods["lilin"].get("counter_trend", False))
+                    and lilin_quality_ok
                 )
                 # Rule B: Outside SNR (STRUKTUR PASARAN), CLUSTER & FOOTPRINT MUST align with Macro Trend!
                 no_snr_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"]
@@ -5809,9 +5861,9 @@ class OrderFlowEngine:
                 elif no_snr_trend_ok and fp_signature:
                     # Trapped/Iceberg aligned with macro trend
                     mod_tier = "FOOTPRINT"
-                elif no_snr_trend_ok and cl_strong:
+                elif no_snr_trend_ok and cl_strong and mods["dom"]["pass"]:
                     mod_tier = "CLUSTER"
-                elif no_snr_trend_ok and mods["footprint"]["pass"] and (fp_imb >= 2 or fp_big >= 45.0):
+                elif no_snr_trend_ok and mods["footprint"]["pass"] and mods["dom"]["pass"] and (fp_imb >= 2 or fp_big >= 45.0):
                     mod_tier = "FOOTPRINT"
                 # Note (v130.0): Standalone DOM IMBALANCE in STRUKTUR PASARAN (22.2% WR, 2W/7L) REMOVED!
                 # DOM stays active as Module #5 confirmation & Veto Shield for all 4 real modules.
