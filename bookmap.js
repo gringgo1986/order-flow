@@ -193,6 +193,9 @@ window.getMasterBookmapSnrLevels = function(sessions, currentPrice) {
     const isBroken = Boolean(m.serverBroken || st.broken);
     const isExhausted = (totalTouches >= 4) || (m.invalidReason === 'EXHAUSTED');
     const isGreyInvalid = Boolean(isBroken || isExhausted || (!m.serverValid && !st.flipped));
+    // v132.5 Pilihan A: Auto-hide Stage-3 TAK VALID SNR (2nd break whipsaw OR >= 4x exhausted) across ALL 4 modules!
+    // Stage 1 (FRESH / TESTED 1x-3x) & Stage 2 (Auto-Flip SBR / RBS) remain 100% active & visible.
+    if (isGreyInvalid) continue;
 
     const side = isGreyInvalid
       ? (m.origin === 'HIGH' ? 'RES' : 'SUP')
