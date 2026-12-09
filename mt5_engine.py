@@ -1491,6 +1491,24 @@ class OrderFlowEngine:
                     f["mitigated"] = True
                     f["fill_pct"] = 100
 
+        # v132.4 Pilihan A: Live tick fakeout/breakout invalidation for MTF H1/H4/H8 Breakout-Retest Zones
+        bo_list = self.sessions_data.get("htf_breakout_zones") or []
+        for bo in bo_list:
+            if bo.get("broken"):
+                continue
+            z_top = float(bo.get("zone_top", 0.0) or 0.0)
+            z_bot = float(bo.get("zone_bot", 0.0) or 0.0)
+            inv_buf = float(bo.get("inv_buf", 0.90) or 0.90)
+            b_dir = str(bo.get("direction", "")).upper()
+            if b_dir == "BUY" and z_bot > 100.0 and price < (z_bot - inv_buf * 1.2):
+                bo["broken"] = True
+                bo["valid"] = False
+                bo["status_str"] = "FAKEOUT"
+            elif b_dir == "SELL" and z_top > 100.0 and price > (z_top + inv_buf * 1.2):
+                bo["broken"] = True
+                bo["valid"] = False
+                bo["status_str"] = "FAKEOUT"
+
     def _extract_rbr_dbd_from_bars(self, bars: list, tf: str, ref_price: float) -> list:
         """
         v129.0: Institutional MTF RBR (Rally-Base-Rally) & DBD (Drop-Base-Drop) Detector
@@ -1785,6 +1803,142 @@ class OrderFlowEngine:
 
         return out
 
+    def _extract_breakout_zones_from_bars(self, bars: list, tf: str, ref_price: float) -> list:
+        """
+        v132.4 Pilihan A: Smart Institutional MTF Breakout-Retest Zone Detector (Strictly H1, H4, H8 Only!).
+        100% REAL closed-candle body breakouts ONLY (ZERO wick-only fakeout sweeps, ZERO synthetic zones):
+          1. Confirmed swing high (RES) / swing low (SUP) pivot on closed candles.
+          2. 1st TRUE BODY-CLOSE BREAKOUT past pivot + break_buf with genuine displacement body.
+          3. Forms institutional Retest Band around broken level (BUY [RBS] / SELL [SBR]).
+          4. Auto-invalidates on reverse close (Fakeout/Whipsaw) OR >= 2x retests (exhausted).
+        """
+        if not bars or len(bars) < 8 or ref_price <= 100.0 or tf not in ("H1", "H4", "H8"):
+            return []
+
+        closed = bars[:-1]
+        n = len(closed)
+        if n < 6:
+            return []
+
+        cfg = {
+            "H1": {"lb": 2, "break_buf": 0.80, "min_body": 0.70, "band_out": 0.75, "band_in": 0.95, "inv_buf": 0.85, "prio": 7},
+            "H4": {"lb": 2, "break_buf": 1.40, "min_body": 1.20, "band_out": 1.20, "band_in": 1.50, "inv_buf": 1.35, "prio": 8},
+            "H8": {"lb": 1, "break_buf": 2.00, "min_body": 1.80, "band_out": 1.70, "band_in": 2.10, "inv_buf": 1.85, "prio": 9},
+        }[tf]
+
+        lb = cfg["lb"]
+        break_buf = cfg["break_buf"]
+        min_body = cfg["min_body"]
+        band_out = cfg["band_out"]
+        band_in = cfg["band_in"]
+        inv_buf = cfg["inv_buf"]
+        prio = cfg["prio"]
+
+        pivots = []
+        for i in range(lb, n - 1):
+            hi = float(closed[i]["high"])
+            lo = float(closed[i]["low"])
+            if hi <= 100.0 or lo <= 100.0:
+                continue
+            r_end = min(n, i + lb + 1)
+            l_start = max(0, i - lb)
+            if all(hi >= float(closed[k]["high"]) for k in range(l_start, r_end) if k != i):
+                pivots.append({"price": round(hi, 2), "idx": i, "origin": "RES"})
+            if all(lo <= float(closed[k]["low"]) for k in range(l_start, r_end) if k != i):
+                pivots.append({"price": round(lo, 2), "idx": i, "origin": "SUP"})
+
+        out = []
+        for pv in pivots:
+            p = pv["price"]
+            orig = pv["origin"]
+            bo_idx = -1
+            for j in range(pv["idx"] + 1, n):
+                bo_o = float(closed[j]["open"])
+                bo_c = float(closed[j]["close"])
+                body = abs(bo_c - bo_o)
+                if orig == "RES":
+                    if bo_c > (p + break_buf) and bo_c > bo_o and body >= min_body:
+                        bo_idx = j
+                        break
+                else:
+                    if bo_c < (p - break_buf) and bo_c < bo_o and body >= min_body:
+                        bo_idx = j
+                        break
+
+            if bo_idx < 0:
+                continue
+
+            if orig == "RES":
+                direction = "BUY"
+                flip_kind = "RBS"
+                zone_top = round(p + band_out, 2)
+                zone_bot = round(p - band_in, 2)
+            else:
+                direction = "SELL"
+                flip_kind = "SBR"
+                zone_top = round(p + band_in, 2)
+                zone_bot = round(p - band_out, 2)
+
+            # Scan subsequent closed candles for retests & fakeout invalidation
+            broken = False
+            retests = 0
+            in_zone = False
+            for k in range(bo_idx + 1, n):
+                kh = float(closed[k]["high"])
+                kl = float(closed[k]["low"])
+                kc = float(closed[k]["close"])
+                if direction == "BUY":
+                    if kc < (zone_bot - inv_buf):
+                        broken = True
+                        break
+                    touched = (kl <= zone_top and kh >= zone_bot)
+                else:
+                    if kc > (zone_top + inv_buf):
+                        broken = True
+                        break
+                    touched = (kh >= zone_bot and kl <= zone_top)
+                if touched and not in_zone:
+                    retests += 1
+                    in_zone = True
+                elif not touched:
+                    in_zone = False
+
+            # Live price fakeout check
+            if not broken:
+                if direction == "BUY" and ref_price < (zone_bot - inv_buf * 1.2):
+                    broken = True
+                elif direction == "SELL" and ref_price > (zone_top + inv_buf * 1.2):
+                    broken = True
+
+            if broken or retests >= 2:
+                continue
+
+            # Keep only active zones where price is still on the valid breakout side (or currently retesting)
+            if direction == "BUY" and ref_price < (zone_bot - 0.50):
+                continue
+            if direction == "SELL" and ref_price > (zone_top + 0.50):
+                continue
+
+            status_str = "FRESH" if retests == 0 else f"RETEST {retests}x"
+            out.append({
+                "tf": tf,
+                "direction": direction,
+                "flip_kind": flip_kind,
+                "trigger_price": p,
+                "zone_top": zone_top,
+                "zone_bot": zone_bot,
+                "mid": round((zone_top + zone_bot) * 0.5, 2),
+                "bo_time": int(closed[bo_idx].get("time", 0)),
+                "retests": retests,
+                "inv_buf": inv_buf,
+                "valid": True,
+                "broken": False,
+                "status_str": status_str,
+                "prio": prio,
+            })
+
+        return out
+
     def _refresh_real_htf_snr_levels(self, ref_price: float) -> bool:
         """
         v121.0 + v129.0 + v129.1: Refresh 100% REAL valid H1, H4, H8 & D1 SNR zones,
@@ -1804,6 +1958,7 @@ class OrderFlowEngine:
         all_valid = []
         all_rbr_dbd = []
         all_fvg = []
+        all_breakout = []
         used_source = ""
         d1_pdh = 0.0
         d1_pdl = 0.0
@@ -1840,6 +1995,10 @@ class OrderFlowEngine:
             if tf in ("H1", "H4"):
                 all_rbr_dbd.extend(self._extract_rbr_dbd_from_bars(bars, tf, ref_price))
                 all_fvg.extend(self._extract_unmitigated_fvg_from_bars(bars, tf, ref_price))
+
+            # v132.4 Pilihan A: Smart MTF Breakout-Retest Zones strictly on H1, H4 & H8 (Body-Close Confirmed!)
+            if tf in ("H1", "H4", "H8"):
+                all_breakout.extend(self._extract_breakout_zones_from_bars(bars, tf, ref_price))
 
         if not all_valid:
             return False
@@ -1895,6 +2054,25 @@ class OrderFlowEngine:
                     if len(final_fvg) >= 2:
                         break
 
+        # v132.4 Pilihan A: Select AT MOST 2 closest valid H1/H4/H8 Breakout-Retest Zones (max 1 BUY [RBS] + 1 SELL [SBR] within $45)
+        near_bo = [b for b in all_breakout if b.get("valid") and abs(float(b["mid"]) - ref_price) <= 45.0]
+        bo_sort_key = lambda b: (abs(float(b["mid"]) - ref_price), -int(b.get("prio", 0)), -int(b.get("bo_time", 0)))
+        buy_bos = sorted([b for b in near_bo if b["direction"] == "BUY"], key=bo_sort_key)
+        sell_bos = sorted([b for b in near_bo if b["direction"] == "SELL"], key=bo_sort_key)
+        final_bo = []
+        if buy_bos:
+            final_bo.append(buy_bos[0])
+        if sell_bos:
+            final_bo.append(sell_bos[0])
+        if len(final_bo) < 2:
+            rem_bo = [b for b in sorted(near_bo, key=bo_sort_key) if b not in final_bo]
+            for cand in rem_bo:
+                ov = any(not (cand["zone_top"] < e["zone_bot"] - 1.00 or cand["zone_bot"] > e["zone_top"] + 1.00) for e in final_bo)
+                if not ov:
+                    final_bo.append(cand)
+                    if len(final_bo) >= 2:
+                        break
+
         if not isinstance(self.sessions_data, dict):
             self.sessions_data = {}
 
@@ -1903,6 +2081,7 @@ class OrderFlowEngine:
         self.sessions_data["valid_htf_snr_updated_ts"] = int(time.time())
         self.sessions_data["htf_rbr_dbd_zones"] = final_rbr_dbd
         self.sessions_data["htf_fvg_zones"] = final_fvg
+        self.sessions_data["htf_breakout_zones"] = final_bo
 
         if d1_pdh > 0:
             self.sessions_data["pdh"] = d1_pdh
@@ -2090,6 +2269,7 @@ class OrderFlowEngine:
             "valid_htf_snr_updated_ts": 0,
             "htf_rbr_dbd_zones": [],
             "htf_fvg_zones": [],
+            "htf_breakout_zones": [],
             "sweep_alert": None
         }
         # v121.0: Immediately load 100% REAL valid H1, H4, H8 & D1 SNR zones from real candles
@@ -6698,6 +6878,7 @@ class OrderFlowEngine:
                 "valid_htf_snr_source": self.sessions_data.get("valid_htf_snr_source", ""),
                 "htf_rbr_dbd_zones": self.sessions_data.get("htf_rbr_dbd_zones", []),
                 "htf_fvg_zones": self.sessions_data.get("htf_fvg_zones", []),
+                "htf_breakout_zones": self.sessions_data.get("htf_breakout_zones", []),
             },
             "macro_news": self._evaluate_macro_news_engine(),
             "news_shield": self._evaluate_news_shield(),
