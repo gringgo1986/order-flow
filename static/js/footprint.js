@@ -70,6 +70,7 @@ class FootprintRenderer {
     this.csShowFvgOb = false;
     this.csShowRbr = true; // v131.0 Fasa 2: 1-Click toggle for MTF H1/H4 RBR/DBD
     this.csShowFvg = true; // v131.0 Fasa 2: 1-Click toggle for MTF H1/H4 Unmitigated FVG
+    this.csShowBreakout = true; // v132.4 Pilihan A: 1-Click toggle for Smart MTF H1/H4/H8 Breakout-Retest Zones
     this.csShowStructure = false;
     this.csShowEqhl = false;
     this.csShowSweeps = true; // v129.5 Pilihan A: Institutional Liquidity Pools (PDH/PDL/Sesi) & Sweeps active in Lilin [4]!
@@ -5201,6 +5202,47 @@ class FootprintRenderer {
     return out;
   }
 
+  /**
+   * v132.4 Pilihan A: Smart Institutional MTF H1 / H4 / H8 Breakout-Retest Zone Provider
+   * Strictly 100% REAL body-close breakouts (max 2 closest active zones, live fakeout invalidation!)
+   */
+  _getMtfBreakoutZones(snapshot, lastPrice) {
+    const sessObj = (snapshot && snapshot.sessions) ? snapshot.sessions : null;
+    const serverArr = (sessObj && Array.isArray(sessObj.htf_breakout_zones)) ? sessObj.htf_breakout_zones : [];
+    const out = [];
+    for (const raw of serverArr) {
+      if (!raw || raw.broken || raw.valid === false) continue;
+      const tf = String(raw.tf || '').toUpperCase();
+      if (tf !== 'H1' && tf !== 'H4' && tf !== 'H8') continue;
+      const dir = String(raw.direction || '').toUpperCase();
+      if (dir !== 'BUY' && dir !== 'SELL') continue;
+      const zTop = Number(raw.zone_top ?? raw.zoneTop ?? 0);
+      const zBot = Number(raw.zone_bot ?? raw.zoneBot ?? 0);
+      const trigP = Number(raw.trigger_price ?? raw.triggerPrice ?? ((zTop + zBot) * 0.5));
+      const invBuf = Number(raw.inv_buf ?? raw.invBuf ?? 0.90);
+      if (!(zTop > zBot && zBot > 100)) continue;
+      // Live tick fakeout guard
+      if (lastPrice > 100) {
+        if (dir === 'BUY' && lastPrice < (zBot - invBuf * 1.2)) continue;
+        if (dir === 'SELL' && lastPrice > (zTop + invBuf * 1.2)) continue;
+      }
+      out.push({
+        tf,
+        direction: dir,
+        flipKind: String(raw.flip_kind || (dir === 'BUY' ? 'RBS' : 'SBR')).toUpperCase(),
+        triggerPrice: trigP,
+        zoneTop: zTop,
+        zoneBot: zBot,
+        boTime: Number(raw.bo_time || raw.boTime || 0),
+        retests: Number(raw.retests || 0),
+        statusStr: String(raw.status_str || (Number(raw.retests || 0) === 0 ? 'FRESH' : `RETEST ${raw.retests}x`)),
+        prio: Number(raw.prio || (tf === 'H8' ? 9 : (tf === 'H4' ? 8 : 7)))
+      });
+      if (out.length >= 2) break;
+    }
+    return out;
+  }
+
   _renderCandlestickChart(ctx, snapshot) {
     ctx.save();
     try {
@@ -5662,6 +5704,90 @@ class FootprintRenderer {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillText(fTxt, bx + 5, by + bh / 2 + 0.5);
+        ctx.restore();
+      }
+
+      // 7C. v132.4 Pilihan A: Smart Institutional MTF H1/H4/H8 Breakout-Retest Zones (Max 2 Closest, 1-Click 🚀BO!)
+      const mtfBoZones = (this.csShowBreakout !== false) ? this._getMtfBreakoutZones(snapshot, lastPrice) : [];
+      for (const bo of mtfBoZones) {
+        const yTop = Math.max(mainChartTop + 2, pToY(bo.zoneTop));
+        const yBot = Math.min(mainChartBottom - 2, pToY(bo.zoneBot));
+        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
+
+        const boxH = Math.max(8, yBot - yTop);
+        let xStart = 0;
+        if (bo.boTime > 0 && candles.length > 0) {
+          const firstVisT = Number(candles[0].time || 0);
+          if (bo.boTime > firstVisT) {
+            for (let ci = 0; ci < candles.length; ci++) {
+              if (Number(candles[ci].time || 0) >= bo.boTime) {
+                xStart = Math.max(0, Math.round(getBarX(ci) - slotW * 0.5));
+                break;
+              }
+            }
+          }
+        }
+        const boxW = Math.max(18, chartW - xStart);
+        const isBuy = (bo.direction === 'BUY');
+        const col = isBuy ? '#10b981' : '#f43f5e';
+        const subCol = isBuy ? '#34d399' : '#fb7185';
+        const fillCol = isBuy ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.12)';
+        const badgeBg = isBuy ? 'rgba(6, 78, 59, 0.92)' : 'rgba(76, 5, 25, 0.92)';
+
+        ctx.save();
+        // Translucent institutional retest band
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(xStart, yTop, boxW, boxH);
+
+        // Crisp solid breakout trigger line (exact broken SNR level)
+        const yTrig = Math.max(mainChartTop + 2, Math.min(mainChartBottom - 2, pToY(bo.triggerPrice)));
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = (bo.tf === 'H8') ? 1.4 : ((bo.tf === 'H4') ? 1.2 : 1.0);
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(xStart, Math.round(yTrig) + 0.5);
+        ctx.lineTo(chartW, Math.round(yTrig) + 0.5);
+        ctx.stroke();
+
+        // Subtle dashed outer/inner zone borders
+        ctx.strokeStyle = subCol;
+        ctx.globalAlpha = 0.52;
+        ctx.lineWidth = 0.85;
+        ctx.setLineDash([5, 3]);
+        ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
+        ctx.setLineDash([]);
+
+        // Right-aligned non-overlapping Breakout-Retest pill (shares drawnRightLabelYs!)
+        let tagY = yTop + boxH * 0.5;
+        let tries = 0;
+        while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
+          tagY += (isBuy ? 16 : -16);
+          tries++;
+        }
+        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
+        drawnRightLabelYs.push(tagY);
+
+        const icon = isBuy ? '🚀' : '🔻';
+        const boTxt = `${icon} ${bo.tf} BO ${bo.direction} [${bo.flipKind} • ${bo.statusStr}] $${bo.triggerPrice.toFixed(2)}`;
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(boTxt).width) + 12;
+        const bh = 14;
+        const bx = Math.max(xStart + 4, chartW - tw - 8);
+        const by = Math.round(tagY - bh / 2);
+
+        ctx.globalAlpha = 0.94;
+        ctx.fillStyle = badgeBg;
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = (bo.tf === 'H8') ? 1.25 : 1.0;
+        ctx.strokeRect(bx, by, tw, bh);
+        ctx.fillStyle = col;
+        ctx.fillRect(bx, by, 2.5, bh);
+        ctx.fillStyle = isBuy ? '#a7f3d0' : '#fecdd3';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(boTxt, bx + 6, by + bh / 2 + 0.5);
         ctx.restore();
       }
       this._csRightLabelYs = drawnRightLabelYs;
