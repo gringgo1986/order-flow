@@ -1255,6 +1255,38 @@ class App {
     if (btnRefreshNews) {
       btnRefreshNews.addEventListener('click', () => this.fetchMacroNews(true));
     }
+    // v136.2 Pre-News 5-Minute Alert Popup Controls
+    const btnTestNewsPopup = document.getElementById('btnTestNewsPopup');
+    if (btnTestNewsPopup) {
+      btnTestNewsPopup.addEventListener('click', () => {
+        if (this._latestMacroNews) {
+          this.showPreNewsAlertPopup(this._latestMacroNews, true);
+        } else {
+          this.fetchMacroNews(false).then(() => {
+            if (this._latestMacroNews) this.showPreNewsAlertPopup(this._latestMacroNews, true);
+          });
+        }
+      });
+    }
+    const btnClosePreNewsPop = document.getElementById('btnClosePreNewsPop');
+    if (btnClosePreNewsPop) btnClosePreNewsPop.addEventListener('click', () => this.dismissPreNewsAlertPopup());
+    const btnPreNewsDismiss = document.getElementById('btnPreNewsDismiss');
+    if (btnPreNewsDismiss) btnPreNewsDismiss.addEventListener('click', () => this.dismissPreNewsAlertPopup());
+    const btnPreNewsOpenTab = document.getElementById('btnPreNewsOpenTab');
+    if (btnPreNewsOpenTab) {
+      btnPreNewsOpenTab.addEventListener('click', () => {
+        this.dismissPreNewsAlertPopup();
+        this.switchDockTab('news', true);
+        const calcBody = document.getElementById('newsCalcBody');
+        const toggleBtn = document.getElementById('btnToggleNewsCalc');
+        if (calcBody && calcBody.style.display === 'none') {
+          calcBody.style.display = 'block';
+          if (toggleBtn) toggleBtn.textContent = '▾ Lipat';
+        }
+        const inp = document.getElementById('inpNewsActual');
+        if (inp) setTimeout(() => inp.focus(), 120);
+      });
+    }
     const btnCalcNewsActual = document.getElementById('btnCalcNewsActual');
     if (btnCalcNewsActual) {
       btnCalcNewsActual.addEventListener('click', () => this.evaluateActualCalculator());
@@ -2145,11 +2177,12 @@ class App {
     if (this.elTickCadence) {
       this.elTickCadence.textContent = s.feed_source === 'swissquote' ? '1s SWISSQUOTE' : '1s MT5 BROKER';
     }
-    // v136.0 Update High-Impact News Dock Badge & Live Dock Tab Cards (100% Real Forex Factory)
+    // v136.2 Update High-Impact News Dock Badge, Live Dock Tab Cards & 5-Minute Pre-News Auto Popup
     if (s.macro_news) {
       this._latestMacroNews = s.macro_news;
       this._latestNewsShield = s.news_shield || null;
       this._updateNewsDockBadge(s.macro_news, s.news_shield || null);
+      this._checkPreNewsAutoPopup(s.macro_news);
       const newsPane = document.getElementById('tabPaneNews');
       if (newsPane && newsPane.style.display === 'block' && !this.isDockCollapsed) {
         // Live-update telemetry cards without disturbing Calculator input
@@ -3346,6 +3379,194 @@ class App {
       this.toggleBottomDock(true);
     }
     this._stopNewsCountdownTicker();
+    this.dismissPreNewsAlertPopup();
+  }
+
+  // ===== v136.2 PRE-NEWS 5-MINUTE AUTO ALERT POPUP (ACROSS ALL 4 CHARTS: BOOKMAP, CLUSTER, FOOTPRINT, LILIN) =====
+  _playPreNewsChime() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const now = ctx.currentTime;
+      const playTone = (freq, startOffset, dur) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + startOffset);
+        gain.gain.setValueAtTime(0.001, now + startOffset);
+        gain.gain.exponentialRampToValueAtTime(0.14, now + startOffset + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + startOffset);
+        osc.stop(now + startOffset + dur + 0.02);
+      };
+      playTone(880, 0.0, 0.18);
+      playTone(1174.66, 0.20, 0.26);
+      setTimeout(() => { try { ctx.close(); } catch (e) {} }, 900);
+    } catch (e) {}
+  }
+
+  _checkPreNewsAutoPopup(mn) {
+    if (!mn || typeof mn !== 'object') return;
+    const nextEv = mn.next_event;
+    if (!nextEv || !nextEv.ts) return;
+    const slotTs = Math.floor(Number(nextEv.ts));
+    const nowSec = Math.floor(Date.now() / 1000);
+    const diffSec = slotTs - nowSec;
+
+    // Trigger window: 5 minutes (300s) BEFORE release through 2 minutes (-120s) AFTER release
+    if (diffSec <= 300 && diffSec >= -120) {
+      if (this._dismissedNewsSlotTs === slotTs && !this._preNewsPreviewMode) {
+        return;
+      }
+      this._preNewsPreviewMode = false;
+      this.showPreNewsAlertPopup(mn, false);
+      if (this._alertedNewsSlotTs !== slotTs) {
+        this._alertedNewsSlotTs = slotTs;
+        this._playPreNewsChime();
+      }
+    } else if (!this._preNewsPreviewMode) {
+      const pop = document.getElementById('preNewsAlertPopup');
+      if (pop && pop.style.display !== 'none') {
+        pop.style.display = 'none';
+      }
+    }
+  }
+
+  showPreNewsAlertPopup(mn, isPreview = false) {
+    const pop = document.getElementById('preNewsAlertPopup');
+    if (!pop || !mn) return;
+    const esc = (v) => this._escapeHtmlNews(v);
+    const nextEv = mn.next_event || (Array.isArray(mn.schedule) && mn.schedule[0]) || null;
+    if (!nextEv) return;
+
+    const cluster = mn.next_slot_cluster || null;
+    const snr = mn.nearest_snr || {};
+    const slotTs = Math.floor(Number(nextEv.ts || 0));
+    this._activePreNewsSlotTs = slotTs;
+    if (isPreview) {
+      this._preNewsPreviewMode = true;
+      this._playPreNewsChime();
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const diffSec = slotTs - nowSec;
+    const pad = (n) => (n < 10 ? '0' + n : String(n));
+
+    const elBadge = document.getElementById('preNewsPopBadge');
+    const elCount = document.getElementById('preNewsPopCountdown');
+    const elTitle = document.getElementById('preNewsPopTitle');
+    const elMeta = document.getElementById('preNewsPopMeta');
+    const elBiasBox = document.getElementById('preNewsPopBiasBox');
+    const elBiasBig = document.getElementById('preNewsPopBiasBig');
+    const elBiasSub = document.getElementById('preNewsPopBiasSub');
+    const elGuide = document.getElementById('preNewsPopGuide');
+    const elSnr = document.getElementById('preNewsPopSnr');
+    const elWarn = document.getElementById('preNewsPopWarning');
+
+    if (elBadge) {
+      elBadge.textContent = isPreview
+        ? '🔔 PRATONTON POPUP 5-MINIT PRA-NEWS (AUTO AKTIF 5M SEBELUM BERITA)'
+        : (diffSec > 0 ? '🚨 AMARAN HIGH-IMPACT USD — BERSEDIA!' : '🚨 BERITA HIGH-IMPACT USD SEDANG KELUAR!');
+    }
+    if (elCount) {
+      if (diffSec > 0 && diffSec <= 300) {
+        const m = Math.floor(diffSec / 60);
+        const s = diffSec % 60;
+        elCount.textContent = `⏳ ${pad(m)}:${pad(s)}`;
+      } else if (diffSec <= 0 && diffSec >= -120) {
+        elCount.textContent = `🚨 LIVE (+${Math.abs(diffSec)}s)`;
+      } else if (diffSec > 300) {
+        const h = Math.floor(diffSec / 3600);
+        const m = Math.floor((diffSec % 3600) / 60);
+        elCount.textContent = h > 0 ? `${h}j ${pad(m)}m lagi` : `${m}m lagi`;
+      } else {
+        elCount.textContent = 'SELESAI';
+      }
+    }
+
+    // Decide directional BUY / SELL verdict (Slot Cluster priority if multi-event, else single event)
+    const useCluster = Boolean(cluster && cluster.count >= 2);
+    const dir = useCluster ? (cluster.verdict || nextEv.pre_bias || 'BUY') : (nextEv.pre_bias || 'BUY');
+    const isBuy = (dir === 'BUY');
+    const isSell = (dir === 'SELL');
+
+    if (elTitle) {
+      elTitle.textContent = useCluster
+        ? `🔥 Slot ${cluster.time_myt} MYT (${cluster.count} Berita USD Serentak)`
+        : `🔥 ${nextEv.title}`;
+    }
+    if (elMeta) {
+      if (useCluster) {
+        elMeta.textContent = `${cluster.date_myt} • ${cluster.time_myt} MYT | ${(cluster.titles || []).join(' • ')}`;
+      } else {
+        elMeta.textContent = `${nextEv.date_myt} • ${nextEv.time_myt} MYT | Prev: ${nextEv.previous} | Forecast: ${nextEv.forecast}`;
+      }
+    }
+
+    if (elBiasBox && elBiasBig) {
+      if (isBuy) {
+        elBiasBox.style.background = 'linear-gradient(135deg, rgba(16,185,129,0.2), rgba(6,78,59,0.28))';
+        elBiasBox.style.borderColor = '#10b981';
+        elBiasBig.style.color = '#34d399';
+        elBiasBig.textContent = '🟢 ANALISIS PRA-BERITA: BUY XAUUSD';
+        pop.style.borderColor = '#10b981';
+      } else if (isSell) {
+        elBiasBox.style.background = 'linear-gradient(135deg, rgba(239,68,68,0.2), rgba(127,29,29,0.28))';
+        elBiasBox.style.borderColor = '#ef4444';
+        elBiasBig.style.color = '#f87171';
+        elBiasBig.textContent = '🔴 ANALISIS PRA-BERITA: SELL XAUUSD';
+        pop.style.borderColor = '#ef4444';
+      } else {
+        elBiasBox.style.background = 'linear-gradient(135deg, rgba(245,158,11,0.18), rgba(120,53,15,0.25))';
+        elBiasBox.style.borderColor = '#f59e0b';
+        elBiasBig.style.color = '#fde68a';
+        elBiasBig.textContent = '⚡ VOLATILITI TINGGI — TUNGGU ACTUAL';
+        pop.style.borderColor = '#f59e0b';
+      }
+    }
+    if (elBiasSub) {
+      elBiasSub.textContent = useCluster
+        ? `Konsensus Slot: ${cluster.verdict_label} • Sahkan arah dengan angka Actual & Orderflow Live.`
+        : (nextEv.pre_reason || 'Sahkan dengan angka Actual rasmi daripada Forex Factory.');
+    }
+    if (elGuide) {
+      const bc = nextEv.buy_cond || 'Data Lemah';
+      const sc = nextEv.sell_cond || 'Data Kukuh';
+      elGuide.innerHTML = `
+        <div style="color:#94a3b8; font-size:8.5px; font-weight:800; margin-bottom:2px;">PANDUAN ACTUAL (${esc(nextEv.title.slice(0, 16))}):</div>
+        <div style="color:#6ee7b7; font-weight:800;">🟢 BUY &nbsp;: ${esc(bc)}</div>
+        <div style="color:#fca5a5; font-weight:800; margin-top:2px;">🔴 SELL : ${esc(sc)}</div>
+      `;
+    }
+    if (elSnr) {
+      const r = snr.res;
+      const s = snr.sup;
+      const rTxt = r ? `<span style="color:#f87171; font-weight:800;">RES $${Number(r.price).toFixed(2)} (+${r.pips}p ${esc(r.tf)})</span>` : 'RES --';
+      const sTxt = s ? `<span style="color:#34d399; font-weight:800;">SUP $${Number(s.price).toFixed(2)} (-${s.pips}p ${esc(s.tf)})</span>` : 'SUP --';
+      elSnr.innerHTML = `🎯 Zon Sapuan SNR: ${rTxt} &nbsp;|&nbsp; ${sTxt} &nbsp;•&nbsp; <span style="color:#38bdf8;">❄️ Auto News Shield Aktif</span>`;
+    }
+    if (elWarn) {
+      if (useCluster && cluster.whipsaw_risk) {
+        elWarn.style.display = 'block';
+        elWarn.textContent = cluster.whipsaw_note || '⚠️ Risiko whipsaw tinggi — elak kejar lilin 10–15 saat pertama!';
+      } else {
+        elWarn.style.display = 'none';
+      }
+    }
+
+    pop.style.display = 'block';
+  }
+
+  dismissPreNewsAlertPopup() {
+    const pop = document.getElementById('preNewsAlertPopup');
+    if (pop) pop.style.display = 'none';
+    if (!this._preNewsPreviewMode && this._activePreNewsSlotTs) {
+      this._dismissedNewsSlotTs = this._activePreNewsSlotTs;
+    }
+    this._preNewsPreviewMode = false;
   }
 
   _startNewsCountdownTicker() {
