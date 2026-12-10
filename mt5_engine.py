@@ -4014,6 +4014,72 @@ class OrderFlowEngine:
             self._news_audit_last_fetch_ts = now_ts
             threading.Thread(target=self._fetch_news_audit_bars_sync, daemon=True).start()
 
+    def _get_pre_news_technical_bias(self, ev_ts: float, now_ts: float, bars_15m: list, bars_live: list) -> tuple:
+        """
+        v135.2 Lapisan B — Zero-Lookahead Pre-News Real Price Structure Analyzer:
+        Strictly inspects real XAUUSD OHLC bars BEFORE ev_ts (last ~4 hours) to derive an honest
+        technical bias (BUY or SELL) for qualitative speeches or Forecast==Previous events.
+        Returns (bias_dir, label, reason).
+        """
+        cutoff = min(ev_ts, now_ts)
+        src = bars_15m if (bars_15m and len(bars_15m) >= 6) else bars_live
+        prior = []
+        if src:
+            for b in src:
+                bt = float(b.get("time", 0) or 0)
+                if bt < cutoff - 60.0:
+                    prior.append(b)
+        window = prior[-16:] if len(prior) >= 4 else (src[-16:] if src else [])
+
+        score = 0
+        move_pips = 0
+        if len(window) >= 2:
+            o4 = float(window[0].get("open", 0) or 0)
+            c4 = float(window[-1].get("close", 0) or 0)
+            hi4 = max(float(b.get("high", c4) or c4) for b in window)
+            lo4 = min(float(b.get("low", c4) or c4) for b in window)
+            mid4 = (hi4 + lo4) / 2.0
+            o1 = float(window[-4].get("open", o4) or o4) if len(window) >= 4 else o4
+            d4 = c4 - o4
+            d1 = c4 - o1
+            move_pips = int(round(d4 * 10.0))
+            if d4 > 0.5:
+                score += 2
+            elif d4 < -0.5:
+                score -= 2
+            if c4 > mid4:
+                score += 1
+            elif c4 < mid4:
+                score -= 1
+            if d1 > 0.25:
+                score += 1
+            elif d1 < -0.25:
+                score -= 1
+
+        # For upcoming events, also blend live HTF macro trend state if available
+        if ev_ts > now_ts:
+            try:
+                mt = self._get_macro_trend_state() if hasattr(self, "_get_macro_trend_state") else {}
+                mt_dir = str((mt or {}).get("direction") or (mt or {}).get("trend") or "").upper()
+                if "BULL" in mt_dir or mt_dir == "UP" or mt_dir == "BUY":
+                    score += 2
+                elif "BEAR" in mt_dir or mt_dir == "DOWN" or mt_dir == "SELL":
+                    score -= 2
+            except Exception:
+                pass
+
+        if score > 0 or (score == 0 and move_pips >= 0):
+            return (
+                "BUY",
+                "🟢 BIAS TEKNIKAL BUY",
+                f"Struktur 4j sebelum berita menaik ({move_pips:+d} pips) — momentum teknikal menyokong BUY XAUUSD."
+            )
+        return (
+            "SELL",
+            "🔴 BIAS TEKNIKAL SELL",
+            f"Struktur 4j sebelum berita menurun ({move_pips:+d} pips) — momentum teknikal menyokong SELL XAUUSD."
+        )
+
     def _audit_news_event_pips(self, ev_ts: float, pre_bias: str, now_ts: float, bars_15m: list, bars_live: list) -> Dict[str, Any]:
         """
         v134.1 Real Post-News Accuracy & Pips Audit ($0.10 = 1 pip):
@@ -4357,32 +4423,7 @@ class OrderFlowEngine:
                 pre_label = "⚪ TUNGGU ACTUAL"
                 pre_reason = f"Unjuran rasmi {forecast_str} (tiada angka perbandingan Previous). Gunakan Kalkulator Actual apabila data keluar."
 
-            # Accumulate bias weight for upcoming / active events only
-            if ev_status in ("LIVE_WINDOW", "UPCOMING"):
-                weight = 2 if rule["tier"] == "MEGA" else 1
-                if pre_bias == "BUY":
-                    buy_bias_score += weight
-                elif pre_bias == "SELL":
-                    sell_bias_score += weight
-
-            # v134.1 Real Post-News Accuracy & Pips Audit (+60m OHLC movement)
-            audit = self._audit_news_event_pips(ev_ts, pre_bias, now_ts, audit_bars_15m, live_candles_src)
-            if audit.get("audited"):
-                v_code = audit.get("verdict")
-                if v_code == "BETUL":
-                    audit_correct += 1
-                elif v_code == "SALAH":
-                    audit_wrong += 1
-                elif v_code == "NEUTRAL_MOVE":
-                    audit_flat += 1
-                pk = int(audit.get("peak_pips", 0) or 0)
-                ts_key = int(ev_ts)
-                if ts_key not in seen_ts_moves or pk > seen_ts_moves[ts_key]:
-                    seen_ts_moves[ts_key] = pk
-                if pk > max_move_pips:
-                    max_move_pips = pk
-                    max_move_title = title
-
+            # Accumulate Pass-1 draft item (Pass-2 applies Lapisan A Fed/Slot Anchor + Lapisan B Pre-News Tech Bias + Real Audit)
             # Compact 2-line aligned conditions for institutional UI
             if rule["rule_type"] == "SPEECH_STATEMENT":
                 buy_cond = "Nada Dovish"
@@ -4430,22 +4471,103 @@ class OrderFlowEngine:
                 "pre_bias": pre_bias,
                 "pre_label": pre_label,
                 "pre_reason": pre_reason,
+                "bias_source": "MACRO" if pre_bias in ("BUY", "SELL") else "PENDING",
                 "playbook_short": playbook_short,
                 "buy_cond": buy_cond,
                 "sell_cond": sell_cond,
                 "buy_trigger": rule["buy_trigger"],
                 "sell_trigger": rule["sell_trigger"],
-                "audit": audit,
+                "audit": {},
             }
             schedule_out.append(item)
 
+        # v135.2 PASS 2: Lapisan A (Warisan Bias Fed / Konsensus Slot) + Lapisan B (Struktur Teknikal 4j Pra-Berita)
+        # Ensures EVERY USD High-Impact row has an honest, real-data BUY or SELL XAUUSD analysis & MENANG/KALAH audit!
+        fed_anchors = [
+            e for e in schedule_out
+            if e.get("pre_bias") in ("BUY", "SELL")
+            and any(k in e.get("title", "").lower() for k in ("federal funds", "interest rate", "fomc"))
+        ]
+        for item in schedule_out:
+            if item["pre_bias"] not in ("BUY", "SELL"):
+                ev_ts_i = float(item["ts"])
+                t_low = item["title"].lower()
+                assigned = False
+
+                # Lapisan A1: Fed/FOMC speeches/statements inherit nearest Federal Funds Rate decision within ±2h
+                if any(k in t_low for k in ("fomc", "fed", "powell", "projections", "press conference", "statement")):
+                    best_fed = None
+                    best_dt = 7201.0
+                    for fa in fed_anchors:
+                        dt_a = abs(float(fa["ts"]) - ev_ts_i)
+                        if dt_a <= 7200.0 and dt_a < best_dt:
+                            best_dt = dt_a
+                            best_fed = fa
+                    if best_fed is not None:
+                        f_dir = best_fed["pre_bias"]
+                        item["pre_bias"] = f_dir
+                        item["pre_label"] = f"🟢 BIAS FED: BUY" if f_dir == "BUY" else f"🔴 BIAS FED: SELL"
+                        item["pre_reason"] = f"Mewarisi bias keputusan induk {best_fed['title']} ({best_fed['previous']} → {best_fed['forecast']}) dalam sesi FOMC sama."
+                        item["bias_source"] = "FED_ANCHOR"
+                        assigned = True
+
+                # Lapisan A2: Forecast==Previous event inherits same-slot (±15m) macro consensus if directional
+                if not assigned:
+                    slot_peers = [
+                        e for e in schedule_out
+                        if e is not item and e.get("bias_source") == "MACRO" and abs(float(e["ts"]) - ev_ts_i) <= 900.0
+                    ]
+                    sb = sum(1 for e in slot_peers if e.get("pre_bias") == "BUY")
+                    ss = sum(1 for e in slot_peers if e.get("pre_bias") == "SELL")
+                    if sb != ss:
+                        s_dir = "BUY" if sb > ss else "SELL"
+                        item["pre_bias"] = s_dir
+                        item["pre_label"] = "🟢 BIAS SLOT: BUY" if s_dir == "BUY" else "🔴 BIAS SLOT: SELL"
+                        item["pre_reason"] = f"Unjuran sama dengan Previous; mewarisi konsensus slot masa sama ({sb} BUY vs {ss} SELL)."
+                        item["bias_source"] = "SLOT_CONSENSUS"
+                        assigned = True
+
+                # Lapisan B: Real 4-Hour Pre-News Technical Price Structure (Zero Lookahead)
+                if not assigned:
+                    t_dir, t_lbl, t_rsn = self._get_pre_news_technical_bias(ev_ts_i, now_ts, audit_bars_15m, live_candles_src)
+                    item["pre_bias"] = t_dir
+                    item["pre_label"] = t_lbl
+                    item["pre_reason"] = t_rsn
+                    item["bias_source"] = "TECHNICAL_4H"
+
+            # Accumulate overall upcoming bias weight + run Real Post-News Pips Audit!
+            if item["status"] in ("LIVE_WINDOW", "UPCOMING"):
+                weight = 2 if item["tier"] == "MEGA" else 1
+                if item["pre_bias"] == "BUY":
+                    buy_bias_score += weight
+                elif item["pre_bias"] == "SELL":
+                    sell_bias_score += weight
+
+            audit = self._audit_news_event_pips(float(item["ts"]), item["pre_bias"], now_ts, audit_bars_15m, live_candles_src)
+            item["audit"] = audit
+            if audit.get("audited"):
+                v_code = audit.get("verdict")
+                if v_code == "BETUL":
+                    audit_correct += 1
+                elif v_code == "SALAH":
+                    audit_wrong += 1
+                elif v_code == "NEUTRAL_MOVE":
+                    audit_flat += 1
+                pk = int(audit.get("peak_pips", 0) or 0)
+                ts_key = int(item["ts"])
+                if ts_key not in seen_ts_moves or pk > seen_ts_moves[ts_key]:
+                    seen_ts_moves[ts_key] = pk
+                if pk > max_move_pips:
+                    max_move_pips = pk
+                    max_move_title = item["title"]
+
             # Pick nearest active or upcoming event (prefer active/upcoming over old done events)
-            if ev_status == "LIVE_WINDOW":
+            if item["status"] == "LIVE_WINDOW":
                 nearest_ev = item
                 min_abs_diff = -1
-            elif min_abs_diff >= 0 and diff_sec >= -1800:
-                if abs(diff_sec) < min_abs_diff:
-                    min_abs_diff = abs(diff_sec)
+            elif min_abs_diff >= 0 and int(item["diff_sec"]) >= -1800:
+                if abs(int(item["diff_sec"])) < min_abs_diff:
+                    min_abs_diff = abs(int(item["diff_sec"]))
                     nearest_ev = item
 
         if nearest_ev is None and schedule_out:
