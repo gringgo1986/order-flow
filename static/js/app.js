@@ -62,6 +62,9 @@ class App {
       const t = String(sig.type || sig.badge || '').toUpperCase();
       return t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
+    this._tfCandleCache = {};
+    this._tfFetchController = null;
+    this._tfSwitchSeq = 0;
     this._lastAutoSignalTime = 0;
 
     this.needsRedraw = true;
@@ -3031,20 +3034,66 @@ class App {
   }
 
   async loadHistoricalCandles(tf) {
+    const activeTf = String(tf || this.currentTimeframe || 'M1').toUpperCase();
+    const mySeq = ++this._tfSwitchSeq;
+    const ttlMap = { M1: 15000, M5: 30000, M15: 60000, M30: 90000, H1: 180000, H4: 300000, H8: 300000, D1: 450000 };
+    const ttlMs = ttlMap[activeTf] || 60000;
+    const nowMs = Date.now();
+
+    const applyCandles = (bars) => {
+      if (!Array.isArray(bars) || bars.length === 0) return;
+      // Patch live market price onto the latest candle immediately so cached TF switches are 100% real-time!
+      const liveP = Number((this.latestSnapshot && (this.latestSnapshot.last_price || this.latestSnapshot.bid)) || 0);
+      if (liveP > 100) {
+        const lastB = { ...bars[bars.length - 1] };
+        lastB.close = liveP;
+        if (liveP > lastB.high) lastB.high = liveP;
+        if (liveP < lastB.low) lastB.low = liveP;
+        bars = [...bars.slice(0, -1), lastB];
+      }
+      if (this.footprint) this.footprint.setHistoricalCandles(bars);
+      if (this.bookmap && typeof this.bookmap.setHistoricalCandles === 'function') {
+        this.bookmap.setHistoricalCandles(bars);
+      }
+      if (window.tradingViewChartManager) window.tradingViewChartManager.setHistoricalData(bars);
+      this._updateReplayHUD();
+      if (this.latestSnapshot) {
+        try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
+        try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
+      }
+    };
+
+    // 1. INSTANT (< 5ms) Browser RAM Cache Hit!
+    const cached = this._tfCandleCache && this._tfCandleCache[activeTf];
+    if (cached && Array.isArray(cached.candles) && cached.candles.length > 0) {
+      applyCandles(cached.candles);
+      if ((nowMs - cached.ts) < ttlMs) {
+        return; // Fresh cache — zero network wait!
+      }
+    }
+
+    // 2. Abort any older in-flight TF fetch (prevents rapid-click race conditions!)
+    if (this._tfFetchController) {
+      try { this._tfFetchController.abort(); } catch (e) {}
+    }
+    const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    this._tfFetchController = ctrl;
+
     try {
-      const activeTf = tf || this.currentTimeframe || 'M1';
-      const res = await fetch(`/api/history?limit=1000&tf=${activeTf}`);
+      const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
+      const res = await fetch(`/api/history?limit=180&tf=${activeTf}`, fetchOpts);
       if (!res.ok) return;
       const data = await res.json();
-      if (data && data.candles) {
-        if (this.footprint) this.footprint.setHistoricalCandles(data.candles);
-        if (this.bookmap && typeof this.bookmap.setHistoricalCandles === 'function') {
-          this.bookmap.setHistoricalCandles(data.candles);
+      if (data && Array.isArray(data.candles) && data.candles.length > 0) {
+        if (!this._tfCandleCache) this._tfCandleCache = {};
+        this._tfCandleCache[activeTf] = { ts: Date.now(), candles: data.candles };
+        // Only paint if user hasn't already switched to another timeframe!
+        if (mySeq === this._tfSwitchSeq && String(this.currentTimeframe || 'M1').toUpperCase() === activeTf) {
+          applyCandles(data.candles);
         }
-        if (window.tradingViewChartManager) window.tradingViewChartManager.setHistoricalData(data.candles);
-        this._updateReplayHUD();
       }
     } catch (e) {
+      if (e && e.name === 'AbortError') return;
       console.warn('[History] Error loading candles:', e);
     }
   }
