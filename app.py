@@ -477,7 +477,8 @@ async def keep_alive_cloud_pinger():
     ]
     cycle = 0
     while True:
-        await asyncio.sleep(10)
+        # v133.8 Ultra-Low-CPU: 30s peer sync interval (was 10s -> 67% fewer full JSON peer transfers!)
+        await asyncio.sleep(30)
         cycle += 1
         try:
             await asyncio.to_thread(_run_peer_and_github_sync_Cycle, cycle, is_hostless_master, master_urls, all_peers)
@@ -486,8 +487,8 @@ async def keep_alive_cloud_pinger():
 
 
 _SNAP_CACHE = {
-    "ts": 0.0, "json": "", "nosig_json": "",
-    "init_ts": 0.0, "init_json": "", "init_nosig_json": "",
+    "ts": 0.0, "snap": None, "json": "", "nosig_json": "",
+    "init_ts": 0.0, "init_snap": None, "init_json": "", "init_nosig_json": "",
 }
 
 def _user_has_signal_access(user: Optional[dict]) -> bool:
@@ -514,40 +515,49 @@ def _build_nosig_snapshot_dict(snap: dict) -> dict:
     return ns
 
 def _get_cached_snapshot_json(initial: bool = False, allow_signals: bool = True) -> str:
-    """v126.0 + v133.0: Thread-safe 350ms JSON snapshot cache (full vs zero-signal per-user tier)."""
+    """v133.8 Ultra-Low-CPU: 500ms JSON snapshot cache with LAZY nosig serialization (only builds nosig JSON if needed!)."""
     now_t = time.time()
     if initial:
-        if _SNAP_CACHE["init_json"] and (now_t - _SNAP_CACHE["init_ts"]) < 0.45:
-            return _SNAP_CACHE["init_json"] if allow_signals else _SNAP_CACHE["init_nosig_json"]
-        snap = engine.get_full_snapshot(initial=True)
+        if _SNAP_CACHE["init_snap"] is None or (now_t - _SNAP_CACHE["init_ts"]) >= 0.70:
+            snap = engine.get_full_snapshot(initial=True)
+            snap["user_allow_signals"] = True
+            _SNAP_CACHE["init_ts"] = now_t
+            _SNAP_CACHE["init_snap"] = snap
+            _SNAP_CACHE["init_json"] = ""
+            _SNAP_CACHE["init_nosig_json"] = ""
+        if allow_signals:
+            if not _SNAP_CACHE["init_json"]:
+                _SNAP_CACHE["init_json"] = json.dumps(_SNAP_CACHE["init_snap"])
+            return _SNAP_CACHE["init_json"]
+        if not _SNAP_CACHE["init_nosig_json"]:
+            _SNAP_CACHE["init_nosig_json"] = json.dumps(_build_nosig_snapshot_dict(_SNAP_CACHE["init_snap"]))
+        return _SNAP_CACHE["init_nosig_json"]
+
+    if _SNAP_CACHE["snap"] is None or (now_t - _SNAP_CACHE["ts"]) >= 0.50:
+        snap = engine.get_full_snapshot(initial=False)
         snap["user_allow_signals"] = True
-        txt = json.dumps(snap)
-        nosig_txt = json.dumps(_build_nosig_snapshot_dict(snap))
-        _SNAP_CACHE["init_ts"] = now_t
-        _SNAP_CACHE["init_json"] = txt
-        _SNAP_CACHE["init_nosig_json"] = nosig_txt
-        return txt if allow_signals else nosig_txt
-    if _SNAP_CACHE["json"] and (now_t - _SNAP_CACHE["ts"]) < 0.35:
-        return _SNAP_CACHE["json"] if allow_signals else _SNAP_CACHE["nosig_json"]
-    snap = engine.get_full_snapshot(initial=False)
-    snap["user_allow_signals"] = True
-    txt = json.dumps(snap)
-    nosig_txt = json.dumps(_build_nosig_snapshot_dict(snap))
-    _SNAP_CACHE["ts"] = now_t
-    _SNAP_CACHE["json"] = txt
-    _SNAP_CACHE["nosig_json"] = nosig_txt
-    return txt if allow_signals else nosig_txt
+        _SNAP_CACHE["ts"] = now_t
+        _SNAP_CACHE["snap"] = snap
+        _SNAP_CACHE["json"] = ""
+        _SNAP_CACHE["nosig_json"] = ""
+    if allow_signals:
+        if not _SNAP_CACHE["json"]:
+            _SNAP_CACHE["json"] = json.dumps(_SNAP_CACHE["snap"])
+        return _SNAP_CACHE["json"]
+    if not _SNAP_CACHE["nosig_json"]:
+        _SNAP_CACHE["nosig_json"] = json.dumps(_build_nosig_snapshot_dict(_SNAP_CACHE["snap"]))
+    return _SNAP_CACHE["nosig_json"]
 
 
 async def background_tick_stream():
-    """Background loop polling MT5 or simulator and broadcasting snapshots (v109.1 Low-CPU Fast-HTTP Optimized)"""
+    """Background loop polling MT5 or simulator and broadcasting snapshots (v133.8 Ultra-Low-CPU Adaptive Idle Mode)"""
     _last_sig_eval_ts = 0.0
     while True:
         try:
             engine.poll_feed()
-            # 24/7 Autonomous Master Engine: Evaluate signals once every 1.0s (saves 75% CPU on 50%-vCPU Enzonic so /login is instant!)
+            # 24/7 Autonomous Master Engine: Evaluate signals once every 1.5s (100% live 24/7 with minimal CPU!)
             now_loop_ts = time.time()
-            if now_loop_ts - _last_sig_eval_ts >= 1.0:
+            if now_loop_ts - _last_sig_eval_ts >= 1.5:
                 _last_sig_eval_ts = now_loop_ts
                 try:
                     engine._evaluate_bookmap_signals()
@@ -557,15 +567,18 @@ async def background_tick_stream():
             if connected_clients:
                 global _last_session_audit_ts
                 now_ts = time.time()
-                do_audit = (now_ts - _last_session_audit_ts >= 5.0)
+                do_audit = (now_ts - _last_session_audit_ts >= 6.0)
                 if do_audit:
                     _last_session_audit_ts = now_ts
 
-                # v126.0 + v133.0: Cached dual JSON payloads (full vs zero-signal for signal-disabled users)
-                payload_text_full = _get_cached_snapshot_json(initial=False, allow_signals=True)
-                payload_text_nosig = _get_cached_snapshot_json(initial=False, allow_signals=False)
+                # v133.8 Ultra-Low-CPU: Only build nosig payload if at least 1 connected client actually has signals OFF!
+                clients_snap = list(connected_clients)
+                need_full = any((client_sessions.get(c) or {}).get("allow_signals", True) for c in clients_snap)
+                need_nosig = any(not (client_sessions.get(c) or {}).get("allow_signals", True) for c in clients_snap)
+                payload_text_full = _get_cached_snapshot_json(initial=False, allow_signals=True) if need_full else ""
+                payload_text_nosig = _get_cached_snapshot_json(initial=False, allow_signals=False) if need_nosig else ""
                 dead_clients = set()
-                for client in list(connected_clients):
+                for client in clients_snap:
                     try:
                         c_meta = client_sessions.get(client) or {}
                         if do_audit and c_meta.get("session_id"):
@@ -579,7 +592,14 @@ async def background_tick_stream():
                                 continue
                             c_meta["allow_signals"] = _user_has_signal_access(valid_u)
                         allow_sig = c_meta.get("allow_signals", True)
-                        await client.send_text(payload_text_full if allow_sig else payload_text_nosig)
+                        if allow_sig:
+                            if not payload_text_full:
+                                payload_text_full = _get_cached_snapshot_json(initial=False, allow_signals=True)
+                            await client.send_text(payload_text_full)
+                        else:
+                            if not payload_text_nosig:
+                                payload_text_nosig = _get_cached_snapshot_json(initial=False, allow_signals=False)
+                            await client.send_text(payload_text_nosig)
                     except Exception:
                         dead_clients.add(client)
                 for dead in dead_clients:
@@ -587,8 +607,9 @@ async def background_tick_stream():
                     client_sessions.pop(dead, None)
         except Exception as e:
             print(f"[Loop Error] {e}")
-            
-        await asyncio.sleep(0.40) # v126.0: Ultra-smooth stream with 30% extra CPU headroom on Enzonic 50%-vCPU!
+
+        # v133.8 Adaptive Idle Throttle: 0.55s silky stream when users online, 1.20s ultra-low-CPU idle when 0 users online!
+        await asyncio.sleep(0.55 if connected_clients else 1.20)
 
 # --- Authentication & Membership SaaS Endpoints ---
 
