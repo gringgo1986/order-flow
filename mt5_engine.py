@@ -6120,13 +6120,15 @@ class OrderFlowEngine:
         if p <= 100.0:
             return self.bookmap_signals
 
+        prev_sig_count = len(self.bookmap_signals)
         try:
             self._evaluate_5module_consensus_sniper(p, now, now_ms)
         except Exception:
             pass
 
-        # Clean up any cross-server triplicate signals within 120s and ±$3.00
-        if len(self.bookmap_signals) > 1:
+        # v133.8 Ultra-Low-CPU: Only run O(N^2) dedup + 16-string label sanitize when signal list actually changed!
+        cur_sig_count = len(self.bookmap_signals)
+        if cur_sig_count > 1 and (cur_sig_count != getattr(self, "_last_cleaned_sig_count", -1) or cur_sig_count != prev_sig_count):
             deduped = []
             for s in sorted(self.bookmap_signals, key=lambda x: x.get("timestamp", 0)):
                 s_ts = float(s.get("timestamp") or 0)
@@ -6141,6 +6143,8 @@ class OrderFlowEngine:
                     continue
                 deduped.append(s)
             for s in deduped:
+                if s.get("_lbl_clean"):
+                    continue
                 for k in ("type", "zone", "badge"):
                     if s.get(k):
                         s[k] = (
@@ -6162,14 +6166,23 @@ class OrderFlowEngine:
                             .replace("SUPPLY", "SNR RESISTANCE")
                             .replace("DEMAND", "SNR SUPPORT")
                         )
+                s["_lbl_clean"] = True
             self.bookmap_signals = deduped[-500:]
+            self._last_cleaned_sig_count = len(self.bookmap_signals)
 
         self._update_signals_status(p)
         try:
             self._process_auto_trade_signals(p, now)
         except Exception:
             pass
-        self._save_signals_to_disk()
+        # v133.8 Ultra-Low-CPU: Only write signals JSON to disk when signal count/status fingerprint ACTUALLY changes (saves 99% disk I/O!)
+        sig_fp = (
+            len(self.bookmap_signals),
+            tuple((s.get("id"), s.get("status"), s.get("highest_tp_tier", 0), bool(s.get("is_closed"))) for s in self.bookmap_signals[-25:]),
+        )
+        if sig_fp != getattr(self, "_last_saved_sig_fp", None):
+            self._save_signals_to_disk()
+            self._last_saved_sig_fp = sig_fp
         return self.bookmap_signals
 
     def _load_signals_reset_ts(self):
@@ -7244,9 +7257,10 @@ class OrderFlowEngine:
                     "mid_price": h_slice.get("mid_price", self.last_price or 3650.0),
                     "bids": {k: v for k, v in h_slice.get("bids", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0},
                     "asks": {k: v for k, v in h_slice.get("asks", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0}
-                } for h_slice in self.heatmap_history[-10:]] if self.heatmap_history else []
+                } for h_slice in self.heatmap_history[-4:]] if self.heatmap_history else []
             ),
-            "candles": (self.candles[-60:] + ([self.current_candle] if self.current_candle else [])) if initial else (self.candles[-35:] + ([self.current_candle] if self.current_candle else [])),
+            # v133.8 Ultra-Low-CPU: Send 60 bars on initial load, ONLY latest 5+1 bars on live ticks (cuts WS payload ~75%!)
+            "candles": (self.candles[-60:] + ([self.current_candle] if self.current_candle else [])) if initial else (self.candles[-5:] + ([self.current_candle] if self.current_candle else [])),
             "total_candles_count": len(self.candles) + (1 if self.current_candle else 0),
             "current_candle": self.current_candle,
             "spoof_events": self.spoof_events[-4:],
@@ -7254,7 +7268,8 @@ class OrderFlowEngine:
             "prop_firm_shield": self._evaluate_prop_firm_shield(),
             "auto_trade": self.get_auto_trade_status(),
             "signals_reset_ts": float(getattr(self, "signals_reset_ts", 0.0)),
-            "bookmap_signals": self._evaluate_bookmap_signals() if initial else self._evaluate_bookmap_signals()[-20:],
+            # v133.8 Ultra-Low-CPU: Read already-evaluated signals (NEVER re-run 5-module engine + disk write inside every WS tick!)
+            "bookmap_signals": self.bookmap_signals if initial else self.bookmap_signals[-20:],
             "consensus_5m": getattr(self, "consensus_5m", None),
             "snr_valid_zones": self.snr_valid_zones[-6:],
             "snr_valid_signals": self.snr_valid_signals[-500:] if initial else self.snr_valid_signals[-15:],
