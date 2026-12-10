@@ -3495,6 +3495,34 @@ class App {
       elRules.innerHTML = mn.orderflow_rules.map((r) => `<li>${esc(r)}</li>`).join('');
     }
 
+    // v134.1 Weekly Accuracy & Pips Scorecard
+    const acc = mn.accuracy_summary || {};
+    const elAccScore = document.getElementById('newsAccScore');
+    const elAccAvg = document.getElementById('newsAccAvgPips');
+    const elAccMax = document.getElementById('newsAccMaxPips');
+    if (elAccScore) {
+      const evCnt = Number(acc.evaluated || 0);
+      if (evCnt > 0) {
+        const wr = Number(acc.win_rate || 0);
+        elAccScore.textContent = `${acc.correct || 0} BETUL / ${acc.wrong || 0} SALAH (${wr.toFixed(0)}%)`;
+        elAccScore.style.color = wr >= 60 ? '#34d399' : (wr >= 45 ? '#fbbf24' : '#f87171');
+      } else if (Number(acc.audited_events || 0) > 0) {
+        elAccScore.textContent = `${acc.audited_events} Acara Diaudit (Volatil / Neutral)`;
+        elAccScore.style.color = '#fbbf24';
+      } else {
+        elAccScore.textContent = 'Menanti berita selesai untuk diaudit';
+        elAccScore.style.color = '#94a3b8';
+      }
+    }
+    if (elAccAvg) {
+      elAccAvg.textContent = Number(acc.avg_move_pips || 0) > 0 ? `±${acc.avg_move_pips} pips / acara` : 'Belum ada data';
+    }
+    if (elAccMax) {
+      elAccMax.textContent = Number(acc.max_move_pips || 0) > 0
+        ? `${acc.max_move_pips} pips (${acc.max_move_title || 'USD News'})`
+        : 'Menanti berita selesai';
+    }
+
     if (!rebuildTable) return;
 
     const schedule = Array.isArray(mn.schedule) ? mn.schedule : [];
@@ -3528,7 +3556,7 @@ class App {
     const tbody = document.getElementById('newsTableBody');
     if (!tbody) return;
     if (schedule.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#94a3b8;">Tiada acara USD High-Impact ditemui dalam suapan Forex Factory minggu ini. Klik <b>🔄 Muat Semula</b> untuk cuba lagi.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">Tiada acara USD High-Impact ditemui dalam suapan Forex Factory minggu ini. Klik <b>🔄 Muat Semula</b> untuk cuba lagi.</td></tr>';
       return;
     }
 
@@ -3539,7 +3567,7 @@ class App {
         ? 'background:rgba(239,68,68,0.14); border-left:3px solid #ef4444;'
         : (ev.is_today
             ? 'background:rgba(56,189,248,0.06); border-left:3px solid #38bdf8;'
-            : (isDone ? 'opacity:0.62;' : ''));
+            : (isDone ? 'opacity:0.78;' : ''));
       let biasColor = '#cbd5e1';
       let biasBg = 'rgba(148,163,184,0.14)';
       if (ev.pre_bias === 'BUY') {
@@ -3559,6 +3587,32 @@ class App {
       const clickAttr = canCalc ? `data-news-id="${esc(ev.id)}" style="cursor:pointer; border-bottom:1px solid #1e293b; ${rowBg}" title="Klik untuk pilih acara ini dalam Kalkulator Actual"` : `style="border-bottom:1px solid #1e293b; ${rowBg}"`;
       const statusColor = isLive ? '#f87171' : (ev.status === 'UPCOMING' ? '#38bdf8' : '#94a3b8');
 
+      // v134.1 Audit Verdict & Exact Pips Moved cell
+      const aud = ev.audit || {};
+      let audColor = '#94a3b8';
+      let audBg = 'rgba(148,163,184,0.12)';
+      if (aud.verdict === 'BETUL') {
+        audColor = '#34d399';
+        audBg = 'rgba(16,185,129,0.22)';
+      } else if (aud.verdict === 'SALAH') {
+        audColor = '#fb7185';
+        audBg = 'rgba(244,63,94,0.22)';
+      } else if (aud.verdict === 'INFO') {
+        audColor = aud.actual_dir === 'BUY' ? '#34d399' : (aud.actual_dir === 'SELL' ? '#f87171' : '#fbbf24');
+        audBg = aud.actual_dir === 'BUY' ? 'rgba(16,185,129,0.14)' : (aud.actual_dir === 'SELL' ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.16)');
+      } else if (aud.verdict === 'NEUTRAL_MOVE') {
+        audColor = '#fbbf24';
+        audBg = 'rgba(245,158,11,0.16)';
+      }
+      const pipsColor = aud.actual_dir === 'BUY' ? '#34d399' : (aud.actual_dir === 'SELL' ? '#f87171' : '#cbd5e1');
+      const auditCellHtml = aud.audited
+        ? `
+          <span style="display:inline-block; background:${audBg}; color:${audColor}; border:1px solid ${audColor}66; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:900; white-space:nowrap;">${esc(aud.verdict_label)}</span>
+          <div style="color:${pipsColor}; font-family:var(--font-mono); font-size:10.5px; font-weight:900; margin-top:3px; white-space:nowrap;">${esc(aud.pips_text)}</div>
+          <div style="color:#94a3b8; font-family:var(--font-mono); font-size:9px; white-space:nowrap;">${esc(aud.price_text)}</div>
+        `
+        : `<span style="color:#64748b; font-size:10px; font-weight:700;">${esc(aud.verdict_label || '⏳ MENANTI')}</span>`;
+
       return `
         <tr ${clickAttr}>
           <td style="padding:8px 9px; font-family:var(--font-mono); white-space:nowrap;">
@@ -3574,6 +3628,7 @@ class App {
           <td style="padding:8px 9px;">
             <span style="display:inline-block; background:${biasBg}; color:${biasColor}; border:1px solid ${biasColor}55; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:900; white-space:nowrap;">${esc(ev.pre_label)}</span>
           </td>
+          <td style="padding:8px 9px;">${auditCellHtml}</td>
           <td style="padding:8px 9px; color:#cbd5e1; font-size:10px; line-height:1.35;">${esc(ev.playbook_short)}</td>
           <td style="padding:8px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; color:${statusColor}; white-space:nowrap;">${esc(ev.countdown_text)}</td>
         </tr>
