@@ -213,33 +213,12 @@ class App {
       });
     });
 
-    // Dock Tabs
-    document.querySelectorAll('.dock-tab').forEach(tab => {
+    // v136.0 Unified Bottom Dock Tabs (Rekod Signal | ADMIN | NEWS — All docked inside #bottomDock, zero blocking popups!)
+    document.querySelectorAll('.dock-tab[data-tab]').forEach(tab => {
       tab.addEventListener('click', () => {
-        document.querySelectorAll('.dock-tab').forEach(t => t.classList.remove('active'));
-        tab.classList.add('active');
-        this.activeDockTab = tab.dataset.tab;
-        
-        // Auto-expand dock if user clicks a tab while collapsed
-        if (this.isDockCollapsed) {
-          this.toggleBottomDock(false);
-        }
-        
-        const elPos = document.getElementById('tabPanePositions');
-        const elTape = document.getElementById('tabPaneTape');
-        const elIns = document.getElementById('tabPaneInsights');
-        const elSig = document.getElementById('tabPaneSignals');
-        const tapeFilterGroup = document.getElementById('tapeFilterGroup');
-        if (elPos) elPos.style.display = this.activeDockTab === 'positions' ? 'block' : 'none';
-        if (elTape) elTape.style.display = this.activeDockTab === 'tape' ? 'block' : 'none';
-        if (elIns) elIns.style.display = this.activeDockTab === 'insights' ? 'block' : 'none';
-        if (elSig) elSig.style.display = this.activeDockTab === 'signals' ? 'block' : 'none';
-        if (tapeFilterGroup) tapeFilterGroup.style.display = this.activeDockTab === 'tape' ? 'inline-flex' : 'none';
-        if (this.activeDockTab === 'tape' && this.latestSnapshot) {
-          this._renderTape(this.latestSnapshot.trades || []);
-        } else if (this.activeDockTab === 'signals' && this._renderSignalsJournal) {
-          this._renderSignalsJournal(true);
-        }
+        const targetTab = tab.dataset.tab;
+        if (!targetTab) return;
+        this.switchDockTab(targetTab, true);
       });
     });
 
@@ -1271,25 +1250,7 @@ class App {
     if (btnOpenAdmin) {
       btnOpenAdmin.addEventListener('click', () => this.openAdminModal());
     }
-    const btnAdminDock = document.getElementById('btnAdminDock');
-    if (btnAdminDock) {
-      btnAdminDock.addEventListener('click', () => this.openAdminModal());
-    }
-    // v134.0 Modul News XAUUSD (Forex Factory Live)
-    const btnNewsDock = document.getElementById('btnNewsDock');
-    if (btnNewsDock) {
-      btnNewsDock.addEventListener('click', () => this.openNewsModal());
-    }
-    const btnCloseNewsModal = document.getElementById('btnCloseNewsModal');
-    if (btnCloseNewsModal) {
-      btnCloseNewsModal.addEventListener('click', () => this.closeNewsModal());
-    }
-    const newsModalEl = document.getElementById('newsModal');
-    if (newsModalEl) {
-      newsModalEl.addEventListener('click', (e) => {
-        if (e.target === newsModalEl) this.closeNewsModal();
-      });
-    }
+    // v136.0: btnAdminDock & btnNewsDock now handled natively via .dock-tab[data-tab] -> switchDockTab()
     const btnRefreshNews = document.getElementById('btnRefreshNews');
     if (btnRefreshNews) {
       btnRefreshNews.addEventListener('click', () => this.fetchMacroNews(true));
@@ -2184,13 +2145,13 @@ class App {
     if (this.elTickCadence) {
       this.elTickCadence.textContent = s.feed_source === 'swissquote' ? '1s SWISSQUOTE' : '1s MT5 BROKER';
     }
-    // v134.0 Update High-Impact News Dock Badge & Live Modal Cards (100% Real Forex Factory)
+    // v136.0 Update High-Impact News Dock Badge & Live Dock Tab Cards (100% Real Forex Factory)
     if (s.macro_news) {
       this._latestMacroNews = s.macro_news;
       this._latestNewsShield = s.news_shield || null;
       this._updateNewsDockBadge(s.macro_news, s.news_shield || null);
-      const newsModal = document.getElementById('newsModal');
-      if (newsModal && newsModal.style.display === 'flex') {
+      const newsPane = document.getElementById('tabPaneNews');
+      if (newsPane && newsPane.style.display === 'block' && !this.isDockCollapsed) {
         // Live-update telemetry cards without disturbing Calculator input
         this.renderMacroNewsModal(s.macro_news, false);
       }
@@ -2694,27 +2655,21 @@ class App {
   }
 
   toggleBottomDock(collapse) {
-    if (!collapse && this.userAllowSignals === false) {
-      collapse = true;
+    // v136.0: Signal-OFF users can still open bottom dock for NEWS tab (auto-redirects from signals -> news)
+    if (!collapse && this.userAllowSignals === false && (!this.activeDockTab || this.activeDockTab === 'signals')) {
+      this.activeDockTab = 'news';
+      this.switchDockTab('news', false);
     }
     this.isDockCollapsed = collapse;
     const ws = document.querySelector('.main-workspace');
     if (ws) {
       ws.classList.toggle('dock-collapsed', this.isDockCollapsed);
     }
-    // Feature 6: Tape Min Lot Filter
-    this.tapeMinLot = 0.0;
-    document.querySelectorAll('.tape-filter-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tape-filter-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        this.tapeMinLot = parseFloat(btn.dataset.minlot) || 0.0;
-        if (this.latestSnapshot) {
-          this._renderTape(this.latestSnapshot.trades || []);
-        }
-      });
-    });
-
+    if (this.isDockCollapsed) {
+      this._stopNewsCountdownTicker();
+    } else if (this.activeDockTab === 'news') {
+      this._startNewsCountdownTicker();
+    }
     if (this.btnToggleDock) {
       this.btnToggleDock.textContent = this.isDockCollapsed ? '▲' : '▼';
     }
@@ -3207,10 +3162,17 @@ class App {
       if (elTabSig) elTabSig.style.display = 'none';
       if (elSelSig) elSelSig.style.display = 'none';
       if (elPaneSig) elPaneSig.style.display = 'none';
-      if (elExpDock) elExpDock.style.display = 'none';
-      if (elTogDock) elTogDock.style.display = 'none';
-      if (elDragH) elDragH.style.display = 'none';
-      if (!this.isDockCollapsed) this.toggleBottomDock(true);
+      // v136.0: Keep dock expand/toggle/drag controls visible so Signal-OFF users can still open 📰 NEWS tab!
+      if (elExpDock) elExpDock.style.display = '';
+      if (elTogDock) elTogDock.style.display = '';
+      if (elDragH) elDragH.style.display = '';
+      if (!this.activeDockTab || this.activeDockTab === 'signals') {
+        this.activeDockTab = 'news';
+        const elPaneNews = document.getElementById('tabPaneNews');
+        if (elPaneNews) elPaneNews.style.display = 'block';
+        document.querySelectorAll('.dock-tab[data-tab]').forEach(t => t.classList.toggle('active', t.dataset.tab === 'news'));
+        if (!this.isDockCollapsed) this.toggleBottomDock(true);
+      }
       this.signalsList = [];
       if (this.bookmap) {
         this.bookmap._bmSignalsHistory = [];
@@ -3229,7 +3191,7 @@ class App {
     } else {
       if (elTabSig) elTabSig.style.display = '';
       if (elSelSig) elSelSig.style.display = '';
-      if (elPaneSig) elPaneSig.style.display = 'block';
+      if (elPaneSig) elPaneSig.style.display = (!this.activeDockTab || this.activeDockTab === 'signals') ? 'block' : 'none';
       if (elExpDock) elExpDock.style.display = '';
       if (elTogDock) elTogDock.style.display = '';
       if (elDragH) elDragH.style.display = '';
@@ -3317,35 +3279,72 @@ class App {
     }
   }
 
-  openAdminModal() {
-    const modal = document.getElementById('adminModal');
-    if (modal) {
-      modal.style.display = 'flex';
-      this.loadAdminUsers();
+  // ===== v136.0 UNIFIED DOCK TAB SWITCHER (REKOD SIGNAL | ADMIN | NEWS — ZERO BLOCKING POPUPS!) =====
+  switchDockTab(tabName, autoExpand = true) {
+    let target = String(tabName || 'signals').toLowerCase();
+    if (target === 'signals' && this.userAllowSignals === false) {
+      target = 'news';
     }
+    if (target === 'admin' && (!this.currentUser || this.currentUser.role !== 'admin')) {
+      return;
+    }
+
+    // Toggle collapse if user clicks the ALREADY-ACTIVE tab while dock is open? Keep intuitive: open if collapsed!
+    this.activeDockTab = target;
+    document.querySelectorAll('.dock-tab[data-tab]').forEach((t) => {
+      t.classList.toggle('active', t.dataset.tab === target);
+    });
+
+    const elSig = document.getElementById('tabPaneSignals');
+    const elAdmin = document.getElementById('tabPaneAdmin');
+    const elNews = document.getElementById('tabPaneNews');
+    if (elSig) elSig.style.display = (target === 'signals' && this.userAllowSignals !== false) ? 'block' : 'none';
+    if (elAdmin) elAdmin.style.display = target === 'admin' ? 'block' : 'none';
+    if (elNews) elNews.style.display = target === 'news' ? 'block' : 'none';
+
+    // Reset dock scroll to top when switching tabs
+    const dockContent = document.querySelector('#bottomDock .dock-content');
+    if (dockContent) dockContent.scrollTop = 0;
+
+    if (autoExpand && this.isDockCollapsed) {
+      this.toggleBottomDock(false);
+    }
+
+    if (target === 'signals') {
+      this._stopNewsCountdownTicker();
+      if (this._renderSignalsJournal) this._renderSignalsJournal(true);
+    } else if (target === 'admin') {
+      this._stopNewsCountdownTicker();
+      this.loadAdminUsers();
+    } else if (target === 'news') {
+      if (!this._newsFilterTab) this._newsFilterTab = 'UPCOMING';
+      if (this._latestMacroNews) {
+        this.renderMacroNewsModal(this._latestMacroNews, true);
+      }
+      this._startNewsCountdownTicker();
+      this.fetchMacroNews(false);
+    }
+  }
+
+  openAdminModal() {
+    this.switchDockTab('admin', true);
   }
 
   closeAdminModal() {
-    const modal = document.getElementById('adminModal');
-    if (modal) modal.style.display = 'none';
+    if (this.activeDockTab === 'admin' && !this.isDockCollapsed) {
+      this.toggleBottomDock(true);
+    }
   }
 
-  // ===== v135.0 MODUL NEWS XAUUSD (FOREX FACTORY LIVE + SLOT CLUSTER + SNR + 1-KLIK WHAT-IF + AUDIT PIPS) =====
+  // ===== v136.0 MODUL NEWS XAUUSD (DOCKED TAB — FOREX FACTORY LIVE + SLOT CLUSTER + SNR + 1-KLIK WHAT-IF + AUDIT PIPS) =====
   openNewsModal() {
-    const modal = document.getElementById('newsModal');
-    if (!modal) return;
-    modal.style.display = 'flex';
-    if (!this._newsFilterTab) this._newsFilterTab = 'UPCOMING';
-    if (this._latestMacroNews) {
-      this.renderMacroNewsModal(this._latestMacroNews, true);
-    }
-    this._startNewsCountdownTicker();
-    this.fetchMacroNews(false);
+    this.switchDockTab('news', true);
   }
 
   closeNewsModal() {
-    const modal = document.getElementById('newsModal');
-    if (modal) modal.style.display = 'none';
+    if (this.activeDockTab === 'news' && !this.isDockCollapsed) {
+      this.toggleBottomDock(true);
+    }
     this._stopNewsCountdownTicker();
   }
 
