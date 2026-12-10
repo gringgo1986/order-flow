@@ -1275,8 +1275,51 @@ class App {
     if (btnAdminDock) {
       btnAdminDock.addEventListener('click', () => this.openAdminModal());
     }
-    // Keyboard Shortcut 'A' for Admin Modal
+    // v134.0 Modul News XAUUSD (Forex Factory Live)
+    const btnNewsDock = document.getElementById('btnNewsDock');
+    if (btnNewsDock) {
+      btnNewsDock.addEventListener('click', () => this.openNewsModal());
+    }
+    const btnCloseNewsModal = document.getElementById('btnCloseNewsModal');
+    if (btnCloseNewsModal) {
+      btnCloseNewsModal.addEventListener('click', () => this.closeNewsModal());
+    }
+    const newsModalEl = document.getElementById('newsModal');
+    if (newsModalEl) {
+      newsModalEl.addEventListener('click', (e) => {
+        if (e.target === newsModalEl) this.closeNewsModal();
+      });
+    }
+    const btnRefreshNews = document.getElementById('btnRefreshNews');
+    if (btnRefreshNews) {
+      btnRefreshNews.addEventListener('click', () => this.fetchMacroNews(true));
+    }
+    const btnCalcNewsActual = document.getElementById('btnCalcNewsActual');
+    if (btnCalcNewsActual) {
+      btnCalcNewsActual.addEventListener('click', () => this.evaluateActualCalculator());
+    }
+    const inpNewsActual = document.getElementById('inpNewsActual');
+    if (inpNewsActual) {
+      inpNewsActual.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.evaluateActualCalculator();
+        }
+      });
+    }
+    const selNewsCalcEvent = document.getElementById('selNewsCalcEvent');
+    if (selNewsCalcEvent) {
+      selNewsCalcEvent.addEventListener('change', () => {
+        const inp = document.getElementById('inpNewsActual');
+        if (inp && inp.value.trim()) this.evaluateActualCalculator();
+      });
+    }
+    // Keyboard Shortcut 'A' for Admin Modal, 'Escape' closes News/Admin Modal
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        this.closeNewsModal();
+        return;
+      }
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target && e.target.tagName) || '')) return;
       if (e.key === 'a' || e.key === 'A') {
         if (this.currentUser && this.currentUser.role === 'admin') {
@@ -2117,86 +2160,15 @@ class App {
     if (this.elTickCadence) {
       this.elTickCadence.textContent = s.feed_source === 'swissquote' ? '1s SWISSQUOTE' : '1s MT5 BROKER';
     }
-    // Update High-Impact News HUD & Signal Engine
+    // v134.0 Update High-Impact News Dock Badge & Live Modal Cards (100% Real Forex Factory)
     if (s.macro_news) {
-      const mn = s.macro_news;
-      const ev = mn.event || {};
-      const sig = mn.signal || {};
-
-      // 1. Update Header Button Pill
-      const lblEvent = document.getElementById('txtNewsHeaderLabel');
-      const lblTimer = document.getElementById('badgeNewsHeaderCountdown');
-      const badgeBias = document.getElementById('badgeNewsHeaderBias');
-
-      if (lblEvent) lblEvent.textContent = `NEWS: ${ev.symbol || 'USD CPI'}`;
-      if (lblTimer) lblTimer.textContent = mn.countdown_text || '--m';
-      if (badgeBias) {
-        const isBuy = (sig.action || '').includes('BUY');
-        badgeBias.textContent = isBuy ? '🟢 BUY' : '🔴 SELL';
-        badgeBias.style.background = isBuy ? '#10b981' : '#ef4444';
-      }
-
-      // 2. Update News Signal Modal Content if open or in DOM
-      const titleEl = document.getElementById('newsModalTitle');
-      const countEl = document.getElementById('newsModalCountdownBadge');
-      const prevEl = document.getElementById('newsMetricPrev');
-      const fcEl = document.getElementById('newsMetricForecast');
-      const actEl = document.getElementById('newsMetricActual');
-      const devEl = document.getElementById('newsMetricDevDesc');
-      const sigCard = document.getElementById('newsSignalCard');
-      const sigActBig = document.getElementById('newsSignalActionBig');
-      const sigConf = document.getElementById('newsSignalConfBadge');
-      const sigTgt = document.getElementById('newsSignalTarget');
-      const sigReason = document.getElementById('newsSignalReason');
-      const sigRules = document.getElementById('newsSignalRulesList');
-
-      if (titleEl) titleEl.textContent = ev.name || '';
-      if (countEl) countEl.textContent = mn.countdown_text || '';
-      if (prevEl) prevEl.textContent = ev.previous || '';
-      if (fcEl) fcEl.textContent = ev.forecast || '';
-      if (actEl) actEl.textContent = ev.actual || '';
-      if (devEl) devEl.textContent = `*${ev.deviation_summary || ''}`;
-
-      if (sigCard && sigActBig) {
-        const isBuy = (sig.action || '').includes('BUY');
-        if (isBuy) {
-          sigCard.style.background = 'linear-gradient(135deg, rgba(16,185,129,0.14), rgba(6,78,59,0.22))';
-          sigCard.style.borderColor = '#10b981';
-          sigActBig.textContent = `🟢 ${sig.action} XAUUSD`;
-          sigActBig.style.color = '#10b981';
-          if (sigConf) sigConf.style.background = '#10b981';
-          if (sigTgt) {
-            sigTgt.textContent = `+${sig.target_pips || 50} Pips ($${sig.target_price || 0})`;
-            sigTgt.style.color = '#34d399';
-          }
-        } else {
-          sigCard.style.background = 'linear-gradient(135deg, rgba(239,68,68,0.14), rgba(127,29,29,0.22))';
-          sigCard.style.borderColor = '#ef4444';
-          sigActBig.textContent = `🔴 ${sig.action} XAUUSD`;
-          sigActBig.style.color = '#ef4444';
-          if (sigConf) sigConf.style.background = '#ef4444';
-          if (sigTgt) {
-            sigTgt.textContent = `-${sig.target_pips || 50} Pips ($${sig.target_price || 0})`;
-            sigTgt.style.color = '#f87171';
-          }
-        }
-      }
-      if (sigConf) sigConf.textContent = `${sig.confidence || 90}% KEYAKINAN`;
-      if (sigReason) sigReason.textContent = sig.gold_reason || '';
-
-      if (sigRules && sig.orderflow_rules) {
-        sigRules.innerHTML = sig.orderflow_rules.map(r => `<li>${r}</li>`).join('');
-      }
-
-      // 3. Populate master schedule list
-      const schedList = document.getElementById('newsScheduleList');
-      if (schedList && mn.schedule && !schedList.hasChildNodes()) {
-        schedList.innerHTML = mn.schedule.map(item => `
-          <div style="display:flex; justify-content:space-between; align-items:center; padding:3px 6px; background:rgba(0,0,0,0.25); border-radius:4px; border-left:2px solid ${item.impact === 'HIGH_RED' ? '#ef4444' : '#f59e0b'};">
-            <span style="color:#f1f5f9; font-weight:700;">${item.name}</span>
-            <span style="color:#94a3b8; font-family:var(--font-mono);">${item.time_myt} MYT</span>
-          </div>
-        `).join('');
+      this._latestMacroNews = s.macro_news;
+      this._latestNewsShield = s.news_shield || null;
+      this._updateNewsDockBadge(s.macro_news, s.news_shield || null);
+      const newsModal = document.getElementById('newsModal');
+      if (newsModal && newsModal.style.display === 'flex') {
+        // Live-update telemetry cards without disturbing Calculator input
+        this.renderMacroNewsModal(s.macro_news, false);
       }
     }
 
@@ -3332,6 +3304,393 @@ class App {
   closeAdminModal() {
     const modal = document.getElementById('adminModal');
     if (modal) modal.style.display = 'none';
+  }
+
+  // ===== v134.0 MODUL NEWS XAUUSD (FOREX FACTORY LIVE + ANALISIS 3-LAPISAN) =====
+  openNewsModal() {
+    const modal = document.getElementById('newsModal');
+    if (!modal) return;
+    modal.style.display = 'flex';
+    if (this._latestMacroNews) {
+      this.renderMacroNewsModal(this._latestMacroNews, true);
+    }
+    this.fetchMacroNews(false);
+  }
+
+  closeNewsModal() {
+    const modal = document.getElementById('newsModal');
+    if (modal) modal.style.display = 'none';
+  }
+
+  async fetchMacroNews(forceRefresh = false) {
+    const btn = document.getElementById('btnRefreshNews');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '⏳ Memuat...';
+    }
+    try {
+      const url = forceRefresh ? '/api/news?refresh=1' : '/api/news';
+      const curToken = localStorage.getItem('session_id');
+      const headers = curToken ? { 'X-Session-ID': curToken } : {};
+      const res = await fetch(url, { headers });
+      if (res.ok) {
+        const raw = await res.json();
+        const data = (raw && raw.macro_news && typeof raw.macro_news === 'object') ? raw.macro_news : raw;
+        if (data && typeof data === 'object') {
+          this._latestMacroNews = data;
+          const shieldObj = (raw && raw.news_shield) || data.news_shield || this._latestNewsShield;
+          if (shieldObj) this._latestNewsShield = shieldObj;
+          this._updateNewsDockBadge(data, shieldObj);
+          this.renderMacroNewsModal(data, true);
+        }
+      }
+    } catch (e) {
+      console.warn('[NewsModal] Gagal muat turun /api/news:', e);
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = '🔄 Muat Semula';
+      }
+    }
+  }
+
+  _updateNewsDockBadge(mn, newsShield) {
+    const badge = document.getElementById('badgeNewsDock');
+    const btn = document.getElementById('btnNewsDock');
+    if (!badge || !mn) return;
+    const isFrozen = Boolean((newsShield && newsShield.active) || mn.is_active);
+    const isImminent = Boolean(mn.is_imminent);
+    if (isFrozen) {
+      badge.textContent = '🚨 BEKU';
+      badge.style.background = 'rgba(239,68,68,0.35)';
+      badge.style.borderColor = '#ef4444';
+      badge.style.color = '#fecaca';
+      if (btn) btn.style.borderColor = '#ef4444';
+    } else if (isImminent && mn.diff_mins > 0) {
+      badge.textContent = `${mn.diff_mins}m`;
+      badge.style.background = 'rgba(245,158,11,0.3)';
+      badge.style.borderColor = '#f59e0b';
+      badge.style.color = '#fde68a';
+      if (btn) btn.style.borderColor = '#f59e0b';
+    } else if (mn.today_count > 0) {
+      badge.textContent = `${mn.today_count} HARI INI`;
+      badge.style.background = 'rgba(239,68,68,0.22)';
+      badge.style.borderColor = 'rgba(248,113,113,0.65)';
+      badge.style.color = '#fca5a5';
+      if (btn) btn.style.borderColor = 'rgba(56,189,248,0.5)';
+    } else {
+      const cnt = Number(mn.total_week_high || 0);
+      badge.textContent = cnt > 0 ? `${cnt} USD` : 'LIVE';
+      badge.style.background = 'rgba(56,189,248,0.18)';
+      badge.style.borderColor = 'rgba(56,189,248,0.5)';
+      badge.style.color = '#bae6fd';
+      if (btn) btn.style.borderColor = 'rgba(56,189,248,0.45)';
+    }
+  }
+
+  _escapeHtmlNews(str) {
+    return String(str ?? '')
+      .split('&').join('&amp;')
+      .split('<').join('&lt;')
+      .split('>').join('&gt;')
+      .split('"').join('&quot;');
+  }
+
+  renderMacroNewsModal(mn, rebuildTable = true) {
+    if (!mn || typeof mn !== 'object') return;
+    const esc = (v) => this._escapeHtmlNews(v);
+    const shield = mn.news_shield || this._latestNewsShield || null;
+
+    // Header timestamp
+    const updEl = document.getElementById('newsLastUpdated');
+    if (updEl) {
+      updEl.textContent = `${mn.source || 'Forex Factory'} • Kemas kini: ${mn.updated_myt || '--'} • 100% Data Sebenar`;
+    }
+
+    // Card 1: Next Event & Countdown
+    const nextEv = mn.next_event || null;
+    const elNextTitle = document.getElementById('newsNextTitle');
+    const elNextCount = document.getElementById('newsNextCountdown');
+    const elNextMeta = document.getElementById('newsNextMeta');
+    const elFreeze = document.getElementById('newsFreezeStatus');
+
+    if (elNextTitle) {
+      elNextTitle.textContent = nextEv
+        ? `${nextEv.tier === 'MEGA' ? '🔥 ' : ''}${nextEv.title}`
+        : 'Tiada Berita USD High-Impact Minggu Ini';
+    }
+    if (elNextCount) {
+      elNextCount.textContent = mn.countdown_text || '--';
+      if (mn.is_active) {
+        elNextCount.style.background = 'rgba(239,68,68,0.35)';
+        elNextCount.style.color = '#fecaca';
+      } else if (mn.is_imminent) {
+        elNextCount.style.background = 'rgba(245,158,11,0.28)';
+        elNextCount.style.color = '#fde68a';
+      } else {
+        elNextCount.style.background = 'rgba(56,189,248,0.18)';
+        elNextCount.style.color = '#bae6fd';
+      }
+    }
+    if (elNextMeta) {
+      elNextMeta.textContent = nextEv
+        ? `${nextEv.date_myt} • ${nextEv.time_myt} MYT | Prev: ${nextEv.previous} | Forecast: ${nextEv.forecast}`
+        : 'Jadual mingguan Forex Factory sedang dipantau.';
+    }
+    if (elFreeze) {
+      if (shield && shield.active) {
+        elFreeze.style.color = '#f87171';
+        elFreeze.textContent = `🚨 AUTO NEWS SHIELD AKTIF: ${shield.reason || 'Signal & Auto-Trade Dibekukan'}`;
+      } else {
+        elFreeze.style.color = '#34d399';
+        elFreeze.textContent = '🛡️ Auto News Shield: Aktif (Beku -15m/+15m Mega-News, -5m/+10m High-Impact)';
+      }
+    }
+
+    // Card 2: Layer 1 Pre-News Consensus Bias
+    const elBias = document.getElementById('newsOverallBias');
+    const elBiasReason = document.getElementById('newsOverallReason');
+    const elBiasCard = document.getElementById('newsBiasCard');
+    if (elBias) {
+      elBias.textContent = mn.overall_label || '⚪ SEIMBANG';
+      if (mn.overall_bias === 'BUY') {
+        elBias.style.color = '#34d399';
+        if (elBiasCard) elBiasCard.style.borderColor = 'rgba(16,185,129,0.55)';
+      } else if (mn.overall_bias === 'SELL') {
+        elBias.style.color = '#f87171';
+        if (elBiasCard) elBiasCard.style.borderColor = 'rgba(239,68,68,0.55)';
+      } else {
+        elBias.style.color = '#fde68a';
+        if (elBiasCard) elBiasCard.style.borderColor = 'rgba(251,191,36,0.4)';
+      }
+    }
+    if (elBiasReason) elBiasReason.textContent = mn.overall_reason || '';
+
+    // Card 3: Layer 3 Live Orderflow Reaction
+    const ofr = mn.orderflow_reaction || {};
+    const elOfBadge = document.getElementById('newsOrderflowBadge');
+    const elOfDesc = document.getElementById('newsOrderflowDesc');
+    const elOfCard = document.getElementById('newsOrderflowCard');
+    if (elOfBadge) {
+      elOfBadge.textContent = ofr.label || '⚪ ORDERFLOW TENANG';
+      if (ofr.code === 'BUY') {
+        elOfBadge.style.color = '#34d399';
+        if (elOfCard) elOfCard.style.borderColor = 'rgba(16,185,129,0.55)';
+      } else if (ofr.code === 'SELL') {
+        elOfBadge.style.color = '#f87171';
+        if (elOfCard) elOfCard.style.borderColor = 'rgba(239,68,68,0.55)';
+      } else if (ofr.code === 'WHIPSAW') {
+        elOfBadge.style.color = '#fbbf24';
+        if (elOfCard) elOfCard.style.borderColor = 'rgba(245,158,11,0.65)';
+      } else {
+        elOfBadge.style.color = '#bae6fd';
+        if (elOfCard) elOfCard.style.borderColor = 'rgba(56,189,248,0.35)';
+      }
+    }
+    if (elOfDesc) elOfDesc.textContent = ofr.desc || '';
+
+    // Rules list
+    const elRules = document.getElementById('newsRulesList');
+    if (elRules && Array.isArray(mn.orderflow_rules) && rebuildTable) {
+      elRules.innerHTML = mn.orderflow_rules.map((r) => `<li>${esc(r)}</li>`).join('');
+    }
+
+    if (!rebuildTable) return;
+
+    const schedule = Array.isArray(mn.schedule) ? mn.schedule : [];
+    const cntBadge = document.getElementById('newsWeekCountBadge');
+    if (cntBadge) {
+      cntBadge.textContent = `${schedule.length} Acara USD High (${mn.today_count || 0} Hari Ini)`;
+    }
+
+    // Populate Calculator Selector (preserve current choice if present)
+    const sel = document.getElementById('selNewsCalcEvent');
+    if (sel) {
+      const prevVal = sel.value;
+      const numericEvents = schedule.filter((ev) => ev.rule_type !== 'SPEECH_STATEMENT');
+      if (numericEvents.length === 0) {
+        sel.innerHTML = '<option value="">Tiada acara berangka (Forecast) minggu ini</option>';
+      } else {
+        sel.innerHTML = numericEvents.map((ev) => {
+          const fcTxt = ev.forecast && ev.forecast !== '—' ? `Forecast: ${ev.forecast}` : `Prev: ${ev.previous}`;
+          return `<option value="${esc(ev.id)}">[${esc(ev.date_myt)} ${esc(ev.time_myt)}] ${esc(ev.title)} (${esc(fcTxt)})</option>`;
+        }).join('');
+        if (prevVal && numericEvents.some((e) => e.id === prevVal)) {
+          sel.value = prevVal;
+        } else {
+          const preferred = numericEvents.find((e) => e.status === 'LIVE_WINDOW' || e.status === 'UPCOMING') || numericEvents[0];
+          if (preferred) sel.value = preferred.id;
+        }
+      }
+    }
+
+    // Populate Weekly Schedule Table
+    const tbody = document.getElementById('newsTableBody');
+    if (!tbody) return;
+    if (schedule.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:20px; color:#94a3b8;">Tiada acara USD High-Impact ditemui dalam suapan Forex Factory minggu ini. Klik <b>🔄 Muat Semula</b> untuk cuba lagi.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = schedule.map((ev) => {
+      const isLive = ev.status === 'LIVE_WINDOW';
+      const isDone = ev.status === 'DONE';
+      const rowBg = isLive
+        ? 'background:rgba(239,68,68,0.14); border-left:3px solid #ef4444;'
+        : (ev.is_today
+            ? 'background:rgba(56,189,248,0.06); border-left:3px solid #38bdf8;'
+            : (isDone ? 'opacity:0.62;' : ''));
+      let biasColor = '#cbd5e1';
+      let biasBg = 'rgba(148,163,184,0.14)';
+      if (ev.pre_bias === 'BUY') {
+        biasColor = '#34d399';
+        biasBg = 'rgba(16,185,129,0.18)';
+      } else if (ev.pre_bias === 'SELL') {
+        biasColor = '#f87171';
+        biasBg = 'rgba(239,68,68,0.18)';
+      } else if (ev.pre_bias === 'VOLATILE') {
+        biasColor = '#fbbf24';
+        biasBg = 'rgba(245,158,11,0.18)';
+      }
+      const tierBadge = ev.tier === 'MEGA'
+        ? '<span style="background:rgba(239,68,68,0.28); color:#fca5a5; border:1px solid #ef4444; padding:0px 4px; border-radius:3px; font-size:9px; font-weight:900; margin-right:4px;">MEGA</span>'
+        : '<span style="background:rgba(245,158,11,0.22); color:#fde68a; border:1px solid #f59e0b; padding:0px 4px; border-radius:3px; font-size:9px; font-weight:900; margin-right:4px;">HIGH</span>';
+      const canCalc = ev.rule_type !== 'SPEECH_STATEMENT';
+      const clickAttr = canCalc ? `data-news-id="${esc(ev.id)}" style="cursor:pointer; border-bottom:1px solid #1e293b; ${rowBg}" title="Klik untuk pilih acara ini dalam Kalkulator Actual"` : `style="border-bottom:1px solid #1e293b; ${rowBg}"`;
+      const statusColor = isLive ? '#f87171' : (ev.status === 'UPCOMING' ? '#38bdf8' : '#94a3b8');
+
+      return `
+        <tr ${clickAttr}>
+          <td style="padding:8px 9px; font-family:var(--font-mono); white-space:nowrap;">
+            <div style="color:#f8fafc; font-weight:800;">${esc(ev.date_myt)}</div>
+            <div style="color:#38bdf8; font-size:10px; font-weight:700;">${esc(ev.time_myt)} MYT</div>
+          </td>
+          <td style="padding:8px 9px;">
+            <div style="color:#f8fafc; font-weight:800; line-height:1.3;">${tierBadge}${esc(ev.title)}</div>
+            <div style="color:#94a3b8; font-size:9.5px; margin-top:2px;">${esc(ev.category)}</div>
+          </td>
+          <td style="padding:8px 8px; text-align:center; font-family:var(--font-mono); color:#94a3b8; font-weight:700;">${esc(ev.previous)}</td>
+          <td style="padding:8px 8px; text-align:center; font-family:var(--font-mono); color:#fde68a; font-weight:900;">${esc(ev.forecast)}</td>
+          <td style="padding:8px 9px;">
+            <span style="display:inline-block; background:${biasBg}; color:${biasColor}; border:1px solid ${biasColor}55; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:900; white-space:nowrap;">${esc(ev.pre_label)}</span>
+          </td>
+          <td style="padding:8px 9px; color:#cbd5e1; font-size:10px; line-height:1.35;">${esc(ev.playbook_short)}</td>
+          <td style="padding:8px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; color:${statusColor}; white-space:nowrap;">${esc(ev.countdown_text)}</td>
+        </tr>
+      `;
+    }).join('');
+
+    // Clicking a numeric row pre-selects it in the Calculator
+    tbody.querySelectorAll('tr[data-news-id]').forEach((tr) => {
+      tr.addEventListener('click', () => {
+        const nid = tr.getAttribute('data-news-id');
+        const selEl = document.getElementById('selNewsCalcEvent');
+        const inpEl = document.getElementById('inpNewsActual');
+        if (selEl && nid) selEl.value = nid;
+        if (inpEl) {
+          inpEl.focus();
+          inpEl.select();
+        }
+      });
+    });
+  }
+
+  _parseMacroNumJS(raw) {
+    if (raw === null || raw === undefined) return null;
+    let s = String(raw).trim().replace(/,/g, '').replace(/\s+/g, '');
+    if (!s || s === '-' || s === '—') return null;
+    if (/[%KkMmBbTt]$/.test(s)) s = s.slice(0, -1);
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  evaluateActualCalculator() {
+    const sel = document.getElementById('selNewsCalcEvent');
+    const inp = document.getElementById('inpNewsActual');
+    const out = document.getElementById('outNewsCalcResult');
+    if (!sel || !inp || !out) return;
+
+    const mn = this._latestMacroNews;
+    const schedule = (mn && Array.isArray(mn.schedule)) ? mn.schedule : [];
+    const ev = schedule.find((e) => e.id === sel.value);
+    if (!ev) {
+      out.innerHTML = '<span style="color:#fbbf24;">⚠️ Sila pilih acara berita USD High-Impact terlebih dahulu.</span>';
+      return;
+    }
+
+    const actualRaw = inp.value.trim();
+    const actualNum = this._parseMacroNumJS(actualRaw);
+    if (actualNum === null) {
+      out.innerHTML = '<span style="color:#f87171;">⚠️ Format angka Actual tidak sah. Contoh sah: <b>0.2%</b>, <b>185K</b>, <b>4.25%</b>, atau <b>51.4</b>.</span>';
+      return;
+    }
+
+    const refLabel = (ev.forecast_num !== null && ev.forecast_num !== undefined) ? 'Forecast' : 'Previous';
+    const refNum = (ev.forecast_num !== null && ev.forecast_num !== undefined) ? Number(ev.forecast_num) : (ev.previous_num !== null && ev.previous_num !== undefined ? Number(ev.previous_num) : null);
+    const refStr = refLabel === 'Forecast' ? ev.forecast : ev.previous;
+
+    if (refNum === null || !Number.isFinite(refNum)) {
+      out.innerHTML = '<span style="color:#fbbf24;">⚠️ Acara ini tidak mempunyai angka rujukan Forecast/Previous untuk dikira. Rujuk Reaksi Orderflow Live.</span>';
+      return;
+    }
+
+    const diff = Number((actualNum - refNum).toFixed(4));
+    const absDiff = Math.abs(diff);
+    const relPct = refNum !== 0 ? (absDiff / Math.abs(refNum)) * 100 : (absDiff * 100);
+    const isStrong = relPct >= 10.0 || absDiff >= 0.2;
+
+    // PRO_USD: Actual < Ref -> BUY XAUUSD; Actual > Ref -> SELL XAUUSD
+    // INVERSE_UNEMP: Actual > Ref -> BUY XAUUSD; Actual < Ref -> SELL XAUUSD
+    let dir = 'NEUTRAL';
+    if (diff !== 0) {
+      if (ev.rule_type === 'INVERSE_UNEMP') {
+        dir = diff > 0 ? 'BUY' : 'SELL';
+      } else {
+        dir = diff < 0 ? 'BUY' : 'SELL';
+      }
+    }
+
+    const ofr = (mn && mn.orderflow_reaction) ? mn.orderflow_reaction : {};
+    let alignHtml = '';
+    if (dir !== 'NEUTRAL' && ofr.code) {
+      if (ofr.code === dir) {
+        alignHtml = `<div style="margin-top:5px; color:#34d399; font-weight:800;">✅ PENGESAHAN ORDERFLOW SEJAJAR: Reaksi Live (${this._escapeHtmlNews(ofr.label)}) mengesahkan arah ${dir}!</div>`;
+      } else if (ofr.code === 'WHIPSAW') {
+        alignHtml = `<div style="margin-top:5px; color:#fbbf24; font-weight:800;">⚠️ AMARAN WHIPSAW: Orderflow 10m menunjukkan sapuan SL 2-hala — tunggu stabil sebelum entry ${dir}!</div>`;
+      } else if (ofr.code !== 'NEUTRAL') {
+        alignHtml = `<div style="margin-top:5px; color:#fbbf24; font-weight:800;">⚠️ PERHATIAN DIVERGENCE: Orderflow Live (${this._escapeHtmlNews(ofr.label)}) belum sejajar dengan angka Actual — tunggu retest & pengesahan Footprint!</div>`;
+      }
+    }
+
+    const unit = ev.forecast_unit || '';
+    const diffSigned = `${diff > 0 ? '+' : ''}${diff}${unit}`;
+
+    if (dir === 'BUY') {
+      const tag = isStrong ? '🟢 STRONG BUY XAUUSD' : '🟢 BUY XAUUSD';
+      out.style.borderColor = '#10b981';
+      out.style.background = 'rgba(16,185,129,0.14)';
+      out.innerHTML = `
+        <div style="color:#34d399; font-weight:900; font-size:13px;">${tag} — ${this._escapeHtmlNews(ev.title)}</div>
+        <div style="color:#e2e8f0; margin-top:3px;">Actual <b>${this._escapeHtmlNews(actualRaw)}</b> vs ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b> (Sisihan: <b>${this._escapeHtmlNews(diffSigned)}</b>) → Data USD lemah menekan DXY & menyokong lonjakan Emas.</div>
+        ${alignHtml}
+      `;
+    } else if (dir === 'SELL') {
+      const tag = isStrong ? '🔴 STRONG SELL XAUUSD' : '🔴 SELL XAUUSD';
+      out.style.borderColor = '#ef4444';
+      out.style.background = 'rgba(239,68,68,0.14)';
+      out.innerHTML = `
+        <div style="color:#f87171; font-weight:900; font-size:13px;">${tag} — ${this._escapeHtmlNews(ev.title)}</div>
+        <div style="color:#e2e8f0; margin-top:3px;">Actual <b>${this._escapeHtmlNews(actualRaw)}</b> vs ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b> (Sisihan: <b>${this._escapeHtmlNews(diffSigned)}</b>) → Data USD kukuh menguatkan DXY & menekan harga Emas.</div>
+        ${alignHtml}
+      `;
+    } else {
+      out.style.borderColor = '#fbbf24';
+      out.style.background = 'rgba(251,191,36,0.10)';
+      out.innerHTML = `
+        <div style="color:#fde68a; font-weight:900; font-size:13px;">⚪ SEIMBANG (TIADA KEJUTAN) — ${this._escapeHtmlNews(ev.title)}</div>
+        <div style="color:#e2e8f0; margin-top:3px;">Actual <b>${this._escapeHtmlNews(actualRaw)}</b> tepat sama dengan ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b>. Tiada kelebihan fundamental — ikut struktur SNR & Reaksi Orderflow Live sahaja.</div>
+      `;
+    }
   }
 
   async logout() {
