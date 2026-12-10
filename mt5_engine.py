@@ -4383,6 +4383,28 @@ class OrderFlowEngine:
                     max_move_pips = pk
                     max_move_title = title
 
+            # Compact 2-line aligned conditions for institutional UI
+            if rule["rule_type"] == "SPEECH_STATEMENT":
+                buy_cond = "Nada Dovish"
+                sell_cond = "Nada Hawkish"
+            elif fc_num is not None:
+                if rule["rule_type"] == "INVERSE_UNEMP":
+                    buy_cond = f"> {forecast_str}"
+                    sell_cond = f"< {forecast_str}"
+                else:
+                    buy_cond = f"< {forecast_str}"
+                    sell_cond = f"> {forecast_str}"
+            elif pr_num is not None:
+                if rule["rule_type"] == "INVERSE_UNEMP":
+                    buy_cond = f"> {previous_str}"
+                    sell_cond = f"< {previous_str}"
+                else:
+                    buy_cond = f"< {previous_str}"
+                    sell_cond = f"> {previous_str}"
+            else:
+                buy_cond = "Data USD Lemah"
+                sell_cond = "Data USD Kukuh"
+
             item = {
                 "id": f"ff_{idx}_{int(ev_ts)}",
                 "title": title,
@@ -4409,6 +4431,8 @@ class OrderFlowEngine:
                 "pre_label": pre_label,
                 "pre_reason": pre_reason,
                 "playbook_short": playbook_short,
+                "buy_cond": buy_cond,
+                "sell_cond": sell_cond,
                 "buy_trigger": rule["buy_trigger"],
                 "sell_trigger": rule["sell_trigger"],
                 "audit": audit,
@@ -4427,8 +4451,72 @@ class OrderFlowEngine:
         if nearest_ev is None and schedule_out:
             nearest_ev = schedule_out[-1]
 
-        # Layer 3: Live Real-Time XAUUSD Orderflow Reaction (Last ~10m live candles + live L2 DOM)
+        # v135.0 Next Simultaneous Slot Cluster Analysis (e.g. 9:30 PM — 4 CPI events released at the exact same second!)
+        next_slot_cluster = None
+        if nearest_ev is not None:
+            slot_ts = float(nearest_ev.get("ts", 0.0) or 0.0)
+            slot_events = [e for e in schedule_out if abs(float(e.get("ts", 0.0) or 0.0) - slot_ts) <= 60.0]
+            s_buy = sum(1 for e in slot_events if e.get("pre_bias") == "BUY")
+            s_sell = sum(1 for e in slot_events if e.get("pre_bias") == "SELL")
+            s_neu = sum(1 for e in slot_events if e.get("pre_bias") == "NEUTRAL")
+            s_vol = sum(1 for e in slot_events if e.get("pre_bias") == "VOLATILE")
+            has_conflict = (s_buy > 0 and s_sell > 0)
+            whipsaw_risk = (len(slot_events) >= 2 and (has_conflict or s_vol > 0)) or s_vol > 0
+            if s_buy > s_sell:
+                c_verdict = "BUY"
+                c_label = f"🟢 CENDERUNG BUY ({s_buy} BUY • {s_sell} SELL)" if s_sell else f"🟢 CENDERUNG BUY ({s_buy}/{len(slot_events)})"
+            elif s_sell > s_buy:
+                c_verdict = "SELL"
+                c_label = f"🔴 CENDERUNG SELL ({s_sell} SELL • {s_buy} BUY)" if s_buy else f"🔴 CENDERUNG SELL ({s_sell}/{len(slot_events)})"
+            elif s_vol > 0:
+                c_verdict = "VOLATILE"
+                c_label = f"⚡ VOLATILITI TINGGI ({len(slot_events)} Acara Fed)"
+            else:
+                c_verdict = "NEUTRAL"
+                c_label = f"⚪ SEIMBANG ({s_buy} BUY • {s_sell} SELL • {s_neu} NEUTRAL)"
+            next_slot_cluster = {
+                "ts": slot_ts,
+                "date_myt": nearest_ev.get("date_myt", ""),
+                "time_myt": nearest_ev.get("time_myt", ""),
+                "count": len(slot_events),
+                "buy_cnt": s_buy,
+                "sell_cnt": s_sell,
+                "neutral_cnt": s_neu,
+                "volatile_cnt": s_vol,
+                "verdict": c_verdict,
+                "verdict_label": c_label,
+                "has_conflict": has_conflict,
+                "whipsaw_risk": whipsaw_risk,
+                "whipsaw_note": "⚠️ RISIKO WHIPSAW TINGGI — data bercanggah/serentak, tunggu 2–3m selepas pengumuman!" if whipsaw_risk else "🛡️ Struktur satu arah — tunggu pengesahan Footprint selepas pengumuman.",
+                "titles": [e.get("title", "") for e in slot_events],
+            }
+
+        # v135.0 Nearest Valid HTF SNR Liquidity Targets (100% REAL from self.sessions_data)
         cur_p = float(self.last_price or 0.0)
+        nearest_snr = {"res": None, "sup": None}
+        try:
+            valid_snrs = (getattr(self, "sessions_data", None) or {}).get("valid_htf_snr") or []
+            best_res = None
+            best_sup = None
+            for z in valid_snrs:
+                if not isinstance(z, dict) or z.get("broken") or z.get("valid") is False:
+                    continue
+                zp = float(z.get("price", 0.0) or 0.0)
+                if zp <= 100.0 or cur_p <= 100.0:
+                    continue
+                diff_p = round((zp - cur_p) * 10.0)
+                tf_lbl = str(z.get("tf") or z.get("label") or "HTF").strip()
+                if zp > cur_p + 0.25:
+                    if best_res is None or zp < best_res["price"]:
+                        best_res = {"price": round(zp, 2), "pips": int(abs(diff_p)), "tf": tf_lbl}
+                elif zp < cur_p - 0.25:
+                    if best_sup is None or zp > best_sup["price"]:
+                        best_sup = {"price": round(zp, 2), "pips": int(abs(diff_p)), "tf": tf_lbl}
+            nearest_snr = {"res": best_res, "sup": best_sup}
+        except Exception:
+            pass
+
+        # Layer 3: Live Real-Time XAUUSD Orderflow Reaction (Last ~10m live candles + live L2 DOM)
         dom_buy_pct = 50.0
         dom_sell_pct = 50.0
         try:
@@ -4542,6 +4630,8 @@ class OrderFlowEngine:
             "is_active": is_active,
             "is_imminent": is_imminent,
             "next_event": nearest_ev,
+            "next_slot_cluster": next_slot_cluster,
+            "nearest_snr": nearest_snr,
             "overall_bias": overall_bias,
             "overall_label": overall_label,
             "overall_reason": overall_reason,
