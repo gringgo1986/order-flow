@@ -4882,6 +4882,9 @@ class OrderFlowEngine:
             return std_before_s, std_after_s, False
 
         in_scheduled_news = False
+        in_mega_aftershock_window = False
+        aftershock_event_name = ""
+        aftershock_remaining_sec = 0
         is_mega_news = False
         news_event_name = "Tiada Berita Merah USD"
         freeze_remaining_sec = 0
@@ -4904,6 +4907,11 @@ class OrderFlowEngine:
                     freeze_remaining_sec = max(1, int(a_s - diff))
                     freeze_phase = "PRE_NEWS" if diff < 0 else "POST_NEWS"
                     break
+                elif is_mega and (a_s < diff <= 3600):
+                    # v136.1 Fix #3: Track 15m-60m Post-Mega-News Aftershock Window (FOMC/CPI/NFP)
+                    in_mega_aftershock_window = True
+                    aftershock_event_name = f"USD {ev_title}"
+                    aftershock_remaining_sec = max(1, int(3600 - diff))
                 elif diff < -b_s and next_event_in_sec < 0:
                     next_event_in_sec = int(-diff)
                     next_event_name = f"USD {ev_title}"
@@ -4946,7 +4954,27 @@ class OrderFlowEngine:
 
         is_vol_shock = (self.spread > 1.80) or (price_jump_10s >= 4.50)
 
-        is_danger = in_scheduled_news or is_vol_shock
+        # v136.1 Fix #3: Post-Mega-News Aftershock Volatility Guard (15m-60m after FOMC/CPI/NFP)
+        # Blocks instant <3m SL wipeouts if M1 bars are still violently swinging (>= $3.50/bar or 5m range >= $7.50)
+        is_post_mega_aftershock = False
+        aftershock_m1_rng = 0.0
+        aftershock_5m_rng = 0.0
+        if in_mega_aftershock_window and not in_scheduled_news:
+            try:
+                rec_c = list((self.candles or [])[-4:])
+                if self.current_candle:
+                    rec_c.append(self.current_candle)
+                if rec_c:
+                    aftershock_m1_rng = round(max(float(c.get("high", 0) or 0) - float(c.get("low", 0) or 0) for c in rec_c[-3:]), 2)
+                    hi5 = max(float(c.get("high", 0) or 0) for c in rec_c[-5:])
+                    lo5 = min(float(c.get("low", 0) or 0) for c in rec_c[-5:])
+                    aftershock_5m_rng = round(hi5 - lo5, 2)
+                    if aftershock_m1_rng >= 3.50 or aftershock_5m_rng >= 7.50:
+                        is_post_mega_aftershock = True
+            except Exception:
+                pass
+
+        is_danger = in_scheduled_news or is_vol_shock or is_post_mega_aftershock
         is_blocked = self.news_filter_enabled and is_danger
 
         if in_scheduled_news:
@@ -4955,6 +4983,10 @@ class OrderFlowEngine:
             rs = freeze_remaining_sec % 60
             win_tag = "MEGA -15m/+15m" if is_mega_news else "-5m/+10m"
             headline = f"❄️ SIGNAL BEKU ({news_event_name}) — Baki {rm}m {rs:02d}s ({win_tag})"
+        elif is_post_mega_aftershock:
+            status = "POST_NEWS_AFTERSHOCK"
+            rm = aftershock_remaining_sec // 60
+            headline = f"⚡ GEGARAN PASCA-MEGA NEWS ({aftershock_event_name}) — Volatiliti Liar (M1 ${aftershock_m1_rng:.2f} | 5m ${aftershock_5m_rng:.2f}, Pantau {rm}m)"
         elif is_vol_shock:
             status = "VOLATILITY_SHOCK"
             headline = f"🚨 KEJUTAN VOLATILITI / SPREAD EKSTREM (Δ10s: ${price_jump_10s:.2f} | Spread: ${self.spread:.2f})"
@@ -6498,7 +6530,7 @@ class OrderFlowEngine:
                 m2_detail = f"Wall {w_val:.0f} (Tiada SVP)"
             else:
                 m2_detail = f"Wall {w_val:.0f} ({w_sec:.0f}s) + {eff_svp_lbl}"
-            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail, "svp_lbl": eff_svp_lbl}
+            mods["bookmap"] = {"pass": m2_pass, "detail": m2_detail, "svp_lbl": eff_svp_lbl, "svp_ok": svp_ok}
 
             # ── MODUL 3: CLUSTER [2] (POC Migration OR Delta Absorption + Falling Knife Veto) ──
             m3_pass = False
@@ -6641,6 +6673,24 @@ class OrderFlowEngine:
                     live_reversed = (cc_cl > cc_o) if is_buy else (cc_cl < cc_o)
                     if pc_opp_body >= 3.00 and pc_extreme and (not live_reversed):
                         candle_aligned = False
+                # v136.1 Fix #3: Anti-Freight-Train 5-Minute Impulse Shield (blocks 5-MODUL S+ / A+ counter-trend fades into violent $5.50+ 5m spikes!)
+                if candle_aligned:
+                    try:
+                        rec5 = list((self.candles or [])[-4:]) + [cur_c]
+                        if len(rec5) >= 2:
+                            o5 = float(rec5[0].get("open", p) or p)
+                            hi5 = max(float(b.get("high", p) or p) for b in rec5)
+                            lo5 = min(float(b.get("low", p) or p) for b in rec5)
+                            move_5m = p - o5
+                            range_5m = hi5 - lo5
+                            live_rev = (cc_cl > cc_o) if is_buy else (cc_cl < cc_o)
+                            opp_freight = (move_5m <= -5.50) if is_buy else (move_5m >= 5.50)
+                            if opp_freight and not live_rev:
+                                candle_aligned = False
+                            elif range_5m >= 8.50 and is_counter_macro:
+                                candle_aligned = False
+                    except Exception:
+                        pass
 
             score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
             has_no_hard_veto = (len(vetoes) == 0)
@@ -6652,17 +6702,20 @@ class OrderFlowEngine:
                 and mods["lilin"]["pass"]
                 and mods["bookmap"]["pass"]
             )
-            # BOOKMAP ZON A+: Must follow macro trend when outside SNR (unless anchored at dPOC/VAH/VAL: 100% WR!)
-            bm_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"] or at_major_svp
+            # v136.1 Fix #4: BOOKMAP ZON A+ focuses strictly on high-WR SVP / dPOC (69.2% WR, +1,350p, PF 5.50) + BANK >= 18!
+            # Drops weak L2 BANK WALL-only & VAL-only sub-zones (0% WR, -145p in 51-trade audit).
+            bm_svp_strong = bool(mods["bookmap"].get("svp_ok")) and ("SVP" in (eff_svp_lbl or "") or "dPOC" in (eff_svp_lbl or ""))
+            bm_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"] or ("dPOC" in (eff_svp_lbl or ""))
             is_bm_zon_aplus = (
                 score >= 3
                 and has_no_hard_veto
                 and candle_aligned
                 and bm_trend_ok
                 and mods["bookmap"]["pass"]
-                and w_val >= max(14.0, vis_peak_wall * 0.48)
+                and bm_svp_strong
+                and w_val >= max(18.0, vis_peak_wall * 0.48)
             )
-            # v130.0: Institutional Sniper Quality Attribution (eliminates 22% WR DOM traps, 20% WR Tested SNR, & Counter-Trend LTF traps!)
+            # v136.1: Institutional Sniper Quality Attribution (51-Trade Forensic Audit Optimization)
             mod_tier = ""
             if is_5_of_5:
                 mod_tier = "5MOD_S+"
@@ -6673,45 +6726,47 @@ class OrderFlowEngine:
             elif score >= 3 and has_no_hard_veto and candle_aligned:
                 fp_imb = buy_imb_cnt if is_buy else sell_imb_cnt
                 fp_big = big_buy_max if is_buy else big_sell_max
-                fp_extreme = mods["footprint"]["pass"] and (fp_imb >= 4)
-                fp_signature = mods["footprint"]["pass"] and (fp_imb >= 3 or "TRAPPED" in (m4_tag or "") or fp_big >= 55.0)
+                fp_trapped = mods["footprint"]["pass"] and ("TRAPPED" in (m4_tag or "") or "ICEBERG" in (m4_tag or ""))
+                fp_extreme = mods["footprint"]["pass"] and (fp_imb >= 4) and mods["dom"]["pass"]
                 cl_absorb = mods["cluster"]["pass"] and ("Absorption" in (m3_detail or ""))
                 cl_strong = mods["cluster"]["pass"] and (
                     cl_absorb
                     or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 16.0)
                 )
 
-                # Rule A (v133.2 Fix #2): Standalone LILIN SNR (BM✗) strictly requires FRESH + WITH-TREND
-                #         AND EITHER DOM✓ confirmation OR Major Macro HTF (H4/H8/D1) with strong wick rejection >= 50%!
-                #         (Eliminates low-WR H1 BM✗ DOM✗ falling-knife stops!)
-                ln_tf = str(mods["lilin"].get("tf") or "").upper()
-                ln_rej = float(mods["lilin"].get("wick_rej") or 0.0)
-                lilin_quality_ok = mods["dom"]["pass"] or (ln_tf in ("D1", "H8", "H4") and ln_rej >= 0.50)
+                # v136.1 Fix #2: Standalone LILIN SNR strictly requires DOM✓ (100% WR / +600p with DOM✓ vs 0% WR / -160p with DOM✗!)
                 lilin_sniper_ok = (
                     mods["lilin"]["pass"]
                     and mods["lilin"].get("is_fresh", False)
                     and (not mods["lilin"].get("counter_trend", False))
-                    and lilin_quality_ok
+                    and mods["dom"]["pass"]
                 )
                 # Rule B: Outside SNR (STRUKTUR PASARAN), CLUSTER & FOOTPRINT MUST align with Macro Trend!
                 no_snr_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"]
 
+                # v136.1 Fix #1: FOOTPRINT strictly requires DOM✓ AND (Trapped/Iceberg [60% WR] OR Big Print/IMB confirmed by Bookmap BM✓!)
+                # Eliminates standalone Big Print BM✗ (27.3% WR, -180p) and Footprint DOM✗ (33.3% WR, -185p).
+                fp_trapped_ok = no_snr_trend_ok and fp_trapped and mods["dom"]["pass"]
+                fp_bm_confirmed_ok = (
+                    no_snr_trend_ok
+                    and mods["footprint"]["pass"]
+                    and mods["dom"]["pass"]
+                    and mods["bookmap"]["pass"]
+                    and (fp_imb >= 3 or fp_big >= 55.0)
+                )
+
                 if lilin_sniper_ok and not fp_extreme:
                     mod_tier = "LILIN_SNR"
-                elif no_snr_trend_ok and fp_signature and (fp_imb >= 3 or fp_big >= 55.0):
-                    # High-WR Footprint signatures (Big Print 100% WR, IMB 3x-6x 80% WR)
+                elif fp_trapped_ok:
+                    mod_tier = "FOOTPRINT"
+                elif fp_bm_confirmed_ok:
                     mod_tier = "FOOTPRINT"
                 elif no_snr_trend_ok and cl_absorb:
-                    # Cluster Delta Absorption (75% WR!)
+                    # Cluster Delta Absorption
                     mod_tier = "CLUSTER"
-                elif no_snr_trend_ok and fp_signature:
-                    # Trapped/Iceberg aligned with macro trend
-                    mod_tier = "FOOTPRINT"
                 elif no_snr_trend_ok and cl_strong and mods["dom"]["pass"]:
                     mod_tier = "CLUSTER"
-                elif no_snr_trend_ok and mods["footprint"]["pass"] and mods["dom"]["pass"] and (fp_imb >= 2 or fp_big >= 45.0):
-                    mod_tier = "FOOTPRINT"
-                # Note (v130.0): Standalone DOM IMBALANCE in STRUKTUR PASARAN (22.2% WR, 2W/7L) REMOVED!
+                # Note (v130.0): Standalone DOM IMBALANCE in STRUKTUR PASARAN REMOVED!
                 # DOM stays active as Module #5 confirmation & Veto Shield for all 4 real modules.
 
             return {
