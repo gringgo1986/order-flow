@@ -7,6 +7,7 @@ import os
 import time
 import json
 import asyncio
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, List, Dict, Any, Tuple
@@ -217,8 +218,12 @@ async def startup_event():
     asyncio.create_task(keep_alive_cloud_pinger())
     # v118.3: Immediately pull permanent user records from Enzonic/Hostless peers on startup (crucial for Hostless RAM cold-start!)
     _broadcast_users_to_peers_async("")
-    # v133.6: Silently pre-warm M5..D1 timeframe caches in background so 1st click on any TF is instant!
-    threading.Thread(target=engine._prewarm_all_timeframes_bg, daemon=True).start()
+    # v133.6 + v133.7: Silently pre-warm M5..D1 timeframe caches in background so 1st click on any TF is instant!
+    try:
+        if hasattr(engine, "_prewarm_all_timeframes_bg"):
+            threading.Thread(target=engine._prewarm_all_timeframes_bg, daemon=True).start()
+    except Exception as _pw_err:
+        print(f"[Prewarm Info] {_pw_err}")
 
 def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master_urls: list, all_peers: list):
     """Runs in a background worker thread via asyncio.to_thread so urllib NEVER blocks the main WebSocket event loop!"""
