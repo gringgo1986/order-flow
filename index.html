@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=136.2">
+  <link rel="stylesheet" href="/static/css/style.css?v=136.3">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -822,16 +822,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=136.2"></script>
-  <script src="/static/js/footprint.js?v=136.2"></script>
-  <script src="/static/js/dom.js?v=136.2"></script>
-  <script src="/static/js/app.js?v=136.2"></script>
+  <script src="/static/js/bookmap.js?v=136.3"></script>
+  <script src="/static/js/footprint.js?v=136.3"></script>
+  <script src="/static/js/dom.js?v=136.3"></script>
+  <script src="/static/js/app.js?v=136.3"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=136.2').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=136.3').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
