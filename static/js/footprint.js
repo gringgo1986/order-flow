@@ -6571,41 +6571,145 @@ class FootprintRenderer {
           (b2 / r2) <= 0.12 && r2 >= avgR * 0.55
         );
 
+        const c2MidBody = (c2.open + c2.close) * 0.5;
         if (isMorningStar) {
-          pat = { idx: pi, text: '🌅 MORNING STAR', col: '#10b981', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low };
+          const zBot = Math.min(c1.low, c2.low);
+          const zTop = Math.max(zBot + 0.30, c2MidBody);
+          pat = { idx: pi, text: '🌅 MORNING STAR', col: '#10b981', fill: 'rgba(16, 185, 129, 0.14)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
         } else if (isEveningStar) {
-          pat = { idx: pi, text: '🌆 EVENING STAR', col: '#f43f5e', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high };
+          const zTop = Math.max(c1.high, c2.high);
+          const zBot = Math.min(zTop - 0.30, c2MidBody);
+          pat = { idx: pi, text: '🌆 EVENING STAR', col: '#f43f5e', fill: 'rgba(244, 63, 94, 0.14)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
         } else if (isBullEngulf) {
-          pat = { idx: pi, text: '🔥 BULL ENGULF', col: '#00e676', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low };
+          const zBot = c2.low;
+          const zTop = Math.max(zBot + 0.30, c2MidBody);
+          pat = { idx: pi, text: '🔥 BULL ENGULF', col: '#00e676', fill: 'rgba(0, 230, 118, 0.13)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
         } else if (isBearEngulf) {
-          pat = { idx: pi, text: '🔥 BEAR ENGULF', col: '#ff3366', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high };
+          const zTop = c2.high;
+          const zBot = Math.min(zTop - 0.30, c2MidBody);
+          pat = { idx: pi, text: '🔥 BEAR ENGULF', col: '#ff3366', fill: 'rgba(255, 51, 102, 0.13)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
         } else if (isHammer) {
-          pat = { idx: pi, text: '🔨 HAMMER', col: '#34d399', bg: 'rgba(6, 78, 59, 0.90)', above: false, price: c2.low };
+          const zBot = c2.low;
+          const zTop = Math.max(zBot + 0.30, Math.max(c2.open, c2.close));
+          pat = { idx: pi, text: '🔨 HAMMER', col: '#34d399', fill: 'rgba(52, 211, 153, 0.13)', bg: 'rgba(6, 78, 59, 0.90)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
         } else if (isShootingStar) {
-          pat = { idx: pi, text: '🌠 S.STAR', col: '#fb7185', bg: 'rgba(76, 5, 25, 0.90)', above: true, price: c2.high };
+          const zTop = c2.high;
+          const zBot = Math.min(zTop - 0.30, Math.min(c2.open, c2.close));
+          pat = { idx: pi, text: '🌠 S.STAR', col: '#fb7185', fill: 'rgba(251, 113, 133, 0.13)', bg: 'rgba(76, 5, 25, 0.90)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
         } else if (isDojiBar) {
           if ((lW2 / r2) >= 0.60) {
-            pat = { idx: pi, text: '➕ D.DOJI', col: '#fbbf24', bg: 'rgba(69, 26, 3, 0.92)', above: false, price: c2.low };
+            const zBot = c2.low;
+            const zTop = Math.max(zBot + 0.30, Math.max(c2.open, c2.close));
+            pat = { idx: pi, text: '➕ D.DOJI', col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
           } else if ((uW2 / r2) >= 0.60) {
-            pat = { idx: pi, text: '➕ G.DOJI', col: '#fbbf24', bg: 'rgba(69, 26, 3, 0.92)', above: true, price: c2.high };
+            const zTop = c2.high;
+            const zBot = Math.min(zTop - 0.30, Math.min(c2.open, c2.close));
+            pat = { idx: pi, text: '➕ G.DOJI', col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
           } else if ((uW2 / r2) >= 0.32 && (lW2 / r2) >= 0.32) {
-            pat = { idx: pi, text: '➕ DOJI', col: '#facc15', bg: 'rgba(69, 26, 3, 0.90)', above: isLocalHigh && !isLocalLow, price: (isLocalHigh && !isLocalLow) ? c2.high : c2.low };
+            const zBot = c2.low + r2 * 0.25;
+            const zTop = Math.max(zBot + 0.30, c2.high - r2 * 0.25);
+            pat = { idx: pi, text: '➕ DOJI', col: '#facc15', fill: 'rgba(250, 204, 21, 0.10)', bg: 'rgba(69, 26, 3, 0.90)', above: isLocalHigh && !isLocalLow, price: (isLocalHigh && !isLocalLow) ? c2.high : c2.low, dir: 'NEUTRAL', zoneTop: zTop, zoneBot: zBot, avgR };
           }
         }
 
         if (pat) {
+          // v133.5 Pilihan A: Check 4-candle pullback box validity (auto-cancel box if broken by closed candle within 4 bars!)
+          let boxInvalid = false;
+          const scanEnd = Math.min(candles.length - 1, pi + 4);
+          for (let k = pi + 1; k <= scanEnd; k++) {
+            const kc = candles[k];
+            const isClosedK = (k < candles.length - 1);
+            if (pat.dir === 'BUY') {
+              if ((isClosedK && kc.close < pat.zoneBot - 0.15) || (!isClosedK && kc.close < pat.zoneBot - Math.max(0.50, pat.avgR * 0.25))) {
+                boxInvalid = true;
+                break;
+              }
+            } else if (pat.dir === 'SELL') {
+              if ((isClosedK && kc.close > pat.zoneTop + 0.15) || (!isClosedK && kc.close > pat.zoneTop + Math.max(0.50, pat.avgR * 0.25))) {
+                boxInvalid = true;
+                break;
+              }
+            }
+          }
+          pat.boxValid = !boxInvalid;
+          pat.isLiveActive = ((candles.length - 1 - pi) <= 4) && !boxInvalid;
           detectedPatterns.push(pat);
           lastPatIdx = pi;
         }
       }
 
-      // Draw up to 6 most recent clean HTF patterns with zero overlap
+      // Draw up to 6 most recent clean HTF patterns + 4-Candle Pullback Entry Boxes (Pilihan A)
       const showPats = detectedPatterns.slice(-6);
       const placedPatBoxes = [];
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
       ctx.clip();
+
+      // Pass 1: Draw Smart 4-Candle Pullback Entry Boxes with 50% Optimal Midline (behind pills so labels stay razor crisp!)
+      for (const pObj of showPats) {
+        if (!pObj.boxValid || !(pObj.zoneTop > pObj.zoneBot)) continue;
+        const px = getBarX(pObj.idx);
+        const xLeft = Math.max(2, Math.round(px - slotW * 0.42));
+        const xRight = Math.min(chartW - 2, Math.round(px + slotW * 4.42));
+        const boxW = xRight - xLeft;
+        if (boxW < 8) continue;
+
+        const yTop = Math.max(mainChartTop + 2, pToY(pObj.zoneTop));
+        const yBot = Math.min(mainChartBottom - 2, pToY(pObj.zoneBot));
+        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
+        const boxH = Math.max(5, yBot - yTop);
+        const yMid = Math.round((yTop + yBot) * 0.5) + 0.5;
+
+        ctx.save();
+        // Translucent pullback entry box extending 4 candles to the right
+        ctx.fillStyle = pObj.fill;
+        ctx.globalAlpha = pObj.isLiveActive ? 1.0 : 0.72;
+        ctx.fillRect(xLeft, yTop, boxW, boxH);
+
+        // Outer box border (brighter if currently live within 4-candle entry window!)
+        ctx.strokeStyle = pObj.col;
+        ctx.globalAlpha = pObj.isLiveActive ? 0.85 : 0.48;
+        ctx.lineWidth = pObj.isLiveActive ? 1.15 : 0.85;
+        ctx.setLineDash(pObj.dir === 'NEUTRAL' ? [3, 3] : []);
+        ctx.strokeRect(xLeft + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(3, boxH - 1));
+
+        // Solid accent SL/invalidation edge (bottom line for BUY, top line for SELL)
+        if (pObj.dir === 'BUY' || pObj.dir === 'SELL') {
+          const slY = (pObj.dir === 'BUY') ? (Math.round(yBot) - 0.5) : (Math.round(yTop) + 0.5);
+          ctx.setLineDash([]);
+          ctx.globalAlpha = pObj.isLiveActive ? 0.95 : 0.65;
+          ctx.lineWidth = pObj.isLiveActive ? 1.6 : 1.2;
+          ctx.beginPath();
+          ctx.moveTo(xLeft, slY);
+          ctx.lineTo(xRight, slY);
+          ctx.stroke();
+        }
+
+        // Dotted 50% Optimal Pullback Entry Midline
+        if (boxH >= 9) {
+          ctx.setLineDash([3, 3]);
+          ctx.globalAlpha = pObj.isLiveActive ? 0.75 : 0.45;
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(xLeft + 1, yMid);
+          ctx.lineTo(xRight - 1, yMid);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          if (boxW >= 34 && boxH >= 13 && pObj.dir !== 'NEUTRAL') {
+            ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
+            ctx.fillStyle = pObj.col;
+            ctx.globalAlpha = pObj.isLiveActive ? 0.92 : 0.62;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(pObj.isLiveActive ? '50% PB' : '50%', xRight - 3, yMid - 0.5);
+          }
+        }
+        ctx.restore();
+      }
+
+      // Pass 2: Draw crisp pattern pills & pointer stems
       ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
       for (const pObj of showPats) {
         const px = getBarX(pObj.idx);
