@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=136.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=136.2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -636,7 +636,10 @@
                   <div id="newsLastUpdated" style="color:#94a3b8; font-size:9.8px; font-family:var(--font-mono);">Sumber Rasmi Forex Factory • Zon Masa: MYT (UTC+8) • 100% Data Sebenar</div>
                 </div>
               </div>
-              <button id="btnRefreshNews" style="background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; border-radius:5px; padding:4px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">🔄 Muat Semula</button>
+              <div style="display:flex; align-items:center; gap:6px;">
+                <button id="btnTestNewsPopup" style="background:rgba(245,158,11,0.16); border:1px solid rgba(251,191,36,0.6); color:#fde68a; border-radius:5px; padding:4px 9px; font-size:10.5px; font-weight:800; cursor:pointer;" title="Pratonton Popup Amaran 5 Minit Sebelum News di Atas Carta">🔔 Uji Popup</button>
+                <button id="btnRefreshNews" style="background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; border-radius:5px; padding:4px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">🔄 Muat Semula</button>
+              </div>
             </div>
 
             <!-- 3-Layer Institutional Cards -->
@@ -776,19 +779,59 @@
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
+  <!-- v136.2 Pre-News 5-Minute Live Alert Popup (Appears Automatically Across ALL 4 Charts: Bookmap, Cluster, Footprint, Lilin) -->
+  <div id="preNewsAlertPopup" style="display:none; position:fixed; top:56px; left:50%; transform:translateX(-50%); width:min(540px, calc(100vw - 20px)); background:rgba(9,14,28,0.96); backdrop-filter:blur(10px); border:2px solid #ef4444; border-radius:11px; box-shadow:0 20px 55px rgba(0,0,0,0.88), 0 0 28px rgba(239,68,68,0.35); z-index:9990; overflow:hidden; font-family:var(--font-sans);">
+    <div id="preNewsPopHeader" style="background:linear-gradient(90deg, rgba(239,68,68,0.28), rgba(245,158,11,0.18)); padding:8px 12px; border-bottom:1px solid rgba(239,68,68,0.45); display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <div style="display:flex; align-items:center; gap:7px;">
+        <span style="font-size:16px;">🚨</span>
+        <span id="preNewsPopBadge" style="color:#fecaca; font-weight:900; font-size:11px; letter-spacing:0.4px; font-family:var(--font-mono);">AMARAN HIGH-IMPACT USD — 5 MINIT LAGI</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:7px;">
+        <span id="preNewsPopCountdown" style="background:rgba(239,68,68,0.35); border:1px solid #f87171; color:#fff; padding:2px 8px; border-radius:4px; font-size:11.5px; font-weight:900; font-family:var(--font-mono);">05:00</span>
+        <button id="btnClosePreNewsPop" style="background:none; border:none; color:#cbd5e1; font-size:16px; font-weight:900; cursor:pointer; padding:0 4px;" title="Tutup Amaran Ini">✕</button>
+      </div>
+    </div>
+    <div style="padding:11px 13px; display:flex; flex-direction:column; gap:8px;">
+      <div>
+        <div id="preNewsPopTitle" style="color:#f8fafc; font-weight:900; font-size:13.5px; line-height:1.25;">--</div>
+        <div id="preNewsPopMeta" style="color:#94a3b8; font-size:10px; font-family:var(--font-mono); margin-top:2px;">--</div>
+      </div>
+      <!-- Big Clear BUY / SELL XAUUSD Analysis Box -->
+      <div id="preNewsPopBiasBox" style="background:rgba(16,185,129,0.15); border:1.5px solid #10b981; border-radius:8px; padding:9px 11px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div>
+          <div style="color:#94a3b8; font-size:9px; font-weight:800; letter-spacing:0.4px;">ANALISIS XAUUSD (FOREX FACTORY + ORDERFLOW)</div>
+          <div id="preNewsPopBiasBig" style="color:#34d399; font-weight:900; font-size:17px; letter-spacing:0.4px; margin-top:2px;">🟢 CENDERUNG BUY XAUUSD</div>
+          <div id="preNewsPopBiasSub" style="color:#cbd5e1; font-size:10px; margin-top:2px; line-height:1.3;">--</div>
+        </div>
+        <div id="preNewsPopGuide" style="background:rgba(2,6,18,0.65); border:1px solid #1e293b; border-radius:6px; padding:6px 9px; font-family:var(--font-mono); font-size:10px; white-space:nowrap;">
+          <div style="color:#6ee7b7; font-weight:800;">🟢 BUY  : --</div>
+          <div style="color:#fca5a5; font-weight:800; margin-top:2px;">🔴 SELL : --</div>
+        </div>
+      </div>
+      <!-- Whipsaw / SNR / Shield Info Strip -->
+      <div id="preNewsPopSnr" style="background:rgba(15,23,42,0.8); border:1px solid #1e293b; border-radius:6px; padding:6px 9px; font-size:10px; font-family:var(--font-mono); color:#cbd5e1; line-height:1.35;">--</div>
+      <div id="preNewsPopWarning" style="display:none; color:#fbbf24; font-size:10px; font-weight:800; line-height:1.3;"></div>
+      <!-- Action Buttons -->
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <button id="btnPreNewsOpenTab" style="flex:1; background:rgba(14,165,233,0.2); border:1px solid #38bdf8; color:#bae6fd; border-radius:5px; padding:6px 10px; font-size:10.5px; font-weight:900; cursor:pointer;">🧮 Buka Tab NEWS &amp; Kalkulator Actual</button>
+        <button id="btnPreNewsDismiss" style="background:rgba(148,163,184,0.12); border:1px solid #475569; color:#cbd5e1; border-radius:5px; padding:6px 12px; font-size:10.5px; font-weight:800; cursor:pointer;">Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=136.0"></script>
-  <script src="/static/js/footprint.js?v=136.0"></script>
-  <script src="/static/js/dom.js?v=136.0"></script>
-  <script src="/static/js/app.js?v=136.0"></script>
+  <script src="/static/js/bookmap.js?v=136.2"></script>
+  <script src="/static/js/footprint.js?v=136.2"></script>
+  <script src="/static/js/dom.js?v=136.2"></script>
+  <script src="/static/js/app.js?v=136.2"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=136.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=136.2').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
