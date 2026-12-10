@@ -3506,31 +3506,35 @@ class App {
       }
     }
 
+    const estSlot = (useCluster && cluster.est_pips) ? cluster.est_pips : (nextEv.est_pips || null);
+    const estRangeTxt = estSlot ? ` • 🎯 Angg. ${estSlot.range_text}` : '';
+    const estPriceTxt = (estSlot && estSlot.price_text) ? ` (${estSlot.price_text} • ATR-1J: ${estSlot.atr_1h_pips}p)` : '';
+
     if (elBiasBox && elBiasBig) {
       if (isBuy) {
         elBiasBox.style.background = 'linear-gradient(135deg, rgba(16,185,129,0.2), rgba(6,78,59,0.28))';
         elBiasBox.style.borderColor = '#10b981';
         elBiasBig.style.color = '#34d399';
-        elBiasBig.textContent = '🟢 ANALISIS PRA-BERITA: BUY XAUUSD';
+        elBiasBig.textContent = `🟢 BUY XAUUSD${estRangeTxt}`;
         pop.style.borderColor = '#10b981';
       } else if (isSell) {
         elBiasBox.style.background = 'linear-gradient(135deg, rgba(239,68,68,0.2), rgba(127,29,29,0.28))';
         elBiasBox.style.borderColor = '#ef4444';
         elBiasBig.style.color = '#f87171';
-        elBiasBig.textContent = '🔴 ANALISIS PRA-BERITA: SELL XAUUSD';
+        elBiasBig.textContent = `🔴 SELL XAUUSD${estRangeTxt}`;
         pop.style.borderColor = '#ef4444';
       } else {
         elBiasBox.style.background = 'linear-gradient(135deg, rgba(245,158,11,0.18), rgba(120,53,15,0.25))';
         elBiasBox.style.borderColor = '#f59e0b';
         elBiasBig.style.color = '#fde68a';
-        elBiasBig.textContent = '⚡ VOLATILITI TINGGI — TUNGGU ACTUAL';
+        elBiasBig.textContent = `⚡ VOLATILITI TINGGI${estRangeTxt}`;
         pop.style.borderColor = '#f59e0b';
       }
     }
     if (elBiasSub) {
       elBiasSub.textContent = useCluster
-        ? `Konsensus Slot: ${cluster.verdict_label} • Sahkan arah dengan angka Actual & Orderflow Live.`
-        : (nextEv.pre_reason || 'Sahkan dengan angka Actual rasmi daripada Forex Factory.');
+        ? `Konsensus Slot: ${cluster.verdict_label}${estPriceTxt}`
+        : `${nextEv.pre_reason || 'Sahkan dengan angka Actual rasmi.'}${estPriceTxt}`;
     }
     if (elGuide) {
       const bc = nextEv.buy_cond || 'Data Lemah';
@@ -4081,6 +4085,16 @@ class App {
         ? `<div style="margin-top:3px; width:126px; height:4px; border-radius:99px; background:#ef4444; overflow:hidden; display:flex;" title="Naik +${upP}p vs Turun -${dnP}p"><div style="width:${upBarPct}%; height:100%; background:#10b981;"></div></div>`
         : '';
 
+      const est = ev.est_pips || null;
+      const estColor = (est && est.direction === 'BUY') ? '#34d399' : ((est && est.direction === 'SELL') ? '#f87171' : '#fde68a');
+      const pendingEstHtml = est
+        ? `
+          <div style="color:#94a3b8; font-size:9.3px; font-weight:800;">${esc(aud.verdict_label || '⏳ MENANTI')}</div>
+          <div style="color:${estColor}; font-family:var(--font-mono); font-size:10.3px; font-weight:900; margin-top:2px; white-space:nowrap;">${esc(est.short_text)}</div>
+          <div style="color:#64748b; font-family:var(--font-mono); font-size:8.7px; white-space:nowrap;">${esc(est.price_text || ('ATR-1J: ' + est.atr_1h_pips + 'p'))}</div>
+        `
+        : `<span style="color:#64748b; font-size:10px; font-weight:700;">${esc(aud.verdict_label || '⏳ MENANTI')}</span>`;
+
       const auditCellHtml = aud.audited
         ? `
           <span style="display:inline-block; background:${audBg}; color:${audColor}; border:1px solid ${audColor}66; padding:1px 6px; border-radius:4px; font-size:9.3px; font-weight:900; white-space:nowrap;">${esc(aud.verdict_label)}</span>
@@ -4088,7 +4102,7 @@ class App {
           ${miniPipsBar}
           <div style="color:#94a3b8; font-family:var(--font-mono); font-size:8.8px; margin-top:1px; white-space:nowrap;">${esc(aud.price_text)}</div>
         `
-        : `<span style="color:#64748b; font-size:10px; font-weight:700;">${esc(aud.verdict_label || '⏳ MENANTI')}</span>`;
+        : pendingEstHtml;
 
       // Clean 2-Line Aligned Playbook Rules (ZERO awkward wrap!)
       const buyCond = ev.buy_cond || 'Data Lemah';
@@ -4227,22 +4241,33 @@ class App {
     const unit = ev.forecast_unit || '';
     const diffSigned = `${diff > 0 ? '+' : ''}${diff}${unit}`;
 
+    // v136.3 Volatility-anchored pips projection scaled by surprise size (Normal vs Kejutan Besar)
+    const estObj = ev.est_pips || {};
+    const baseMin = Number(estObj.min_pips || 140);
+    const baseMax = Number(estObj.max_pips || 280);
+    const midP = Math.round(((baseMin + baseMax) / 2) / 5) * 5;
+    const projLo = isStrong ? midP : baseMin;
+    const projHi = isStrong ? Math.round((baseMax * 1.2) / 5) * 5 : midP;
+    const curSpot = Number((mn && mn.orderflow_reaction && mn.orderflow_reaction.last_price) || 0);
+
     if (dir === 'BUY') {
       const tag = isStrong ? '🟢 STRONG BUY XAUUSD' : '🟢 BUY XAUUSD';
+      const tgtTxt = curSpot > 100 ? ` (Sasaran ~$${(curSpot + projLo / 10).toFixed(2)} – $${(curSpot + projHi / 10).toFixed(2)})` : '';
       out.style.borderColor = '#10b981';
       out.style.background = 'rgba(16,185,129,0.14)';
       out.innerHTML = `
-        <div style="color:#34d399; font-weight:900; font-size:13px;">${tag} — ${this._escapeHtmlNews(ev.title)}</div>
-        <div style="color:#e2e8f0; margin-top:3px;">Actual <b>${this._escapeHtmlNews(actualRaw)}</b> vs ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b> (Sisihan: <b>${this._escapeHtmlNews(diffSigned)}</b>) → Data USD lemah menekan DXY & menyokong lonjakan Emas.</div>
+        <div style="color:#34d399; font-weight:900; font-size:13px;">${tag} — 🎯 Angg. +${projLo} – ${projHi} pips${tgtTxt}</div>
+        <div style="color:#e2e8f0; margin-top:3px;"><b>${this._escapeHtmlNews(ev.title)}</b>: Actual <b>${this._escapeHtmlNews(actualRaw)}</b> vs ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b> (Sisihan: <b>${this._escapeHtmlNews(diffSigned)}</b>) → Data USD lemah menekan DXY & menyokong lonjakan Emas.</div>
         ${alignHtml}
       `;
     } else if (dir === 'SELL') {
       const tag = isStrong ? '🔴 STRONG SELL XAUUSD' : '🔴 SELL XAUUSD';
+      const tgtTxt = curSpot > 100 ? ` (Sasaran ~$${(curSpot - projLo / 10).toFixed(2)} – $${(curSpot - projHi / 10).toFixed(2)})` : '';
       out.style.borderColor = '#ef4444';
       out.style.background = 'rgba(239,68,68,0.14)';
       out.innerHTML = `
-        <div style="color:#f87171; font-weight:900; font-size:13px;">${tag} — ${this._escapeHtmlNews(ev.title)}</div>
-        <div style="color:#e2e8f0; margin-top:3px;">Actual <b>${this._escapeHtmlNews(actualRaw)}</b> vs ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b> (Sisihan: <b>${this._escapeHtmlNews(diffSigned)}</b>) → Data USD kukuh menguatkan DXY & menekan harga Emas.</div>
+        <div style="color:#f87171; font-weight:900; font-size:13px;">${tag} — 🎯 Angg. -${projLo} – ${projHi} pips${tgtTxt}</div>
+        <div style="color:#e2e8f0; margin-top:3px;"><b>${this._escapeHtmlNews(ev.title)}</b>: Actual <b>${this._escapeHtmlNews(actualRaw)}</b> vs ${refLabel} <b>${this._escapeHtmlNews(refStr)}</b> (Sisihan: <b>${this._escapeHtmlNews(diffSigned)}</b>) → Data USD kukuh menguatkan DXY & menekan harga Emas.</div>
         ${alignHtml}
       `;
     } else {
