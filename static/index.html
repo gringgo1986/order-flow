@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=135.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=136.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -360,11 +360,11 @@
             <option value="ALL">📡 Signal: ALL</option>
             <option value="A_PLUS">⭐ Signal: A+ Sahaja</option>
           </select>
-          <!-- Bottom Dock Admin, News & Logout Access (Disebelah Modul Rekod Signal) -->
-          <button class="dock-tab" id="btnAdminDock" style="display:inline-flex; align-items:center; gap:5px; color:#ffb703; font-weight:700; border:1px solid rgba(255,183,3,0.35); border-radius:4px; padding:3px 9px;" title="Buka Panel Pengurusan ID Pengguna (Admin)">
+          <!-- Bottom Dock Admin, News & Logout Access (Tab Dock Bawah — Tanpa Popup!) -->
+          <button class="dock-tab" data-tab="admin" id="btnAdminDock" style="display:inline-flex; align-items:center; gap:5px; color:#ffb703; font-weight:700; border:1px solid rgba(255,183,3,0.35); border-radius:4px; padding:3px 9px;" title="Buka Tab Pengurusan ID Pengguna (Admin)">
             <span>👑</span> ADMIN
           </button>
-          <button class="dock-tab" id="btnNewsDock" style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; font-weight:800; border:1px solid rgba(56,189,248,0.45); background:rgba(14,165,233,0.10); border-radius:4px; padding:3px 9px;" title="Buka Modul Berita USD High-Impact Forex Factory & Analisis BUY/SELL XAUUSD">
+          <button class="dock-tab" data-tab="news" id="btnNewsDock" style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; font-weight:800; border:1px solid rgba(56,189,248,0.45); background:rgba(14,165,233,0.10); border-radius:4px; padding:3px 9px;" title="Buka Tab Berita USD High-Impact Forex Factory & Analisis BUY/SELL XAUUSD">
             <span>📰</span> NEWS <span id="badgeNewsDock" style="background:rgba(239,68,68,0.22); border:1px solid rgba(248,113,113,0.65); color:#fca5a5; padding:0px 5px; border-radius:3px; font-size:9px; font-weight:900;">LIVE</span>
           </button>
           <button class="dock-tab" id="btnLogoutDock" style="display:inline-flex; align-items:center; gap:5px; color:#fb7185; font-weight:700; border:1px solid rgba(244,63,94,0.3); border-radius:4px; padding:3px 9px;" title="Log Keluar dari Akaun">
@@ -496,6 +496,278 @@
             </table>
           </div>
         </div>
+
+        <!-- Tab 2: v136.0 Admin SaaS & User Management Panel (Docked Inside Bottom Panel — No Blocking Popup!) -->
+        <div id="tabPaneAdmin" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <!-- Header Strip -->
+            <div style="padding:8px 12px; background:linear-gradient(90deg, rgba(30,27,75,0.85), rgba(15,23,42,0.9)); border:1px solid rgba(245,158,11,0.55); border-radius:7px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:16px;">👑</span>
+                <span style="font-family:var(--font-mono); font-weight:800; font-size:12px; color:#fbbf24; letter-spacing:0.4px;">PANEL PENTADBIR GRINGGO ORDERFLOW — PENGURUSAN ID PELANGGAN</span>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <button id="btnRefreshUsers" style="background:#1e293b; border:1px solid #334155; color:#cbd5e1; padding:3px 9px; font-size:10px; font-family:var(--font-mono); font-weight:800; border-radius:4px; cursor:pointer;">🔄 Muat Semula</button>
+                <button id="btnLogoutModal" style="background:rgba(239,68,68,0.22); border:1px solid #ef4444; color:#fca5a5; font-family:var(--font-mono); font-size:10px; font-weight:700; padding:3px 9px; border-radius:4px; cursor:pointer;">🚪 Log Keluar</button>
+              </div>
+            </div>
+
+            <!-- Stat Highlights -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px;">
+              <div style="background:rgba(15,23,42,0.85); border:1px solid #334155; border-radius:7px; padding:8px; text-align:center;">
+                <div style="font-size:9.5px; color:#94a3b8; font-family:var(--font-mono);">JUMLAH PELANGGAN</div>
+                <div id="statTotalUsers" style="font-size:18px; font-weight:800; color:#38bdf8; font-family:var(--font-mono); margin-top:2px;">0</div>
+              </div>
+              <div style="background:rgba(15,23,42,0.85); border:1px solid #334155; border-radius:7px; padding:8px; text-align:center;">
+                <div style="font-size:9.5px; color:#94a3b8; font-family:var(--font-mono);">LANGGANAN AKTIF</div>
+                <div id="statActiveUsers" style="font-size:18px; font-weight:800; color:#34d399; font-family:var(--font-mono); margin-top:2px;">0</div>
+              </div>
+              <div style="background:rgba(15,23,42,0.85); border:1px solid #334155; border-radius:7px; padding:8px; text-align:center;">
+                <div style="font-size:9.5px; color:#94a3b8; font-family:var(--font-mono);">TAMAT TEMPOH</div>
+                <div id="statExpiredUsers" style="font-size:18px; font-weight:800; color:#f97316; font-family:var(--font-mono); margin-top:2px;">0</div>
+              </div>
+              <div style="background:rgba(15,23,42,0.85); border:1px solid #334155; border-radius:7px; padding:8px; text-align:center;">
+                <div style="font-size:9.5px; color:#94a3b8; font-family:var(--font-mono);">VIP SEUMUR HIDUP</div>
+                <div id="statLifetimeUsers" style="font-size:18px; font-weight:800; color:#fbbf24; font-family:var(--font-mono); margin-top:2px;">0</div>
+              </div>
+            </div>
+
+            <!-- Section 1: Create New Customer Account -->
+            <div style="background:rgba(15,23,42,0.65); border:1px solid #1e293b; border-radius:7px; padding:11px 12px;">
+              <div style="font-family:var(--font-mono); font-size:10.5px; font-weight:800; color:#ffd60a; margin-bottom:8px; display:flex; align-items:center; gap:6px;">
+                <span>➕</span> CIPTA ID PELANGGAN BAHARU (PENJUALAN AKSES)
+              </div>
+
+              <form id="formCreateUser" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; align-items:end;">
+                <div>
+                  <label style="display:block; font-size:9.5px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:3px;">ID Pengguna (Username):</label>
+                  <input type="text" id="newUsername" placeholder="cth: trader_ali" required style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 9px; color:#fff; font-family:var(--font-mono); font-size:11px;">
+                </div>
+                <div>
+                  <label style="display:block; font-size:9.5px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:3px;">Kata Laluan (Password):</label>
+                  <input type="text" id="newPassword" placeholder="cth: ali888" required style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 9px; color:#fff; font-family:var(--font-mono); font-size:11px;">
+                </div>
+                <div>
+                  <label style="display:block; font-size:9.5px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:3px;">Nama / No. WhatsApp Pelanggan:</label>
+                  <input type="text" id="newFullName" placeholder="cth: Ali (012-3456789)" required style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 9px; color:#fff; font-family:var(--font-mono); font-size:11px;">
+                </div>
+                <div>
+                  <label style="display:block; font-size:9.5px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:3px;">Pakej / Tempoh Langganan:</label>
+                  <select id="newPlanDuration" style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 9px; color:#ffd60a; font-family:var(--font-mono); font-size:11px; cursor:pointer;">
+                    <option value="1|Trial 1 Hari (24 Jam)">Trial 1 Hari (24 Jam)</option>
+                    <option value="30|1 Bulan (30 Hari)" selected>1 Bulan — 30 Hari (RM 30)</option>
+                    <option value="90|3 Bulan (90 Hari)">3 Bulan — 90 Hari (RM 80)</option>
+                    <option value="180|6 Bulan (180 Hari)">6 Bulan — 180 Hari (RM 150)</option>
+                    <option value="365|1 Tahun (365 Hari)">1 Tahun — 365 Hari (RM 250)</option>
+                    <option value="-1|VIP Lifetime (Seumur Hidup)">VIP Lifetime (Seumur Hidup)</option>
+                  </select>
+                </div>
+                <div>
+                  <label style="display:block; font-size:9.5px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:3px;">Akses Signal &amp; Rekod:</label>
+                  <select id="newAllowSignals" style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 9px; color:#34d399; font-family:var(--font-mono); font-size:11px; cursor:pointer;">
+                    <option value="1" selected>📡 SIGNAL: ON (Penuh)</option>
+                    <option value="0">🔇 SIGNAL: OFF (Carta Sahaja)</option>
+                  </select>
+                </div>
+                <div>
+                  <button type="submit" id="btnSubmitCreateUser" style="width:100%; background:linear-gradient(135deg, #059669, #047857); border:1px solid #10b981; border-radius:5px; padding:7px; font-family:var(--font-mono); font-weight:800; font-size:11px; color:#fff; cursor:pointer; box-shadow:0 2px 10px rgba(16,185,129,0.3);">
+                    ➕ Cipta ID &amp; Aktifkan
+                  </button>
+                </div>
+              </form>
+
+              <!-- Generated Receipt & WhatsApp Share Box -->
+              <div id="receiptBox" style="display:none; margin-top:10px; background:#061412; border:1px solid #10b981; border-radius:6px; padding:9px; font-family:var(--font-mono); font-size:11px;">
+                <div style="color:#34d399; font-weight:800; margin-bottom:4px;">✅ Akaun Pembeli Berjaya Dicipta! Salin mesej WhatsApp ini:</div>
+                <textarea id="receiptText" readonly style="width:100%; height:72px; background:#020b08; border:1px solid #064e3b; color:#a7f3d0; border-radius:4px; padding:6px; font-size:10px; resize:none;"></textarea>
+                <button id="btnCopyReceipt" style="margin-top:5px; background:#047857; color:#fff; border:none; border-radius:4px; padding:4px 10px; font-size:10px; cursor:pointer; font-weight:700;">📋 Salin Teks WhatsApp</button>
+              </div>
+            </div>
+
+            <!-- Section 2: Customer List Table -->
+            <div style="background:rgba(15,23,42,0.65); border:1px solid #1e293b; border-radius:7px; padding:11px 12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:6px;">
+                <div style="font-family:var(--font-mono); font-size:10.5px; font-weight:800; color:#38bdf8; display:flex; align-items:center; gap:6px;">
+                  <span>👥</span> SENARAI PENGGUNA &amp; STATUS LANGGANAN
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <a href="/api/admin/backup" download id="btnDownloadBackup" style="background:#0284c7; border:1px solid #38bdf8; color:#fff; padding:4px 10px; border-radius:4px; font-size:10px; font-weight:700; text-decoration:none; font-family:var(--font-mono); display:inline-flex; align-items:center; gap:4px; cursor:pointer;">
+                    📥 Backup .JSON
+                  </a>
+                  <label style="background:#334155; border:1px solid #475569; color:#f1f5f9; padding:4px 10px; border-radius:4px; font-size:10px; font-weight:700; cursor:pointer; font-family:var(--font-mono); display:inline-flex; align-items:center; gap:4px; margin:0;">
+                    📤 Pulihkan .JSON
+                    <input type="file" id="fileRestoreBackup" accept=".json" style="display:none;">
+                  </label>
+                  <span id="txtRestoreStatus" style="font-size:10px; color:#10b981; font-family:var(--font-mono);"></span>
+                </div>
+              </div>
+
+              <div style="overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:11px; font-family:var(--font-mono); text-align:left; min-width:680px;">
+                  <thead>
+                    <tr style="background:#090d16; border-bottom:1px solid #334155; color:#94a3b8;">
+                      <th style="padding:7px 8px;">ID Pengguna</th>
+                      <th style="padding:7px 8px;">Nama &amp; Nota</th>
+                      <th style="padding:7px 8px;">Pakej</th>
+                      <th style="padding:7px 8px;">Baki Hari</th>
+                      <th style="padding:7px 8px;">Status</th>
+                      <th style="padding:7px 8px; text-align:center;">Signal</th>
+                      <th style="padding:7px 8px; text-align:right;">Tindakan Pantas</th>
+                    </tr>
+                  </thead>
+                  <tbody id="usersTableBody">
+                    <!-- Injected dynamically -->
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 3: v136.0 Institutional XAUUSD High-Impact News Panel (Docked Inside Bottom Panel — Watch Chart Live Above!) -->
+        <div id="tabPaneNews" style="display:none; padding:10px 12px;">
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <!-- Header Strip -->
+            <div style="background:linear-gradient(90deg, rgba(14,165,233,0.16), rgba(239,68,68,0.12)); padding:8px 12px; border:1px solid rgba(56,189,248,0.38); border-radius:7px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <div style="display:flex; align-items:center; gap:8px;">
+                <span style="font-size:17px;">📰</span>
+                <div>
+                  <div style="color:#38bdf8; font-weight:900; font-size:12px; letter-spacing:0.4px;">MODUL NEWS XAUUSD — FOREX FACTORY HIGH-IMPACT (USD)</div>
+                  <div id="newsLastUpdated" style="color:#94a3b8; font-size:9.8px; font-family:var(--font-mono);">Sumber Rasmi Forex Factory • Zon Masa: MYT (UTC+8) • 100% Data Sebenar</div>
+                </div>
+              </div>
+              <button id="btnRefreshNews" style="background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; border-radius:5px; padding:4px 10px; font-size:10.5px; font-weight:800; cursor:pointer;">🔄 Muat Semula</button>
+            </div>
+
+            <!-- 3-Layer Institutional Cards -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:9px;">
+              <!-- Card 1: Next Slot Cluster + Live Per-Second Countdown + Nearest Valid SNR -->
+              <div style="background:#0f172a; border:1px solid rgba(239,68,68,0.42); border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <span style="color:#f87171; font-size:10px; font-weight:900; letter-spacing:0.4px;">🔴 SLOT BERITA SETERUSNYA</span>
+                  <span id="newsNextCountdown" style="background:rgba(239,68,68,0.22); border:1px solid #ef4444; color:#fecaca; padding:1px 7px; border-radius:4px; font-size:10.5px; font-weight:900; font-family:var(--font-mono);">--</span>
+                </div>
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
+                  <div id="newsNextTitle" style="color:#f8fafc; font-weight:900; font-size:12.5px; line-height:1.25;">Memuatkan jadual Forex Factory...</div>
+                  <span id="newsClusterBadge" style="display:none; background:rgba(251,191,36,0.16); border:1px solid rgba(251,191,36,0.5); color:#fde68a; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:900; white-space:nowrap;">--</span>
+                </div>
+                <div id="newsNextMeta" style="color:#94a3b8; font-size:10px; font-family:var(--font-mono);">Masa MYT: -- • Prev: -- • Forecast: --</div>
+                <div id="newsClusterWarning" style="display:none; font-size:9.8px; font-weight:800; color:#fbbf24; line-height:1.3;"></div>
+                <div id="newsNearestSnr" style="background:rgba(2,6,18,0.55); border:1px solid #1e293b; border-radius:5px; padding:4px 7px; font-size:9.8px; font-family:var(--font-mono); color:#cbd5e1;">🎯 SNR Terdekat: Memuatkan paras RES / SUP...</div>
+                <div id="newsFreezeStatus" style="font-size:9.5px; font-weight:800; color:#34d399;">🛡️ Auto News Shield: Bersedia</div>
+              </div>
+
+              <!-- Card 2: Layer 1 Consensus Bias + Weekly Accuracy Scorecard -->
+              <div id="newsBiasCard" style="background:#0f172a; border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:5px; justify-content:space-between;">
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                  <span style="color:#fbbf24; font-size:10px; font-weight:900; letter-spacing:0.4px;">📊 LAPISAN 1 — KONSENSUS PRA-BERITA</span>
+                  <div id="newsOverallBias" style="color:#e2e8f0; font-weight:900; font-size:12.5px;">⚪ MENYEMAK UNJURAN...</div>
+                  <div id="newsOverallReason" style="color:#cbd5e1; font-size:10px; line-height:1.35;">Perbandingan data sebenar Forecast vs Previous dari Forex Factory menggunakan korelasi songsang USD ↔ XAUUSD.</div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:rgba(2,6,18,0.55); border:1px solid #1e293b; border-radius:6px; padding:6px 8px;">
+                  <div>
+                    <div style="color:#94a3b8; font-size:8.8px; font-weight:800;">🎯 KETEPATAN MINGGU INI</div>
+                    <div id="newsAccScore" style="color:#34d399; font-weight:900; font-size:11px; font-family:var(--font-mono);">Menyemak...</div>
+                  </div>
+                  <div>
+                    <div style="color:#94a3b8; font-size:8.8px; font-weight:800;">📏 PURATA GERAKAN (60M)</div>
+                    <div id="newsAccAvgPips" style="color:#38bdf8; font-weight:900; font-size:11px; font-family:var(--font-mono);">-- pips</div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Card 3: Layer 3 Live Orderflow Reaction + Visual DOM Bar -->
+              <div id="newsOrderflowCard" style="background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:5px; justify-content:space-between;">
+                <div style="display:flex; flex-direction:column; gap:4px;">
+                  <span style="color:#38bdf8; font-size:10px; font-weight:900; letter-spacing:0.4px;">⚡ LAPISAN 3 — REAKSI ORDERFLOW LIVE (10M)</span>
+                  <div id="newsOrderflowBadge" style="color:#e2e8f0; font-weight:900; font-size:12.5px;">⚪ ORDERFLOW TENANG</div>
+                  <div id="newsOrderflowDesc" style="color:#cbd5e1; font-size:10px; line-height:1.35;">Mengukur perubahan harga sebenar 10 minit + CVD + DOM Bid/Ask % untuk sahkan arah sebenar atau amaran whipsaw.</div>
+                </div>
+                <div style="background:rgba(2,6,18,0.55); border:1px solid #1e293b; border-radius:6px; padding:6px 8px;">
+                  <div style="display:flex; justify-content:space-between; font-size:9.2px; font-family:var(--font-mono); font-weight:800; margin-bottom:4px;">
+                    <span id="newsDomBidLbl" style="color:#34d399;">BID 50%</span>
+                    <span style="color:#94a3b8;">TEKANAN DOM LIVE</span>
+                    <span id="newsDomAskLbl" style="color:#f87171;">ASK 50%</span>
+                  </div>
+                  <div style="height:6px; border-radius:99px; background:#ef4444; overflow:hidden; display:flex;">
+                    <div id="newsDomBarFill" style="width:50%; height:100%; background:#10b981; transition:width 0.35s ease;"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Layer 2: Collapsible Smart Actual Surprise Calculator + 1-Click What-If Simulation -->
+            <div style="background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(30,41,59,0.72)); border:1px solid rgba(16,185,129,0.4); border-radius:8px; padding:9px 12px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <span style="color:#34d399; font-weight:900; font-size:10.8px; letter-spacing:0.35px;">🧮 LAPISAN 2 — KALKULATOR KEJUTAN ACTUAL &amp; SIMULASI 1-KLIK</span>
+                <button id="btnToggleNewsCalc" style="background:rgba(148,163,184,0.12); border:1px solid #334155; color:#cbd5e1; border-radius:4px; padding:2px 8px; font-size:10px; font-weight:800; cursor:pointer;">▾ Lipat</button>
+              </div>
+              <div id="newsCalcBody" style="margin-top:8px;">
+                <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
+                  <select id="selNewsCalcEvent" style="flex:2; min-width:210px; background:#090d16; border:1px solid #334155; color:#f8fafc; padding:6px 9px; border-radius:5px; font-size:11px; font-weight:700; outline:none;">
+                    <option value="">-- Pilih Berita USD High-Impact --</option>
+                  </select>
+                  <input type="text" id="inpNewsActual" placeholder="Taip Actual (cth: 0.1% / 180K)" style="flex:1; min-width:155px; background:#090d16; border:1px solid #38bdf8; color:#fff; padding:6px 9px; border-radius:5px; font-size:11px; font-family:var(--font-mono); font-weight:700; outline:none;">
+                  <button id="btnCalcNewsActual" style="background:#10b981; color:#042f2e; border:none; padding:6px 13px; border-radius:5px; font-weight:900; font-size:10.8px; cursor:pointer; white-space:nowrap;">⚡ ANALISIS</button>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:7px;">
+                  <span style="color:#94a3b8; font-size:9.8px; font-weight:800;">Simulasi 1-Klik:</span>
+                  <button id="btnSimLower" style="background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.5); color:#6ee7b7; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">📉 Bawah Forecast</button>
+                  <button id="btnSimEqual" style="background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">⚖️ Sama Forecast</button>
+                  <button id="btnSimHigher" style="background:rgba(239,68,68,0.14); border:1px solid rgba(239,68,68,0.5); color:#fca5a5; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">📈 Atas Forecast</button>
+                </div>
+                <div id="outNewsCalcResult" style="margin-top:7px; padding:7px 10px; background:rgba(2,6,18,0.55); border:1px dashed rgba(148,163,184,0.28); border-radius:6px; color:#94a3b8; font-size:10.5px; line-height:1.4;">
+                  Klik salah satu butang <b>Simulasi 1-Klik</b> di atas atau taip angka <b>Actual</b> rasmi daripada Forex Factory apabila berita keluar.
+                </div>
+              </div>
+            </div>
+
+            <!-- Weekly Schedule Header + Smart Filter Tabs -->
+            <div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px; flex-wrap:wrap; gap:7px;">
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span style="color:#f8fafc; font-weight:900; font-size:11.2px; letter-spacing:0.3px;">📅 JADUAL USD HIGH-IMPACT (MYT)</span>
+                  <div style="display:inline-flex; background:#090d16; border:1px solid #1e293b; border-radius:6px; padding:2px; gap:3px;">
+                    <button id="btnNewsTabUpcoming" style="background:rgba(56,189,248,0.2); border:1px solid #38bdf8; color:#bae6fd; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:900; cursor:pointer;">⏳ Akan Datang</button>
+                    <button id="btnNewsTabDone" style="background:transparent; border:1px solid transparent; color:#94a3b8; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">✅ Selesai</button>
+                    <button id="btnNewsTabAll" style="background:transparent; border:1px solid transparent; color:#94a3b8; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">📋 Semua</button>
+                  </div>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <span id="newsAccMaxPips" style="background:rgba(251,191,36,0.14); border:1px solid rgba(251,191,36,0.42); color:#fde68a; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:800; font-family:var(--font-mono);">🏆 Terbesar: --</span>
+                  <span id="newsWeekCountBadge" style="background:rgba(239,68,68,0.18); border:1px solid rgba(239,68,68,0.45); color:#fca5a5; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:800; font-family:var(--font-mono);">0 Acara</span>
+                </div>
+              </div>
+              <div style="overflow-x:auto; border:1px solid #1e293b; border-radius:7px; background:#090d16;">
+                <table style="width:100%; border-collapse:collapse; font-size:11px; text-align:left; min-width:860px;">
+                  <thead>
+                    <tr style="background:#0f172a; border-bottom:1px solid #334155; color:#94a3b8; font-size:9.8px; text-transform:uppercase;">
+                      <th style="padding:7px 9px;">Tarikh &amp; MYT</th>
+                      <th style="padding:7px 9px;">Tajuk Berita USD</th>
+                      <th style="padding:7px 7px; text-align:center;">Prev</th>
+                      <th style="padding:7px 7px; text-align:center;">Forecast</th>
+                      <th style="padding:7px 9px;">Analisis XAUUSD</th>
+                      <th style="padding:7px 9px;">Keputusan &amp; Pips Jalan</th>
+                      <th style="padding:7px 9px;">Panduan Actual (2-Baris)</th>
+                      <th style="padding:7px 9px; text-align:right;">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="newsTableBody">
+                    <tr><td colspan="8" style="text-align:center; padding:18px; color:#94a3b8;">Memuatkan jadual rasmi Forex Factory...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Collapsible Institutional Execution Rules -->
+            <details style="background:rgba(15,23,42,0.72); border:1px solid #1e293b; border-radius:7px; padding:7px 11px;">
+              <summary style="color:#fbbf24; font-weight:900; font-size:10.3px; letter-spacing:0.4px; cursor:pointer; user-select:none;">🛡️ PERATURAN EKSEKUSI BERITA INSTITUSI XAUUSD (Klik untuk lihat 3 SOP)</summary>
+              <ul id="newsRulesList" style="margin:6px 0 2px 0; padding-left:18px; color:#cbd5e1; font-size:10.2px; line-height:1.5; display:flex; flex-direction:column; gap:3px;">
+                <li>Memuatkan garis panduan...</li>
+              </ul>
+            </details>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -507,312 +779,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=135.1"></script>
-  <script src="/static/js/footprint.js?v=135.1"></script>
-  <script src="/static/js/dom.js?v=135.1"></script>
-  <script src="/static/js/app.js?v=135.1"></script>
-  <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
-  <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
-    <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
-      <!-- Modal Header -->
-      <div style="padding:12px 18px; background:linear-gradient(90deg, #1e1b4b, #0f172a); border-bottom:1px solid #f59e0b; display:flex; align-items:center; justify-content:space-between;">
-        <div style="display:flex; align-items:center; gap:8px;">
-          <span style="font-size:18px;">👑</span>
-          <span style="font-family:var(--font-mono); font-weight:800; font-size:13px; color:#fbbf24; letter-spacing:0.5px;">PANEL PENTADBIR GRINGGO ORDERFLOW — PENGURUSAN ID PELANGGAN</span>
-        </div>
-        <div style="display:flex; align-items:center; gap:10px;">
-          <button id="btnLogoutModal" style="background:rgba(239,68,68,0.22); border:1px solid #ef4444; color:#fca5a5; font-family:var(--font-mono); font-size:10px; font-weight:700; padding:2px 8px; border-radius:4px; cursor:pointer;">🚪 Log Keluar</button>
-          <button id="btnCloseAdminModal" style="background:none; border:none; color:#94a3b8; font-size:16px; cursor:pointer; font-weight:800;">✕</button>
-        </div>
-      </div>
-
-      <!-- Modal Body (Scrollable) -->
-      <div style="padding:16px 18px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:16px;">
-        
-        <!-- Stat Highlights -->
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:10px;">
-          <div style="background:rgba(15,23,42,0.8); border:1px solid #334155; border-radius:8px; padding:10px; text-align:center;">
-            <div style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">JUMLAH PELANGGAN</div>
-            <div id="statTotalUsers" style="font-size:20px; font-weight:800; color:#38bdf8; font-family:var(--font-mono); margin-top:2px;">0</div>
-          </div>
-          <div style="background:rgba(15,23,42,0.8); border:1px solid #334155; border-radius:8px; padding:10px; text-align:center;">
-            <div style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">LANGGANAN AKTIF</div>
-            <div id="statActiveUsers" style="font-size:20px; font-weight:800; color:#34d399; font-family:var(--font-mono); margin-top:2px;">0</div>
-          </div>
-          <div style="background:rgba(15,23,42,0.8); border:1px solid #334155; border-radius:8px; padding:10px; text-align:center;">
-            <div style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">TAMAT TEMPOH</div>
-            <div id="statExpiredUsers" style="font-size:20px; font-weight:800; color:#f97316; font-family:var(--font-mono); margin-top:2px;">0</div>
-          </div>
-          <div style="background:rgba(15,23,42,0.8); border:1px solid #334155; border-radius:8px; padding:10px; text-align:center;">
-            <div style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">VIP SEUMUR HIDUP</div>
-            <div id="statLifetimeUsers" style="font-size:20px; font-weight:800; color:#fbbf24; font-family:var(--font-mono); margin-top:2px;">0</div>
-          </div>
-        </div>
-
-        <!-- Section 1: Create New Customer Account -->
-        <div style="background:rgba(15,23,42,0.6); border:1px solid #1e293b; border-radius:8px; padding:14px;">
-          <div style="font-family:var(--font-mono); font-size:11px; font-weight:800; color:#ffd60a; margin-bottom:10px; display:flex; align-items:center; gap:6px;">
-            <span>➕</span> CIPTA ID PELANGGAN BAHARU (PENJUALAN AKSES)
-          </div>
-
-          <form id="formCreateUser" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; align-items:end;">
-            <div>
-              <label style="display:block; font-size:10px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:4px;">ID Pengguna (Username):</label>
-              <input type="text" id="newUsername" placeholder="cth: trader_ali" required style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 10px; color:#fff; font-family:var(--font-mono); font-size:11px;">
-            </div>
-            <div>
-              <label style="display:block; font-size:10px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:4px;">Kata Laluan (Password):</label>
-              <input type="text" id="newPassword" placeholder="cth: ali888" required style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 10px; color:#fff; font-family:var(--font-mono); font-size:11px;">
-            </div>
-            <div>
-              <label style="display:block; font-size:10px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:4px;">Nama / No. WhatsApp Pelanggan:</label>
-              <input type="text" id="newFullName" placeholder="cth: Ali (012-3456789)" required style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 10px; color:#fff; font-family:var(--font-mono); font-size:11px;">
-            </div>
-            <div>
-              <label style="display:block; font-size:10px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:4px;">Pakej / Tempoh Langganan:</label>
-              <select id="newPlanDuration" style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 10px; color:#ffd60a; font-family:var(--font-mono); font-size:11px; cursor:pointer;">
-                <option value="1|Trial 1 Hari (24 Jam)">Trial 1 Hari (24 Jam)</option>
-                <option value="30|1 Bulan (30 Hari)" selected>1 Bulan — 30 Hari (RM 30)</option>
-                <option value="90|3 Bulan (90 Hari)">3 Bulan — 90 Hari (RM 80)</option>
-                <option value="180|6 Bulan (180 Hari)">6 Bulan — 180 Hari (RM 150)</option>
-                <option value="365|1 Tahun (365 Hari)">1 Tahun — 365 Hari (RM 250)</option>
-                <option value="-1|VIP Lifetime (Seumur Hidup)">VIP Lifetime (Seumur Hidup)</option>
-              </select>
-            </div>
-            <div>
-              <label style="display:block; font-size:10px; color:#94a3b8; font-family:var(--font-mono); margin-bottom:4px;">Akses Signal & Rekod:</label>
-              <select id="newAllowSignals" style="width:100%; background:#090d16; border:1px solid #334155; border-radius:5px; padding:6px 10px; color:#34d399; font-family:var(--font-mono); font-size:11px; cursor:pointer;">
-                <option value="1" selected>📡 SIGNAL: ON (Penuh)</option>
-                <option value="0">🔇 SIGNAL: OFF (Carta Sahaja)</option>
-              </select>
-            </div>
-            <div>
-              <button type="submit" id="btnSubmitCreateUser" style="width:100%; background:linear-gradient(135deg, #059669, #047857); border:1px solid #10b981; border-radius:5px; padding:7px; font-family:var(--font-mono); font-weight:800; font-size:11px; color:#fff; cursor:pointer; box-shadow:0 2px 10px rgba(16,185,129,0.3);">
-                ➕ Cipta ID & Aktifkan
-              </button>
-            </div>
-          </form>
-
-          <!-- Generated Receipt & WhatsApp Share Box -->
-          <div id="receiptBox" style="display:none; margin-top:12px; background:#061412; border:1px solid #10b981; border-radius:6px; padding:10px; font-family:var(--font-mono); font-size:11px;">
-            <div style="color:#34d399; font-weight:800; margin-bottom:4px;">✅ Akaun Pembeli Berjaya Dicipta! Salin mesej WhatsApp ini:</div>
-            <textarea id="receiptText" readonly style="width:100%; height:80px; background:#020b08; border:1px solid #064e3b; color:#a7f3d0; border-radius:4px; padding:6px; font-size:10px; resize:none;"></textarea>
-            <button id="btnCopyReceipt" style="margin-top:6px; background:#047857; color:#fff; border:none; border-radius:4px; padding:4px 10px; font-size:10px; cursor:pointer; font-weight:700;">📋 Salin Teks WhatsApp</button>
-          </div>
-        </div>
-
-                <!-- Section 3: Data Persistence & Backup / Restore -->
-        <div style="background:rgba(15,23,42,0.6); border:1px solid #1e293b; border-radius:8px; padding:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-            <div style="font-family:var(--font-mono); font-size:11px; font-weight:800; color:#38bdf8; display:flex; align-items:center; gap:6px;">
-              <span>💾</span> SANDARAN & KESELAMATAN DATA (PERSISTENCE)
-            </div>
-            <span style="font-size:10px; color:#94a3b8; font-family:var(--font-mono);">Format: JSON Selamat</span>
-          </div>
-          <p style="font-size:10.5px; color:#cbd5e1; margin:0 0 10px 0; line-height:1.4;">
-            Simpan data ID pelanggan anda ke dalam fail. Jika pelayan awam (Render) dimulakan semula atau dikemas kini, data boleh dimuat turun atau dipulihkan serta-merta dengan 1-klik!
-          </p>
-          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <a href="/api/admin/backup" download id="btnDownloadBackup" style="background:#0284c7; border:1px solid #38bdf8; color:#fff; padding:6px 14px; border-radius:5px; font-size:11px; font-weight:700; text-decoration:none; font-family:var(--font-mono); display:inline-flex; align-items:center; gap:6px; cursor:pointer;">
-              📥 Muat Turun Sandaran (Download Backup .JSON)
-            </a>
-            <label style="background:#334155; border:1px solid #475569; color:#f1f5f9; padding:6px 14px; border-radius:5px; font-size:11px; font-weight:700; cursor:pointer; font-family:var(--font-mono); display:inline-flex; align-items:center; gap:6px; margin:0;">
-              📤 Pulihkan Sandaran (Upload .JSON)
-              <input type="file" id="fileRestoreBackup" accept=".json" style="display:none;">
-            </label>
-            <span id="txtRestoreStatus" style="font-size:10.5px; color:#10b981; font-family:var(--font-mono);"></span>
-          </div>
-        </div>
-
-        <!-- Section 2: Customer List Table -->
-        <div style="background:rgba(15,23,42,0.6); border:1px solid #1e293b; border-radius:8px; padding:14px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-            <div style="font-family:var(--font-mono); font-size:11px; font-weight:800; color:#38bdf8; display:flex; align-items:center; gap:6px;">
-              <span>👥</span> SENARAI PENGGUNA & STATUS LANGGANAN
-            </div>
-            <button id="btnRefreshUsers" style="background:#1e293b; border:1px solid #334155; color:#cbd5e1; padding:3px 8px; font-size:10px; font-family:var(--font-mono); border-radius:4px; cursor:pointer;">🔄 Muat Semula</button>
-          </div>
-
-          <div style="overflow-x:auto;">
-            <table style="width:100%; border-collapse:collapse; font-size:11px; font-family:var(--font-mono); text-align:left;">
-              <thead>
-                <tr style="background:#090d16; border-bottom:1px solid #334155; color:#94a3b8;">
-                  <th style="padding:7px 8px;">ID Pengguna</th>
-                  <th style="padding:7px 8px;">Nama & Nota</th>
-                  <th style="padding:7px 8px;">Pakej</th>
-                  <th style="padding:7px 8px;">Baki Hari</th>
-                  <th style="padding:7px 8px;">Status</th>
-                  <th style="padding:7px 8px; text-align:center;">Signal</th>
-                  <th style="padding:7px 8px; text-align:right;">Tindakan Pantas</th>
-                </tr>
-              </thead>
-              <tbody id="usersTableBody">
-                <!-- Injected dynamically -->
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-  <!-- v135.0 Institutional XAUUSD High-Impact News Module (World-Class Terminal UI + Slot Cluster + SNR + 1-Click What-If + Real Pips Audit) -->
-  <div id="newsModal" style="display:none; position:fixed; inset:0; background:rgba(2,6,18,0.88); backdrop-filter:blur(7px); z-index:9998; align-items:center; justify-content:center; padding:10px;">
-    <div style="background:#0b1220; border:1px solid rgba(56,189,248,0.55); border-radius:10px; width:100%; max-width:1150px; max-height:94vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,0.85); overflow:hidden;">
-      <!-- Modal Header -->
-      <div style="background:linear-gradient(90deg, rgba(14,165,233,0.16), rgba(239,68,68,0.12)); padding:10px 15px; border-bottom:1px solid rgba(56,189,248,0.35); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <span style="font-size:19px;">📰</span>
-          <div>
-            <div style="color:#38bdf8; font-weight:900; font-size:13px; letter-spacing:0.4px;">MODUL NEWS XAUUSD — FOREX FACTORY HIGH-IMPACT (USD)</div>
-            <div id="newsLastUpdated" style="color:#94a3b8; font-size:10px; font-family:var(--font-mono);">Sumber Rasmi Forex Factory • Zon Masa: MYT (UTC+8) • 100% Data Sebenar</div>
-          </div>
-        </div>
-        <div style="display:flex; align-items:center; gap:8px;">
-          <button id="btnRefreshNews" style="background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; border-radius:5px; padding:4px 10px; font-size:11px; font-weight:800; cursor:pointer;">🔄 Muat Semula</button>
-          <button id="btnCloseNewsModal" style="background:none; border:none; color:#94a3b8; font-size:20px; cursor:pointer; padding:0 4px;" title="Tutup">✕</button>
-        </div>
-      </div>
-
-      <!-- Modal Body -->
-      <div style="padding:12px 15px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:10px;">
-        <!-- 3-Layer Institutional Cards -->
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:9px;">
-          <!-- Card 1: Next Slot Cluster + Live Per-Second Countdown + Nearest Valid SNR -->
-          <div style="background:#0f172a; border:1px solid rgba(239,68,68,0.42); border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:4px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span style="color:#f87171; font-size:10px; font-weight:900; letter-spacing:0.4px;">🔴 SLOT BERITA SETERUSNYA</span>
-              <span id="newsNextCountdown" style="background:rgba(239,68,68,0.22); border:1px solid #ef4444; color:#fecaca; padding:1px 7px; border-radius:4px; font-size:10.5px; font-weight:900; font-family:var(--font-mono);">--</span>
-            </div>
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;">
-              <div id="newsNextTitle" style="color:#f8fafc; font-weight:900; font-size:12.5px; line-height:1.25;">Memuatkan jadual Forex Factory...</div>
-              <span id="newsClusterBadge" style="display:none; background:rgba(251,191,36,0.16); border:1px solid rgba(251,191,36,0.5); color:#fde68a; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:900; white-space:nowrap;">--</span>
-            </div>
-            <div id="newsNextMeta" style="color:#94a3b8; font-size:10px; font-family:var(--font-mono);">Masa MYT: -- • Prev: -- • Forecast: --</div>
-            <div id="newsClusterWarning" style="display:none; font-size:9.8px; font-weight:800; color:#fbbf24; line-height:1.3;"></div>
-            <div id="newsNearestSnr" style="background:rgba(2,6,18,0.55); border:1px solid #1e293b; border-radius:5px; padding:4px 7px; font-size:9.8px; font-family:var(--font-mono); color:#cbd5e1;">🎯 SNR Terdekat: Memuatkan paras RES / SUP...</div>
-            <div id="newsFreezeStatus" style="font-size:9.5px; font-weight:800; color:#34d399;">🛡️ Auto News Shield: Bersedia</div>
-          </div>
-
-          <!-- Card 2: Layer 1 Consensus Bias + Weekly Accuracy Scorecard -->
-          <div id="newsBiasCard" style="background:#0f172a; border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:5px; justify-content:space-between;">
-            <div style="display:flex; flex-direction:column; gap:4px;">
-              <span style="color:#fbbf24; font-size:10px; font-weight:900; letter-spacing:0.4px;">📊 LAPISAN 1 — KONSENSUS PRA-BERITA</span>
-              <div id="newsOverallBias" style="color:#e2e8f0; font-weight:900; font-size:12.5px;">⚪ MENYEMAK UNJURAN...</div>
-              <div id="newsOverallReason" style="color:#cbd5e1; font-size:10px; line-height:1.35;">Perbandingan data sebenar Forecast vs Previous dari Forex Factory menggunakan korelasi songsang USD ↔ XAUUSD.</div>
-            </div>
-            <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; background:rgba(2,6,18,0.55); border:1px solid #1e293b; border-radius:6px; padding:6px 8px;">
-              <div>
-                <div style="color:#94a3b8; font-size:8.8px; font-weight:800;">🎯 KETEPATAN MINGGU INI</div>
-                <div id="newsAccScore" style="color:#34d399; font-weight:900; font-size:11px; font-family:var(--font-mono);">Menyemak...</div>
-              </div>
-              <div>
-                <div style="color:#94a3b8; font-size:8.8px; font-weight:800;">📏 PURATA GERAKAN (60M)</div>
-                <div id="newsAccAvgPips" style="color:#38bdf8; font-weight:900; font-size:11px; font-family:var(--font-mono);">-- pips</div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Card 3: Layer 3 Live Orderflow Reaction + Visual DOM Bar -->
-          <div id="newsOrderflowCard" style="background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:8px; padding:9px 11px; display:flex; flex-direction:column; gap:5px; justify-content:space-between;">
-            <div style="display:flex; flex-direction:column; gap:4px;">
-              <span style="color:#38bdf8; font-size:10px; font-weight:900; letter-spacing:0.4px;">⚡ LAPISAN 3 — REAKSI ORDERFLOW LIVE (10M)</span>
-              <div id="newsOrderflowBadge" style="color:#e2e8f0; font-weight:900; font-size:12.5px;">⚪ ORDERFLOW TENANG</div>
-              <div id="newsOrderflowDesc" style="color:#cbd5e1; font-size:10px; line-height:1.35;">Mengukur perubahan harga sebenar 10 minit + CVD + DOM Bid/Ask % untuk sahkan arah sebenar atau amaran whipsaw.</div>
-            </div>
-            <div style="background:rgba(2,6,18,0.55); border:1px solid #1e293b; border-radius:6px; padding:6px 8px;">
-              <div style="display:flex; justify-content:space-between; font-size:9.2px; font-family:var(--font-mono); font-weight:800; margin-bottom:4px;">
-                <span id="newsDomBidLbl" style="color:#34d399;">BID 50%</span>
-                <span style="color:#94a3b8;">TEKANAN DOM LIVE</span>
-                <span id="newsDomAskLbl" style="color:#f87171;">ASK 50%</span>
-              </div>
-              <div style="height:6px; border-radius:99px; background:#ef4444; overflow:hidden; display:flex;">
-                <div id="newsDomBarFill" style="width:50%; height:100%; background:#10b981; transition:width 0.35s ease;"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Layer 2: Collapsible Smart Actual Surprise Calculator + 1-Click What-If Simulation -->
-        <div style="background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(30,41,59,0.72)); border:1px solid rgba(16,185,129,0.4); border-radius:8px; padding:9px 12px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-            <span style="color:#34d399; font-weight:900; font-size:10.8px; letter-spacing:0.35px;">🧮 LAPISAN 2 — KALKULATOR KEJUTAN ACTUAL &amp; SIMULASI 1-KLIK</span>
-            <button id="btnToggleNewsCalc" style="background:rgba(148,163,184,0.12); border:1px solid #334155; color:#cbd5e1; border-radius:4px; padding:2px 8px; font-size:10px; font-weight:800; cursor:pointer;">▾ Lipat</button>
-          </div>
-          <div id="newsCalcBody" style="margin-top:8px;">
-            <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
-              <select id="selNewsCalcEvent" style="flex:2; min-width:210px; background:#090d16; border:1px solid #334155; color:#f8fafc; padding:6px 9px; border-radius:5px; font-size:11px; font-weight:700; outline:none;">
-                <option value="">-- Pilih Berita USD High-Impact --</option>
-              </select>
-              <input type="text" id="inpNewsActual" placeholder="Taip Actual (cth: 0.1% / 180K)" style="flex:1; min-width:155px; background:#090d16; border:1px solid #38bdf8; color:#fff; padding:6px 9px; border-radius:5px; font-size:11px; font-family:var(--font-mono); font-weight:700; outline:none;">
-              <button id="btnCalcNewsActual" style="background:#10b981; color:#042f2e; border:none; padding:6px 13px; border-radius:5px; font-weight:900; font-size:10.8px; cursor:pointer; white-space:nowrap;">⚡ ANALISIS</button>
-            </div>
-            <!-- 3 One-Click What-If Scenario Buttons -->
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:7px;">
-              <span style="color:#94a3b8; font-size:9.8px; font-weight:800;">Simulasi 1-Klik:</span>
-              <button id="btnSimLower" style="background:rgba(16,185,129,0.14); border:1px solid rgba(16,185,129,0.5); color:#6ee7b7; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">📉 Bawah Forecast</button>
-              <button id="btnSimEqual" style="background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">⚖️ Sama Forecast</button>
-              <button id="btnSimHigher" style="background:rgba(239,68,68,0.14); border:1px solid rgba(239,68,68,0.5); color:#fca5a5; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">📈 Atas Forecast</button>
-            </div>
-            <div id="outNewsCalcResult" style="margin-top:7px; padding:7px 10px; background:rgba(2,6,18,0.55); border:1px dashed rgba(148,163,184,0.28); border-radius:6px; color:#94a3b8; font-size:10.5px; line-height:1.4;">
-              Klik salah satu butang <b>Simulasi 1-Klik</b> di atas atau taip angka <b>Actual</b> rasmi daripada Forex Factory apabila berita keluar.
-            </div>
-          </div>
-        </div>
-
-        <!-- Weekly Schedule Header + Smart Filter Tabs (Akan Datang | Selesai | Semua) -->
-        <div>
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:7px; flex-wrap:wrap; gap:7px;">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span style="color:#f8fafc; font-weight:900; font-size:11.2px; letter-spacing:0.3px;">📅 JADUAL USD HIGH-IMPACT (MYT)</span>
-              <div style="display:inline-flex; background:#090d16; border:1px solid #1e293b; border-radius:6px; padding:2px; gap:3px;">
-                <button id="btnNewsTabUpcoming" style="background:rgba(56,189,248,0.2); border:1px solid #38bdf8; color:#bae6fd; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:900; cursor:pointer;">⏳ Akan Datang</button>
-                <button id="btnNewsTabDone" style="background:transparent; border:1px solid transparent; color:#94a3b8; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">✅ Selesai &amp; Diaudit</button>
-                <button id="btnNewsTabAll" style="background:transparent; border:1px solid transparent; color:#94a3b8; border-radius:4px; padding:3px 8px; font-size:10px; font-weight:800; cursor:pointer;">📋 Semua</button>
-              </div>
-            </div>
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span id="newsAccMaxPips" style="background:rgba(251,191,36,0.14); border:1px solid rgba(251,191,36,0.42); color:#fde68a; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:800; font-family:var(--font-mono);">🏆 Terbesar: --</span>
-              <span id="newsWeekCountBadge" style="background:rgba(239,68,68,0.18); border:1px solid rgba(239,68,68,0.45); color:#fca5a5; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:800; font-family:var(--font-mono);">0 Acara</span>
-            </div>
-          </div>
-          <div style="overflow-x:auto; border:1px solid #1e293b; border-radius:7px; background:#090d16;">
-            <table style="width:100%; border-collapse:collapse; font-size:11px; text-align:left; min-width:860px;">
-              <thead>
-                <tr style="background:#0f172a; border-bottom:1px solid #334155; color:#94a3b8; font-size:9.8px; text-transform:uppercase;">
-                  <th style="padding:7px 9px;">Tarikh &amp; MYT</th>
-                  <th style="padding:7px 9px;">Tajuk Berita USD</th>
-                  <th style="padding:7px 7px; text-align:center;">Prev</th>
-                  <th style="padding:7px 7px; text-align:center;">Forecast</th>
-                  <th style="padding:7px 9px;">Analisis XAUUSD</th>
-                  <th style="padding:7px 9px;">Keputusan &amp; Pips Jalan</th>
-                  <th style="padding:7px 9px;">Panduan Actual (2-Baris)</th>
-                  <th style="padding:7px 9px; text-align:right;">Status</th>
-                </tr>
-              </thead>
-              <tbody id="newsTableBody">
-                <tr><td colspan="8" style="text-align:center; padding:18px; color:#94a3b8;">Memuatkan jadual rasmi Forex Factory...</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Collapsible Institutional Execution Rules (Zero clutter, 1-click expand) -->
-        <details style="background:rgba(15,23,42,0.72); border:1px solid #1e293b; border-radius:7px; padding:7px 11px;">
-          <summary style="color:#fbbf24; font-weight:900; font-size:10.3px; letter-spacing:0.4px; cursor:pointer; user-select:none;">🛡️ PERATURAN EKSEKUSI BERITA INSTITUSI XAUUSD (Klik untuk lihat 3 SOP)</summary>
-          <ul id="newsRulesList" style="margin:6px 0 2px 0; padding-left:18px; color:#cbd5e1; font-size:10.2px; line-height:1.5; display:flex; flex-direction:column; gap:3px;">
-            <li>Memuatkan garis panduan...</li>
-          </ul>
-        </details>
-      </div>
-    </div>
-  </div>
+  <script src="/static/js/bookmap.js?v=136.0"></script>
+  <script src="/static/js/footprint.js?v=136.0"></script>
+  <script src="/static/js/dom.js?v=136.0"></script>
+  <script src="/static/js/app.js?v=136.0"></script>
+  <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=135.1').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=136.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
