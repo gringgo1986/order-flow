@@ -3721,7 +3721,7 @@ class App {
       const evCnt = Number(acc.evaluated || 0);
       if (evCnt > 0) {
         const wr = Number(acc.win_rate || 0);
-        elAccScore.textContent = `${acc.correct || 0} BETUL / ${acc.wrong || 0} SALAH (${wr.toFixed(0)}%)`;
+        elAccScore.textContent = `${acc.correct || 0} MENANG / ${acc.wrong || 0} KALAH (${wr.toFixed(0)}%)`;
         elAccScore.style.color = wr >= 60 ? '#34d399' : (wr >= 45 ? '#fbbf24' : '#f87171');
       } else if (Number(acc.audited_events || 0) > 0) {
         elAccScore.textContent = `${acc.audited_events} Acara Diaudit`;
@@ -3880,6 +3880,20 @@ class App {
         </div>
       `;
 
+      // v135.1 Status column: show MENANG / KALAH / SERI / VOLATIL for completed events instead of redundant 'Selesai'
+      let statusCellHtml = `<span style="color:${statusColor};">${esc(ev.countdown_text)}</span>`;
+      if (isDone && aud.audited) {
+        if (aud.verdict === 'BETUL') {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(16,185,129,0.22); border:1px solid #10b981; color:#34d399; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:900; letter-spacing:0.3px;">🏆 MENANG</span>';
+        } else if (aud.verdict === 'SALAH') {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(244,63,94,0.22); border:1px solid #f43f5e; color:#fb7185; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:900; letter-spacing:0.3px;">❌ KALAH</span>';
+        } else if (aud.verdict === 'NEUTRAL_MOVE') {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; color:#fde68a; padding:2px 7px; border-radius:4px; font-size:9.8px; font-weight:900;">⚖️ SERI</span>';
+        } else {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.4); color:#cbd5e1; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:800;" title="Acara ucapan/neutral tanpa ramalan arah BUY/SELL">⚡ TIADA RAMALAN</span>';
+        }
+      }
+
       return `
         <tr ${clickAttr}>
           <td style="padding:7px 9px; font-family:var(--font-mono); white-space:nowrap;">
@@ -3897,7 +3911,7 @@ class App {
           </td>
           <td style="padding:7px 9px;">${auditCellHtml}</td>
           <td style="padding:7px 9px;">${guideHtml}</td>
-          <td style="padding:7px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; color:${statusColor}; white-space:nowrap;">${esc(ev.countdown_text)}</td>
+          <td style="padding:7px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; white-space:nowrap;">${statusCellHtml}</td>
         </tr>
       `;
     }).join('');
