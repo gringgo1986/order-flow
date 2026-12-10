@@ -4393,7 +4393,7 @@ class OrderFlowEngine:
                 "rule_type": rule["rule_type"],
                 "ts": ev_ts,
                 "date_myt": f"{day_names_ms[dt_myt.weekday()]}, {dt_myt.strftime('%d %b')}",
-                "time_myt": dt_myt.strftime("%H:%M"),
+                "time_myt": dt_myt.strftime("%I:%M %p").lstrip("0"),
                 "date_key": date_key,
                 "is_today": is_today,
                 "diff_sec": diff_sec,
@@ -4531,7 +4531,7 @@ class OrderFlowEngine:
         result = {
             "source": "Forex Factory (Rasmi — Data Sebenar)" if has_live_feed else "Menyambung ke Forex Factory...",
             "feed_ok": has_live_feed,
-            "updated_myt": now_myt.strftime("%d %b %Y, %H:%M:%S MYT"),
+            "updated_myt": f"{now_myt.strftime('%d %b %Y')}, {now_myt.strftime('%I:%M:%S %p').lstrip('0')} MYT",
             "timezone": "MYT (UTC+8)",
             "total_week_high": len(schedule_out),
             "today_count": today_count,
