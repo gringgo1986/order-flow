@@ -3933,13 +3933,286 @@ class OrderFlowEngine:
             "sell_trigger": "Actual > Forecast (Data USD kukuh → DXY naik) → 🔴 SELL XAUUSD",
         }
 
+    def _fetch_news_audit_bars_sync(self) -> bool:
+        """Fetch real 15m XAUUSD/PAXGUSDT OHLC bars (~5.2 days, 500 bars) to audit exact post-news pips movement."""
+        self._news_audit_fetching = True
+        self._news_audit_last_fetch_ts = time.time()
+        ref_price = float(self.last_price or 3750.0)
+        try:
+            # Priority 1: Direct MT5 broker M15 bars if locally connected
+            if getattr(self, "is_connected", False) and not getattr(self, "simulation_mode", True) and mt5 is not None:
+                try:
+                    rates = mt5.copy_rates_from_pos(self.symbol, getattr(mt5, "TIMEFRAME_M15", 15), 0, 500)
+                    if rates is not None and len(rates) >= 20:
+                        bars = [
+                            {
+                                "time": int(r["time"]),
+                                "open": float(r["open"]),
+                                "high": float(r["high"]),
+                                "low": float(r["low"]),
+                                "close": float(r["close"]),
+                            }
+                            for r in rates
+                        ]
+                        self._news_audit_bars_15m = bars
+                        self._macro_news_ram_cache = None
+                        return True
+                except Exception:
+                    pass
+
+            # Priority 2: Real Gold Exchange Klines (Binance PAXGUSDT 15m, basis-aligned to live XAUUSD spot)
+            import urllib.request
+            import json as _json
+            urls = [
+                "https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=15m&limit=500",
+                "https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval=15m&limit=500",
+            ]
+            for url in urls:
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (GringgoOrderflow/134.1)"})
+                    with urllib.request.urlopen(req, timeout=4.5) as resp:
+                        if resp.status != 200:
+                            continue
+                        data = _json.loads(resp.read().decode("utf-8", errors="ignore"))
+                    if not isinstance(data, list) or len(data) < 20:
+                        continue
+                    last_close = float(data[-1][4])
+                    if last_close <= 100.0:
+                        continue
+                    basis = getattr(self, "_paxg_basis", None)
+                    if basis is None or (ref_price > 100.0 and abs((ref_price - last_close) - float(basis)) > 20.0):
+                        basis = round((ref_price - last_close) * 4.0) / 4.0 if ref_price > 100.0 else 0.0
+                    basis = float(basis)
+                    bars = []
+                    for k in data:
+                        bars.append({
+                            "time": int(int(k[0]) // 1000),
+                            "open": round(float(k[1]) + basis, 2),
+                            "high": round(float(k[2]) + basis, 2),
+                            "low": round(float(k[3]) + basis, 2),
+                            "close": round(float(k[4]) + basis, 2),
+                        })
+                    self._news_audit_bars_15m = bars
+                    self._macro_news_ram_cache = None
+                    return True
+                except Exception:
+                    continue
+            return False
+        finally:
+            self._news_audit_fetching = False
+
+    def _ensure_news_audit_bars(self, force_sync: bool = False):
+        """Ensure 15m weekly XAUUSD OHLC bars are cached in RAM (refreshed max once per 5 min)."""
+        now_ts = time.time()
+        bars = getattr(self, "_news_audit_bars_15m", None) or []
+        last_ts = float(getattr(self, "_news_audit_last_fetch_ts", 0.0) or 0.0)
+        fetching = bool(getattr(self, "_news_audit_fetching", False))
+        if force_sync and (not bars or (now_ts - last_ts) > 60.0):
+            self._fetch_news_audit_bars_sync()
+        elif (not fetching) and (not bars or (now_ts - last_ts) >= 300.0):
+            self._news_audit_fetching = True
+            self._news_audit_last_fetch_ts = now_ts
+            threading.Thread(target=self._fetch_news_audit_bars_sync, daemon=True).start()
+
+    def _audit_news_event_pips(self, ev_ts: float, pre_bias: str, now_ts: float, bars_15m: list, bars_live: list) -> Dict[str, Any]:
+        """
+        v134.1 Real Post-News Accuracy & Pips Audit ($0.10 = 1 pip):
+        Measures exact XAUUSD price reaction in the 60 minutes following ev_ts using 100% real OHLC bars,
+        and grades whether the Pre-News Prediction was BETUL or SALAH + exact pips moved.
+        """
+        if now_ts < ev_ts + 60.0:
+            return {
+                "audited": False,
+                "verdict": "PENDING",
+                "verdict_label": "⏳ MENANTI",
+                "actual_dir": "PENDING",
+                "pre_price": None,
+                "post_price": None,
+                "up_pips": 0,
+                "down_pips": 0,
+                "net_pips": 0,
+                "peak_pips": 0,
+                "range_pips": 0,
+                "pips_text": "Belum keluar",
+                "price_text": "",
+            }
+
+        # Pick best resolution real bar source covering [ev_ts - 900, min(now_ts, ev_ts + 3600)]
+        window_end = min(now_ts, ev_ts + 3600.0)
+        bars_src = None
+        bar_step_sec = 900
+
+        if bars_live and len(bars_live) >= 3:
+            t_first = float(bars_live[0].get("time", 0) or 0)
+            t_last = float(bars_live[-1].get("time", 0) or 0)
+            if t_first <= ev_ts <= t_last + 300:
+                bars_src = bars_live
+                bar_step_sec = max(60, int(bars_live[-1]["time"] - bars_live[-2]["time"])) if len(bars_live) >= 2 else 60
+
+        if bars_src is None and bars_15m and len(bars_15m) >= 3:
+            t_first = float(bars_15m[0].get("time", 0) or 0)
+            t_last = float(bars_15m[-1].get("time", 0) or 0)
+            if t_first - 900 <= ev_ts <= t_last + 900:
+                bars_src = bars_15m
+                bar_step_sec = 900
+
+        if not bars_src:
+            return {
+                "audited": False,
+                "verdict": "NO_DATA",
+                "verdict_label": "— TIADA DATA",
+                "actual_dir": "UNKNOWN",
+                "pre_price": None,
+                "post_price": None,
+                "up_pips": 0,
+                "down_pips": 0,
+                "net_pips": 0,
+                "peak_pips": 0,
+                "range_pips": 0,
+                "pips_text": "Memuatkan data harga...",
+                "price_text": "",
+            }
+
+        # Pre-news anchor price: close of bar immediately prior to ev_ts (or open of bar starting at ev_ts)
+        pre_price = None
+        post_bars = []
+        for b in bars_src:
+            bt = float(b.get("time", 0) or 0)
+            if bt < ev_ts:
+                if bt + bar_step_sec > ev_ts:
+                    # Bar overlaps ev_ts: use its open as pre_price and include it in post_bars
+                    if pre_price is None:
+                        pre_price = float(b.get("open", 0) or 0)
+                    post_bars.append(b)
+                else:
+                    pre_price = float(b.get("close", 0) or 0)
+            elif ev_ts <= bt <= window_end:
+                if pre_price is None:
+                    pre_price = float(b.get("open", 0) or 0)
+                post_bars.append(b)
+
+        if not pre_price or pre_price <= 100.0 or not post_bars:
+            return {
+                "audited": False,
+                "verdict": "NO_DATA",
+                "verdict_label": "— TIADA DATA",
+                "actual_dir": "UNKNOWN",
+                "pre_price": None,
+                "post_price": None,
+                "up_pips": 0,
+                "down_pips": 0,
+                "net_pips": 0,
+                "peak_pips": 0,
+                "range_pips": 0,
+                "pips_text": "Data lilin belum tersedia",
+                "price_text": "",
+            }
+
+        max_hi = max(float(b.get("high", pre_price) or pre_price) for b in post_bars)
+        min_lo = min(float(b.get("low", pre_price) or pre_price) for b in post_bars)
+        end_close = float(post_bars[-1].get("close", pre_price) or pre_price)
+
+        # If event is still inside the 60m live audit window, blend current live price
+        elapsed_mins = int(max(1, (now_ts - ev_ts) // 60))
+        live_p = float(self.last_price or 0.0)
+        if elapsed_mins < 60 and live_p > 100.0:
+            max_hi = max(max_hi, live_p)
+            min_lo = min(min_lo, live_p)
+            end_close = live_p
+
+        # Standard XAUUSD Pips ($0.10 = 1 pip)
+        up_pips = max(0, int(round((max_hi - pre_price) * 10.0)))
+        down_pips = max(0, int(round((pre_price - min_lo) * 10.0)))
+        net_pips = int(round((end_close - pre_price) * 10.0))
+        range_pips = max(0, int(round((max_hi - min_lo) * 10.0)))
+
+        # Actual dominant market direction
+        if net_pips >= 15:
+            actual_dir = "BUY"
+        elif net_pips <= -15:
+            actual_dir = "SELL"
+        elif up_pips >= 25 and down_pips >= 25:
+            actual_dir = "WHIPSAW"
+        elif up_pips > down_pips and up_pips >= 15:
+            actual_dir = "BUY"
+        elif down_pips > up_pips and down_pips >= 15:
+            actual_dir = "SELL"
+        else:
+            actual_dir = "FLAT"
+
+        # Peak move in actual direction (or larger side)
+        if actual_dir == "BUY":
+            peak_pips = up_pips
+            dir_arrow = f"▲ +{up_pips} pips"
+        elif actual_dir == "SELL":
+            peak_pips = down_pips
+            dir_arrow = f"▼ -{down_pips} pips"
+        else:
+            peak_pips = max(up_pips, down_pips)
+            dir_arrow = f"⚡ ▲+{up_pips}p / ▼-{down_pips}p"
+
+        # Grade prediction accuracy honestly
+        if pre_bias == "BUY":
+            if actual_dir == "BUY" or (net_pips > 0 and up_pips >= 25 and up_pips >= down_pips * 1.25):
+                verdict = "BETUL"
+                verdict_label = "✅ RAMAL BETUL"
+            elif actual_dir == "SELL" or (net_pips < 0 and down_pips >= 25 and down_pips >= up_pips * 1.25):
+                verdict = "SALAH"
+                verdict_label = "❌ RAMAL SALAH"
+            else:
+                verdict = "NEUTRAL_MOVE"
+                verdict_label = "⚠️ 2-HALA / FLAT"
+        elif pre_bias == "SELL":
+            if actual_dir == "SELL" or (net_pips < 0 and down_pips >= 25 and down_pips >= up_pips * 1.25):
+                verdict = "BETUL"
+                verdict_label = "✅ RAMAL BETUL"
+            elif actual_dir == "BUY" or (net_pips > 0 and up_pips >= 25 and up_pips >= down_pips * 1.25):
+                verdict = "SALAH"
+                verdict_label = "❌ RAMAL SALAH"
+            else:
+                verdict = "NEUTRAL_MOVE"
+                verdict_label = "⚠️ 2-HALA / FLAT"
+        else:
+            # Speech/Statement or Neutral Forecast==Prev: report actual market move honestly without fake win/loss
+            verdict = "INFO"
+            if actual_dir == "BUY":
+                verdict_label = "🟢 GERAK NAIK"
+            elif actual_dir == "SELL":
+                verdict_label = "🔴 GERAK TURUN"
+            elif actual_dir == "WHIPSAW":
+                verdict_label = "⚡ WHIPSAW 2-HALA"
+            else:
+                verdict_label = "⚪ MENDATAR"
+
+        win_tag = "60m" if elapsed_mins >= 60 else f"Live {elapsed_mins}m"
+        net_sign = f"+{net_pips}" if net_pips > 0 else str(net_pips)
+        pips_text = f"{dir_arrow} (Net {net_sign}p)"
+        price_text = f"${pre_price:.2f} → ${end_close:.2f} ({win_tag})"
+
+        return {
+            "audited": True,
+            "verdict": verdict,
+            "verdict_label": verdict_label,
+            "actual_dir": actual_dir,
+            "pre_price": round(pre_price, 2),
+            "post_price": round(end_close, 2),
+            "up_pips": up_pips,
+            "down_pips": down_pips,
+            "net_pips": net_pips,
+            "peak_pips": peak_pips,
+            "range_pips": range_pips,
+            "pips_text": pips_text,
+            "price_text": price_text,
+        }
+
     def _evaluate_macro_news_engine(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
-        v134.0 Institutional XAUUSD Macro News Engine — 100% REAL Forex Factory Feed + 3-Layer BUY/SELL Analysis:
+        v134.1 Institutional XAUUSD Macro News Engine — 100% REAL Forex Factory Feed + 3-Layer BUY/SELL Analysis + Real Pips Audit:
         - ZERO fake/simulated Actual values!
         - Layer 1 (Pre-News Consensus Bias): Real ForexFactory Forecast vs Previous mapped via XAUUSD inverse-USD matrix.
         - Layer 2 (Playbook & Actual Calculator Metadata): Exact trigger rule per event for instant release evaluation.
         - Layer 3 (Live Orderflow Reaction): Real 10m XAUUSD price delta + CVD + live DOM Bid/Ask % to detect real institutional direction.
+        - Post-News Accuracy Audit (v134.1): Audits real XAUUSD OHLC movement (+60m window) to grade RAMAL BETUL / RAMAL SALAH + exact pips moved!
         - 10s RAM cached on normal ticks so CPU impact is ~0.005 ms!
         """
         now_ts = time.time()
@@ -3947,13 +4220,20 @@ class OrderFlowEngine:
             self._macro_news_ram_cache = None
             if (not getattr(self, "_ff_high_impact_usd", None)) or (now_ts - getattr(self, "_ff_last_fetch_ts", 0.0) > 15.0):
                 self._fetch_ff_calendar_sync()
+            self._ensure_news_audit_bars(force_sync=True)
         else:
             self._trigger_ff_calendar_refresh_async()
+            self._ensure_news_audit_bars(force_sync=False)
             cached = getattr(self, "_macro_news_ram_cache", None)
             if cached and (now_ts - cached.get("_ts", 0.0)) < 10.0:
                 return cached["data"]
 
         raw_events = list(getattr(self, "_ff_high_impact_usd", []) or [])
+        audit_bars_15m = list(getattr(self, "_news_audit_bars_15m", []) or [])
+        live_candles_src = list(getattr(self, "candles", []) or [])
+        if getattr(self, "current_candle", None):
+            live_candles_src.append(self.current_candle)
+
         from datetime import timezone as _tz, timedelta as _td
         myt_tz = _tz(_td(hours=8))
         now_myt = datetime.fromtimestamp(now_ts, tz=myt_tz)
@@ -3967,6 +4247,14 @@ class OrderFlowEngine:
         upcoming_count = 0
         buy_bias_score = 0
         sell_bias_score = 0
+
+        # Weekly accuracy & pips tracking
+        audit_correct = 0
+        audit_wrong = 0
+        audit_flat = 0
+        seen_ts_moves = {}
+        max_move_pips = 0
+        max_move_title = ""
 
         for idx, ev in enumerate(raw_events):
             ev_ts = float(ev.get("ts", 0.0) or 0.0)
@@ -4077,6 +4365,24 @@ class OrderFlowEngine:
                 elif pre_bias == "SELL":
                     sell_bias_score += weight
 
+            # v134.1 Real Post-News Accuracy & Pips Audit (+60m OHLC movement)
+            audit = self._audit_news_event_pips(ev_ts, pre_bias, now_ts, audit_bars_15m, live_candles_src)
+            if audit.get("audited"):
+                v_code = audit.get("verdict")
+                if v_code == "BETUL":
+                    audit_correct += 1
+                elif v_code == "SALAH":
+                    audit_wrong += 1
+                elif v_code == "NEUTRAL_MOVE":
+                    audit_flat += 1
+                pk = int(audit.get("peak_pips", 0) or 0)
+                ts_key = int(ev_ts)
+                if ts_key not in seen_ts_moves or pk > seen_ts_moves[ts_key]:
+                    seen_ts_moves[ts_key] = pk
+                if pk > max_move_pips:
+                    max_move_pips = pk
+                    max_move_title = title
+
             item = {
                 "id": f"ff_{idx}_{int(ev_ts)}",
                 "title": title,
@@ -4105,6 +4411,7 @@ class OrderFlowEngine:
                 "playbook_short": playbook_short,
                 "buy_trigger": rule["buy_trigger"],
                 "sell_trigger": rule["sell_trigger"],
+                "audit": audit,
             }
             schedule_out.append(item)
 
@@ -4120,7 +4427,7 @@ class OrderFlowEngine:
         if nearest_ev is None and schedule_out:
             nearest_ev = schedule_out[-1]
 
-        # Layer 3: Live Real-Time XAUUSD Orderflow Reaction (Last ~10m M1 bars + live L2 DOM)
+        # Layer 3: Live Real-Time XAUUSD Orderflow Reaction (Last ~10m live candles + live L2 DOM)
         cur_p = float(self.last_price or 0.0)
         dom_buy_pct = 50.0
         dom_sell_pct = 50.0
@@ -4141,8 +4448,10 @@ class OrderFlowEngine:
         range_10m = 0.0
         cvd_delta_10m = 0.0
         try:
-            m1_bars = self.tf_bars.get("M1", []) if hasattr(self, "tf_bars") else []
-            recent_bars = list(m1_bars[-10:])
+            # Prefer real candles inside last 10m (or latest 10 M1 bars)
+            recent_bars = [b for b in live_candles_src[-20:] if float(b.get("time", 0) or 0) >= now_ts - 660.0]
+            if not recent_bars and live_candles_src:
+                recent_bars = list(live_candles_src[-10:])
             if recent_bars:
                 open_10m = float(recent_bars[0].get("open", cur_p) or cur_p)
                 close_now = float(cur_p or recent_bars[-1].get("close", open_10m) or open_10m)
@@ -4154,23 +4463,25 @@ class OrderFlowEngine:
         except Exception:
             pass
 
-        # Classify real Orderflow verdict
+        # Classify real Orderflow verdict (with exact pips display!)
+        pips_10m = int(round(price_delta_10m * 10.0))
+        range_pips_10m = int(round(range_10m * 10.0))
         if range_10m >= 6.0 and abs(price_delta_10m) <= (range_10m * 0.25):
             of_code = "WHIPSAW"
             of_label = "⚠️ WHIPSAW 2-HALA (SAPUAN SL)"
-            of_desc = f"Julat 10m lebar (${range_10m:.2f}) tetapi perubahan bersih kecil (${price_delta_10m:+.2f}) — pasaran sedang sapu SL kiri & kanan. JANGAN KEJAR!"
+            of_desc = f"Julat 10m lebar ({range_pips_10m} pips / ${range_10m:.2f}) tetapi bersih hanya {pips_10m:+d}p — pasaran sedang sapu SL kiri & kanan. JANGAN KEJAR!"
         elif price_delta_10m >= 1.5 and (cvd_delta_10m > 0 or dom_buy_pct >= 54.0):
             of_code = "BUY"
             of_label = "🟢 REAKSI LIVE: BUY KUAT"
-            of_desc = f"Harga naik ${price_delta_10m:+.2f} (10m) | CVD 10m {cvd_delta_10m:+.0f} | DOM Bid {dom_buy_pct:.0f}% vs Ask {dom_sell_pct:.0f}%."
+            of_desc = f"Harga naik {pips_10m:+d} pips (${price_delta_10m:+.2f}, 10m) | CVD {cvd_delta_10m:+.0f} | DOM Bid {dom_buy_pct:.0f}% vs Ask {dom_sell_pct:.0f}%."
         elif price_delta_10m <= -1.5 and (cvd_delta_10m < 0 or dom_sell_pct >= 54.0):
             of_code = "SELL"
             of_label = "🔴 REAKSI LIVE: SELL KUAT"
-            of_desc = f"Harga turun ${price_delta_10m:+.2f} (10m) | CVD 10m {cvd_delta_10m:+.0f} | DOM Ask {dom_sell_pct:.0f}% vs Bid {dom_buy_pct:.0f}%."
+            of_desc = f"Harga turun {pips_10m:+d} pips (${price_delta_10m:+.2f}, 10m) | CVD {cvd_delta_10m:+.0f} | DOM Ask {dom_sell_pct:.0f}% vs Bid {dom_buy_pct:.0f}%."
         else:
             of_code = "NEUTRAL"
             of_label = "⚪ ORDERFLOW TENANG / MENANTI"
-            of_desc = f"Perubahan 10m ${price_delta_10m:+.2f} (Julat ${range_10m:.2f}) | DOM Bid {dom_buy_pct:.0f}% / Ask {dom_sell_pct:.0f}%."
+            of_desc = f"Gerakan 10m: {pips_10m:+d} pips (Julat {range_pips_10m}p) | DOM Bid {dom_buy_pct:.0f}% / Ask {dom_sell_pct:.0f}%."
 
         # Overall Pre-News Consensus Summary for upcoming events
         if buy_bias_score > sell_bias_score:
@@ -4186,7 +4497,24 @@ class OrderFlowEngine:
             overall_label = "⚪ BIAS PRA-BERITA: SEIMBANG / TUNGGU ACTUAL"
             overall_reason = "Unjuran USD High-Impact seimbang atau bersifat ucapan Fed. Arah sebenar XAUUSD bergantung pada kejutan Actual & pengesahan Orderflow."
 
-        # Build backward-compatible summary + rich v134.0 payload
+        # Weekly Prediction Accuracy & Pips Scorecard
+        audit_evaluated = audit_correct + audit_wrong
+        audit_win_rate = round((audit_correct / audit_evaluated) * 100.0, 1) if audit_evaluated > 0 else None
+        unique_moves = list(seen_ts_moves.values())
+        avg_move_pips = int(round(sum(unique_moves) / len(unique_moves))) if unique_moves else 0
+        accuracy_summary = {
+            "correct": audit_correct,
+            "wrong": audit_wrong,
+            "flat": audit_flat,
+            "evaluated": audit_evaluated,
+            "audited_events": len(unique_moves),
+            "win_rate": audit_win_rate,
+            "avg_move_pips": avg_move_pips,
+            "max_move_pips": max_move_pips,
+            "max_move_title": max_move_title,
+        }
+
+        # Build backward-compatible summary + rich v134.1 payload
         has_live_feed = len(schedule_out) > 0
         next_status = nearest_ev["status"] if nearest_ev else "QUIET"
         next_countdown = nearest_ev["countdown_text"] if nearest_ev else "Tiada Berita USD High Minggu Ini"
@@ -4217,12 +4545,15 @@ class OrderFlowEngine:
             "overall_bias": overall_bias,
             "overall_label": overall_label,
             "overall_reason": overall_reason,
+            "accuracy_summary": accuracy_summary,
             "orderflow_reaction": {
                 "code": of_code,
                 "label": of_label,
                 "desc": of_desc,
                 "price_delta_10m": price_delta_10m,
+                "pips_10m": pips_10m,
                 "range_10m": range_10m,
+                "range_pips_10m": range_pips_10m,
                 "cvd_delta_10m": cvd_delta_10m,
                 "dom_buy_pct": dom_buy_pct,
                 "dom_sell_pct": dom_sell_pct,
