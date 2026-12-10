@@ -43,11 +43,11 @@ class App {
     this.sessionStats = { realizedPnl: 0.0, winCount: 0, lossCount: 0, totalTrades: 0 };
     this.signalsList = [];
     this.signalFilter = 'all';
-    // v127.2: Per-User App Signal Display Mode ('ALL' | 'A_PLUS') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
+    // v138.0: Per-User App Signal Display Mode ('ALL' | 'A_PLUS' | 'SNIPER') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
     let savedAppSigMode = 'ALL';
     try {
       const m = localStorage.getItem('gringgo_app_signal_mode');
-      if (m === 'A_PLUS' || m === 'ALL') savedAppSigMode = m;
+      if (m === 'SNIPER' || m === 'A_PLUS' || m === 'ALL') savedAppSigMode = m;
     } catch (e) {}
     this.appSignalMode = savedAppSigMode;
     this.userAllowSignals = true;
@@ -55,12 +55,18 @@ class App {
     window.appSignalDisplayMode = savedAppSigMode;
     window.isAppSignalAllowed = (sig) => {
       if (window.userAllowSignals === false) return false;
-      if ((window.appSignalDisplayMode || 'ALL') !== 'A_PLUS') return true;
+      const mode = window.appSignalDisplayMode || 'ALL';
+      if (mode === 'ALL') return true;
       if (!sig) return false;
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
-      if (tier) return ['5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
       const t = String(sig.type || sig.badge || '').toUpperCase();
-      return t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      const idStr = String(sig.id || '').toLowerCase();
+      if (mode === 'SNIPER') {
+        if (tier) return tier === 'SNIPER_S++';
+        return t.includes('SNIPER S++') || idStr.startsWith('snp_');
+      }
+      if (tier) return ['SNIPER_S++', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -6192,24 +6198,35 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       selSideFilter.addEventListener('change', () => {
         if (selFilter) selFilter.value = selSideFilter.value;
         this._pushAutoTradeConfig({ filter_mode: selSideFilter.value });
-        this.showToast(selSideFilter.value === 'A_PLUS'
-          ? '⭐ Auto-Trade MT5: Mod A_PLUS (5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+ Sahaja)'
-          : '🎯 Auto-Trade MT5: Mod ALL (Semua 7 Kategori Modul Aktif)');
+        const v = selSideFilter.value;
+        this.showToast(v === 'SNIPER'
+          ? '💎 Auto-Trade MT5: Mod SNIPER S++ (6-Kunci Zero-Float • SL 35p • Auto-BE +30p)'
+          : (v === 'A_PLUS'
+            ? '⭐ Auto-Trade MT5: Mod A_PLUS (SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
+            : '🎯 Auto-Trade MT5: Mod ALL (Semua Kategori Modul Aktif)'));
       });
     }
 
-    // v127.2: Per-User App Signal Display Filter (Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
+    // v138.0: Per-User App Signal Display Filter (ALL | A_PLUS | SNIPER — Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
     const selAppSig = document.getElementById('selAppSignalMode');
     if (selAppSig) {
       const applyAppSigStyle = (mode) => {
-        const isAp = (mode === 'A_PLUS');
-        selAppSig.value = isAp ? 'A_PLUS' : 'ALL';
-        selAppSig.style.color = isAp ? '#fde047' : '#38bdf8';
-        selAppSig.style.borderColor = isAp ? '#facc15' : '#38bdf8';
+        const cleanM = (mode === 'SNIPER' || mode === 'A_PLUS') ? mode : 'ALL';
+        selAppSig.value = cleanM;
+        if (cleanM === 'SNIPER') {
+          selAppSig.style.color = '#22d3ee';
+          selAppSig.style.borderColor = '#22d3ee';
+        } else if (cleanM === 'A_PLUS') {
+          selAppSig.style.color = '#fde047';
+          selAppSig.style.borderColor = '#facc15';
+        } else {
+          selAppSig.style.color = '#38bdf8';
+          selAppSig.style.borderColor = '#38bdf8';
+        }
       };
       applyAppSigStyle(this.appSignalMode || 'ALL');
       selAppSig.addEventListener('change', () => {
-        const nextM = (selAppSig.value === 'A_PLUS') ? 'A_PLUS' : 'ALL';
+        const nextM = (selAppSig.value === 'SNIPER' || selAppSig.value === 'A_PLUS') ? selAppSig.value : 'ALL';
         this.appSignalMode = nextM;
         window.appSignalDisplayMode = nextM;
         try { localStorage.setItem('gringgo_app_signal_mode', nextM); } catch (e) {}
@@ -6219,9 +6236,11 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
           try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
         }
-        this.showToast(nextM === 'A_PLUS'
-          ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
-          : '📡 Paparan Aplikasi: Signal ALL (Semua 7 Kategori Modul Dipaparkan)');
+        this.showToast(nextM === 'SNIPER'
+          ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Zero-Float • SL 35p • BE +30p)'
+          : (nextM === 'A_PLUS'
+            ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
+            : '📡 Paparan Aplikasi: Signal ALL (Semua Kategori Modul Dipaparkan)'));
       });
     }
     if (inpLot) {
@@ -6319,9 +6338,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       if (document.activeElement !== selSideFilter) {
         selSideFilter.value = at.filter_mode;
       }
+      const isSnp = (at.filter_mode === 'SNIPER');
       const isAPlus = (at.filter_mode === 'A_PLUS');
-      selSideFilter.style.color = isAPlus ? '#fde047' : '#38bdf8';
-      selSideFilter.style.borderColor = isAPlus ? '#facc15' : '#38bdf8';
+      selSideFilter.style.color = isSnp ? '#22d3ee' : (isAPlus ? '#fde047' : '#38bdf8');
+      selSideFilter.style.borderColor = isSnp ? '#22d3ee' : (isAPlus ? '#facc15' : '#38bdf8');
     }
     const inpLot = document.getElementById('inputAutoTradeLot');
     if (inpLot && at.lot_size && document.activeElement !== inpLot) {
