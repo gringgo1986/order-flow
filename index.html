@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=133.6">
+  <link rel="stylesheet" href="/static/css/style.css?v=134.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -360,9 +360,12 @@
             <option value="ALL">📡 Signal: ALL</option>
             <option value="A_PLUS">⭐ Signal: A+ Sahaja</option>
           </select>
-          <!-- Bottom Dock Admin & Logout Access (Disebelah Modul Rekod Signal) -->
+          <!-- Bottom Dock Admin, News & Logout Access (Disebelah Modul Rekod Signal) -->
           <button class="dock-tab" id="btnAdminDock" style="display:inline-flex; align-items:center; gap:5px; color:#ffb703; font-weight:700; border:1px solid rgba(255,183,3,0.35); border-radius:4px; padding:3px 9px;" title="Buka Panel Pengurusan ID Pengguna (Admin)">
             <span>👑</span> ADMIN
+          </button>
+          <button class="dock-tab" id="btnNewsDock" style="display:inline-flex; align-items:center; gap:5px; color:#38bdf8; font-weight:800; border:1px solid rgba(56,189,248,0.45); background:rgba(14,165,233,0.10); border-radius:4px; padding:3px 9px;" title="Buka Modul Berita USD High-Impact Forex Factory & Analisis BUY/SELL XAUUSD">
+            <span>📰</span> NEWS <span id="badgeNewsDock" style="background:rgba(239,68,68,0.22); border:1px solid rgba(248,113,113,0.65); color:#fca5a5; padding:0px 5px; border-radius:3px; font-size:9px; font-weight:900;">LIVE</span>
           </button>
           <button class="dock-tab" id="btnLogoutDock" style="display:inline-flex; align-items:center; gap:5px; color:#fb7185; font-weight:700; border:1px solid rgba(244,63,94,0.3); border-radius:4px; padding:3px 9px;" title="Log Keluar dari Akaun">
             <span>🚪</span> LOGOUT
@@ -504,10 +507,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=133.6"></script>
-  <script src="/static/js/footprint.js?v=133.6"></script>
-  <script src="/static/js/dom.js?v=133.6"></script>
-  <script src="/static/js/app.js?v=133.6"></script>
+  <script src="/static/js/bookmap.js?v=134.0"></script>
+  <script src="/static/js/footprint.js?v=134.0"></script>
+  <script src="/static/js/dom.js?v=134.0"></script>
+  <script src="/static/js/app.js?v=134.0"></script>
   <!-- Admin SaaS & User Management Modal (Customer Control Center) -->
   <div id="adminModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); z-index:99999; align-items:center; justify-content:center; padding:15px;">
     <div style="background:#090e1a; border:1px solid #f59e0b; border-radius:12px; width:100%; max-width:860px; max-height:90vh; display:flex; flex-direction:column; box-shadow:0 16px 48px rgba(0,0,0,0.9), 0 0 24px rgba(245,158,11,0.25); overflow:hidden; font-family:var(--font-sans);">
@@ -653,11 +656,114 @@
       </div>
     </div>
   </div>
+
+  <!-- v134.0 Institutional XAUUSD High-Impact News Module (Forex Factory Live + 3-Layer BUY/SELL Analysis) -->
+  <div id="newsModal" style="display:none; position:fixed; inset:0; background:rgba(2,6,18,0.88); backdrop-filter:blur(7px); z-index:9998; align-items:center; justify-content:center; padding:12px;">
+    <div style="background:#0b1220; border:1px solid rgba(56,189,248,0.55); border-radius:10px; width:100%; max-width:980px; max-height:92vh; display:flex; flex-direction:column; box-shadow:0 24px 60px rgba(0,0,0,0.82); overflow:hidden;">
+      <!-- Modal Header -->
+      <div style="background:linear-gradient(90deg, rgba(14,165,233,0.16), rgba(239,68,68,0.12)); padding:12px 16px; border-bottom:1px solid rgba(56,189,248,0.35); display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span style="font-size:20px;">📰</span>
+          <div>
+            <div style="color:#38bdf8; font-weight:900; font-size:13px; letter-spacing:0.4px;">MODUL NEWS XAUUSD — FOREX FACTORY HIGH-IMPACT (USD)</div>
+            <div id="newsLastUpdated" style="color:#94a3b8; font-size:10px; font-family:var(--font-mono);">Sumber Rasmi Forex Factory • Zon Masa: MYT (UTC+8) • 100% Data Sebenar</div>
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button id="btnRefreshNews" style="background:rgba(56,189,248,0.15); border:1px solid #38bdf8; color:#7dd3fc; border-radius:5px; padding:4px 10px; font-size:11px; font-weight:800; cursor:pointer;">🔄 Muat Semula</button>
+          <button id="btnCloseNewsModal" style="background:none; border:none; color:#94a3b8; font-size:20px; cursor:pointer; padding:0 4px;" title="Tutup">✕</button>
+        </div>
+      </div>
+
+      <!-- Modal Body -->
+      <div style="padding:14px 16px; overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:12px;">
+        <!-- 3-Layer Summary Cards -->
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:10px;">
+          <!-- Card 1: Next Event & Countdown -->
+          <div style="background:#0f172a; border:1px solid rgba(239,68,68,0.38); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="color:#f87171; font-size:10px; font-weight:900; letter-spacing:0.5px;">🔴 BERITA USD SETERUSNYA</span>
+              <span id="newsNextCountdown" style="background:rgba(239,68,68,0.2); border:1px solid #ef4444; color:#fca5a5; padding:1px 7px; border-radius:4px; font-size:10px; font-weight:900; font-family:var(--font-mono);">--</span>
+            </div>
+            <div id="newsNextTitle" style="color:#f8fafc; font-weight:900; font-size:13px; line-height:1.25;">Memuatkan jadual Forex Factory...</div>
+            <div id="newsNextMeta" style="color:#94a3b8; font-size:10px; font-family:var(--font-mono);">Masa MYT: -- • Prev: -- • Forecast: --</div>
+            <div id="newsFreezeStatus" style="margin-top:2px; font-size:10px; font-weight:800; color:#34d399;">🛡️ Auto News Shield: Bersedia</div>
+          </div>
+
+          <!-- Card 2: Layer 1 Pre-News Consensus Bias -->
+          <div id="newsBiasCard" style="background:#0f172a; border:1px solid rgba(251,191,36,0.35); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
+            <span style="color:#fbbf24; font-size:10px; font-weight:900; letter-spacing:0.5px;">📊 LAPISAN 1 — ANALISIS PRA-BERITA (FORECAST VS PREV)</span>
+            <div id="newsOverallBias" style="color:#e2e8f0; font-weight:900; font-size:13px;">⚪ MENYEMAK UNJURAN...</div>
+            <div id="newsOverallReason" style="color:#cbd5e1; font-size:10.5px; line-height:1.35;">Perbandingan data sebenar Forecast vs Previous dari Forex Factory menggunakan korelasi songsang USD ↔ XAUUSD.</div>
+          </div>
+
+          <!-- Card 3: Layer 3 Live Orderflow Verdict -->
+          <div id="newsOrderflowCard" style="background:#0f172a; border:1px solid rgba(56,189,248,0.35); border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
+            <span style="color:#38bdf8; font-size:10px; font-weight:900; letter-spacing:0.5px;">⚡ LAPISAN 3 — REAKSI ORDERFLOW LIVE (10M)</span>
+            <div id="newsOrderflowBadge" style="color:#e2e8f0; font-weight:900; font-size:13px;">⚪ ORDERFLOW TENANG</div>
+            <div id="newsOrderflowDesc" style="color:#cbd5e1; font-size:10.5px; line-height:1.35;">Mengukur perubahan harga sebenar 10 minit + CVD + DOM Bid/Ask % untuk sahkan arah sebenar atau amaran whipsaw.</div>
+          </div>
+        </div>
+
+        <!-- Layer 2: Interactive Actual Surprise Calculator -->
+        <div style="background:linear-gradient(135deg, rgba(15,23,42,0.95), rgba(30,41,59,0.75)); border:1px solid rgba(16,185,129,0.42); border-radius:8px; padding:11px 13px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+            <span style="color:#34d399; font-weight:900; font-size:11px; letter-spacing:0.4px;">🧮 LAPISAN 2 — KALKULATOR KEJUTAN ACTUAL (SAHKAN BUY / SELL APABILA DATA KELUAR)</span>
+            <span style="color:#94a3b8; font-size:10px;">Taip angka <b>Actual</b> rasmi daripada Forex Factory → keputusan segera</span>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select id="selNewsCalcEvent" style="flex:2; min-width:210px; background:#090d16; border:1px solid #334155; color:#f8fafc; padding:7px 9px; border-radius:5px; font-size:11px; font-weight:700; outline:none;">
+              <option value="">-- Pilih Berita USD High-Impact --</option>
+            </select>
+            <input type="text" id="inpNewsActual" placeholder="Masukkan Actual (cth: 0.1% / 180K / 4.25%)" style="flex:1; min-width:170px; background:#090d16; border:1px solid #38bdf8; color:#fff; padding:7px 9px; border-radius:5px; font-size:11.5px; font-family:var(--font-mono); font-weight:700; outline:none;">
+            <button id="btnCalcNewsActual" style="background:#10b981; color:#042f2e; border:none; padding:7px 14px; border-radius:5px; font-weight:900; font-size:11px; cursor:pointer; white-space:nowrap;">⚡ ANALISIS BUY / SELL</button>
+          </div>
+          <div id="outNewsCalcResult" style="margin-top:8px; padding:8px 10px; background:rgba(2,6,18,0.55); border:1px dashed rgba(148,163,184,0.3); border-radius:6px; color:#94a3b8; font-size:11px; line-height:1.4;">
+            Pilih acara di atas dan masukkan angka <b>Actual</b> apabila berita diumumkan untuk melihat arah <b>STRONG BUY</b> / <b>STRONG SELL</b> XAUUSD serta peratus sisihan daripada Forecast.
+          </div>
+        </div>
+
+        <!-- Weekly Schedule Table -->
+        <div>
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+            <span style="color:#f8fafc; font-weight:900; font-size:11.5px; letter-spacing:0.3px;">📅 JADUAL USD HIGH-IMPACT MINGGU INI (FOREX FACTORY • MASA MALAYSIA MYT)</span>
+            <span id="newsWeekCountBadge" style="background:rgba(239,68,68,0.18); border:1px solid rgba(239,68,68,0.45); color:#fca5a5; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:800; font-family:var(--font-mono);">0 Acara</span>
+          </div>
+          <div style="overflow-x:auto; border:1px solid #1e293b; border-radius:7px; background:#090d16;">
+            <table style="width:100%; border-collapse:collapse; font-size:11px; text-align:left; min-width:720px;">
+              <thead>
+                <tr style="background:#0f172a; border-bottom:1px solid #334155; color:#94a3b8; font-size:10px; text-transform:uppercase;">
+                  <th style="padding:8px 9px;">Tarikh &amp; MYT</th>
+                  <th style="padding:8px 9px;">Tajuk Berita USD</th>
+                  <th style="padding:8px 8px; text-align:center;">Prev</th>
+                  <th style="padding:8px 8px; text-align:center;">Forecast</th>
+                  <th style="padding:8px 9px;">Analisis XAUUSD</th>
+                  <th style="padding:8px 9px;">Panduan Jika Actual Keluar</th>
+                  <th style="padding:8px 9px; text-align:right;">Status</th>
+                </tr>
+              </thead>
+              <tbody id="newsTableBody">
+                <tr><td colspan="7" style="text-align:center; padding:18px; color:#94a3b8;">Memuatkan jadual rasmi Forex Factory...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Institutional Execution Rules -->
+        <div style="background:rgba(15,23,42,0.75); border:1px solid #1e293b; border-radius:7px; padding:10px 12px;">
+          <div style="color:#fbbf24; font-weight:900; font-size:10.5px; margin-bottom:5px; letter-spacing:0.4px;">🛡️ PERATURAN EKSEKUSI BERITA INSTITUSI XAUUSD</div>
+          <ul id="newsRulesList" style="margin:0; padding-left:18px; color:#cbd5e1; font-size:10.5px; line-height:1.5; display:flex; flex-direction:column; gap:3px;">
+            <li>Memuatkan garis panduan...</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=133.6').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=134.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
