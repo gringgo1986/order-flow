@@ -5496,10 +5496,10 @@ class FootprintRenderer {
         ctx.setLineDash([]);
         ctx.globalAlpha = 1.0;
 
-        // 2. Strictly Non-Overlapping Left-Edge SNR Badge (guaranteed >= 17px vertical clearance!)
+        // 2. Strictly Non-Overlapping Left-Edge SNR Badge (v137.0: guaranteed >= 19px vertical clearance!)
         const badgeH = 14;
         let by = Math.round(y - badgeH / 2);
-        if (by < lastTagBottomY + 2) by = lastTagBottomY + 2;
+        if (by < lastTagBottomY + 5) by = lastTagBottomY + 5;
         if (by + badgeH > mainChartBottom - 4) {
           ctx.restore();
           continue; // Skip badge cleanly if bottom space is full instead of colliding!
@@ -5528,14 +5528,40 @@ class FootprintRenderer {
       }
     }
 
-    // 7. Candle X Geometry & Vertical Time Grid
+    // 7. Candle X Geometry & Vertical Time Grid (v137.0: TradingView-style Right Breathing Space so right-edge labels NEVER cover live candles!)
     const leftPad = 14;
-    const rightPad = 26;
-    const usableW = Math.max(200, chartW - leftPad - rightPad);
+    const rightPad = Math.min(144, Math.max(78, Math.round(chartW * 0.135)));
+    const usableW = Math.max(180, chartW - leftPad - rightPad);
     const slotW = usableW / candles.length;
     const bodyW = Math.max(2, Math.min(26, Math.floor(slotW * 0.72)));
 
     const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
+    // Shared right-margin vertical slot allocator (keeps >= 16px separation & stays below top-right HUD!)
+    const rightHudFloorY = mainChartTop + (chartW < 680 ? 88 : 66);
+    const allocRightLabelY = (list, desiredY, preferDown = true) => {
+      const minY = Math.min(mainChartBottom - 12, rightHudFloorY);
+      const maxY = mainChartBottom - 10;
+      let y = Math.max(minY, Math.min(maxY, desiredY));
+      const step = 16;
+      if (list.some(dy => Math.abs(dy - y) < 15)) {
+        for (let k = 1; k <= 12; k++) {
+          const cand1 = y + (preferDown ? k * step : -k * step);
+          if (cand1 >= minY && cand1 <= maxY && !list.some(dy => Math.abs(dy - cand1) < 15)) {
+            y = cand1;
+            break;
+          }
+          const cand2 = y + (preferDown ? -k * step : k * step);
+          if (cand2 >= minY && cand2 <= maxY && !list.some(dy => Math.abs(dy - cand2) < 15)) {
+            y = cand2;
+            break;
+          }
+        }
+      }
+      y = Math.max(minY, Math.min(maxY, y));
+      list.push(y);
+      return y;
+    };
+    this._csAllocRightLabelY = allocRightLabelY;
 
     // 7A. v129.0 + v131.0: MTF Institutional H1 & H4 RBR/DBD Zones Only (1-Click toggleable via csShowRbr!)
     {
@@ -5592,15 +5618,8 @@ class FootprintRenderer {
         ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
         ctx.setLineDash([]);
 
-        // Right-aligned compact MTF badge inside zone (0% collision with Left-Edge H1/H4/H8/D1 SNR pills!)
-        let tagY = yTop + boxH * 0.5;
-        let tries = 0;
-        while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
-          tagY += (isRbr ? 16 : -16);
-          tries++;
-        }
-        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
-        drawnRightLabelYs.push(tagY);
+        // Right-aligned compact MTF badge inside zone (v137.0: unified right-margin anti-collision stacker!)
+        const tagY = allocRightLabelY(drawnRightLabelYs, yTop + boxH * 0.5, isRbr);
 
         const labelTxt = z.isGreyInvalid
           ? `${z.tf} ${z.kind} [${z.statusStr}]`
@@ -5675,15 +5694,8 @@ class FootprintRenderer {
         }
         ctx.setLineDash([]);
 
-        // Compact right-aligned FVG pill (shares drawnRightLabelYs -> 0% overlap with RBR/DBD!)
-        let tagY = yTop + boxH * 0.5;
-        let tries = 0;
-        while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
-          tagY += (isBull ? 16 : -16);
-          tries++;
-        }
-        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
-        drawnRightLabelYs.push(tagY);
+        // Compact right-aligned FVG pill (v137.0: unified right-margin anti-collision stacker!)
+        const tagY = allocRightLabelY(drawnRightLabelYs, yTop + boxH * 0.5, isBull);
 
         const fillTxt = f.fillPct > 0 ? ` • ${f.fillPct}%` : '';
         const fTxt = `${f.tf} ${f.direction} FVG${fillTxt}`;
@@ -5757,18 +5769,11 @@ class FootprintRenderer {
         ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
         ctx.setLineDash([]);
 
-        // Right-aligned non-overlapping Breakout-Retest pill (shares drawnRightLabelYs!)
-        let tagY = yTop + boxH * 0.5;
-        let tries = 0;
-        while (drawnRightLabelYs.some(dy => Math.abs(dy - tagY) < 16) && tries < 6) {
-          tagY += (isBuy ? 16 : -16);
-          tries++;
-        }
-        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
-        drawnRightLabelYs.push(tagY);
+        // Right-aligned non-overlapping Breakout-Retest pill (v137.0: unified right-margin anti-collision + sleek compact label!)
+        const tagY = allocRightLabelY(drawnRightLabelYs, yTop + boxH * 0.5, isBuy);
 
         const icon = isBuy ? '🚀' : '🔻';
-        const boTxt = `${icon} ${bo.tf} BO ${bo.direction} [${bo.flipKind} • ${bo.statusStr}] $${bo.triggerPrice.toFixed(2)}`;
+        const boTxt = `${icon} ${bo.tf} BO ${bo.flipKind} $${bo.triggerPrice.toFixed(2)}`;
         ctx.font = 'bold 8px "JetBrains Mono", monospace';
         const tw = Math.ceil(ctx.measureText(boTxt).width) + 12;
         const bh = 14;
@@ -6646,7 +6651,8 @@ class FootprintRenderer {
       ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
       ctx.clip();
 
-      // Pass 1: Draw Smart 4-Candle Pullback Entry Boxes with 50% Optimal Midline (behind pills so labels stay razor crisp!)
+      // Pass 1: Draw Smart 4-Candle Pullback Entry Boxes with 50% Optimal Midline (v137.0: capped height so giant FOMC candles never blot out chart!)
+      const maxPatBoxPx = Math.max(28, Math.round((mainChartBottom - mainChartTop) * 0.24));
       for (const pObj of showPats) {
         if (!pObj.boxValid || !(pObj.zoneTop > pObj.zoneBot)) continue;
         const px = getBarX(pObj.idx);
@@ -6655,9 +6661,28 @@ class FootprintRenderer {
         const boxW = xRight - xLeft;
         if (boxW < 8) continue;
 
-        const yTop = Math.max(mainChartTop + 2, pToY(pObj.zoneTop));
-        const yBot = Math.min(mainChartBottom - 2, pToY(pObj.zoneBot));
+        let effTop = pObj.zoneTop;
+        let effBot = pObj.zoneBot;
+        const maxZonePriceSpan = Math.max(2.5, (pObj.avgR || 4.0) * 1.45);
+        if ((effTop - effBot) > maxZonePriceSpan) {
+          if (pObj.dir === 'BUY') {
+            effTop = effBot + maxZonePriceSpan;
+          } else if (pObj.dir === 'SELL') {
+            effBot = effTop - maxZonePriceSpan;
+          } else {
+            const mP = (effTop + effBot) * 0.5;
+            effTop = mP + maxZonePriceSpan * 0.5;
+            effBot = mP - maxZonePriceSpan * 0.5;
+          }
+        }
+
+        let yTop = Math.max(mainChartTop + 2, pToY(effTop));
+        let yBot = Math.min(mainChartBottom - 2, pToY(effBot));
         if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
+        if ((yBot - yTop) > maxPatBoxPx) {
+          if (pObj.dir === 'BUY') yTop = yBot - maxPatBoxPx;
+          else yBot = yTop + maxPatBoxPx;
+        }
         const boxH = Math.max(5, yBot - yTop);
         const yMid = Math.round((yTop + yBot) * 0.5) + 0.5;
 
@@ -6820,14 +6845,9 @@ class FootprintRenderer {
         ctx.stroke();
         ctx.setLineDash([]);
 
-        let tagY = yPl;
-        let tries = 0;
-        while (rightYs.some(dy => Math.abs(dy - tagY) < 14) && tries < 5) {
-          tagY += (pl.isHigh ? -14 : 14);
-          tries++;
-        }
-        tagY = Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, tagY));
-        rightYs.push(tagY);
+        const tagY = this._csAllocRightLabelY
+          ? this._csAllocRightLabelY(rightYs, yPl, !pl.isHigh)
+          : Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, yPl));
 
         const pTxt = `💧 ${pl.label} LIQ`;
         ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
@@ -6938,8 +6958,9 @@ class FootprintRenderer {
         }
       }
 
-      // Draw up to 3 most recent clean Institutional Liquidity Sweeps
-      const showSweeps = detectedSweeps.slice(-3);
+      // v137.0: Draw up to 2 most recent clean Institutional Liquidity Sweeps within last 30 candles (zero clutter!)
+      const minSweepIdx = Math.max(0, candles.length - 30);
+      const showSweeps = detectedSweeps.filter(sw => sw.idx >= minSweepIdx).slice(-2);
       for (const sw of showSweeps) {
         const isHigh = (sw.kind === 'HIGH');
         const col = isHigh ? '#f43f5e' : '#10b981';
@@ -7029,7 +7050,8 @@ class FootprintRenderer {
     ctx.lineTo(chartW, volTop);
     ctx.stroke();
 
-    // v113.0: Balanced Volume & CVD Sub-Pane (90th-percentile cap so live outlier never crushes historical volume bars)
+    // v137.0: Smooth Volume & CVD Sub-Pane (P97 + gentle power curve so live M1 bars NEVER flatten into a 100% solid wall,
+    //         and top 20px header strip is 100% protected from bar/CVD overlap!)
     const volArr = [];
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
@@ -7038,7 +7060,12 @@ class FootprintRenderer {
       volArr.push(rv > 25 ? rv : Math.round(rng * 180 + 25));
     }
     const sortedV = volArr.slice().sort((a, b) => a - b);
-    const p90Vol = Math.max(10, sortedV[Math.min(sortedV.length - 1, Math.floor(sortedV.length * 0.90))] || maxVol);
+    const p97Vol = sortedV[Math.min(sortedV.length - 1, Math.floor(sortedV.length * 0.97))] || maxVol || 10;
+    const rawMaxV = sortedV[sortedV.length - 1] || p97Vol;
+    const scaleVol = Math.max(10, Math.max(p97Vol, rawMaxV * 0.82));
+    const volHeaderH = 20;
+    const volPlotTop = volTop + volHeaderH;
+    const volPlotH = Math.max(14, volPaneH - volHeaderH - 3);
 
     let runCvd = 0;
     let minCvd = 0, maxCvd = 0;
@@ -7047,8 +7074,9 @@ class FootprintRenderer {
     for (let i = 0; i < candles.length; i++) {
       const c = candles[i];
       const cx = getBarX(i);
-      const vRatio = Math.min(1.0, volArr[i] / p90Vol);
-      const barH = Math.max(3, vRatio * (volPaneH - 16));
+      const vNorm = Math.min(1.0, volArr[i] / scaleVol);
+      const vRatio = Math.pow(vNorm, 0.80);
+      const barH = Math.max(3, vRatio * volPlotH);
       const by = volTop + volPaneH - barH - 2;
       const isPosDelta = (c.delta !== undefined && c.delta !== 0) ? (c.delta >= 0) : (c.close >= c.open);
 
@@ -7060,14 +7088,14 @@ class FootprintRenderer {
         ctx.strokeRect(cx - bodyW / 2, by, bodyW, barH);
       }
 
-      const dStep = (c.delta !== undefined && Math.abs(c.delta) <= p90Vol * 2) ? c.delta : (isPosDelta ? volArr[i] * 0.25 : -volArr[i] * 0.25);
+      const dStep = (c.delta !== undefined && Math.abs(c.delta) <= scaleVol * 2) ? c.delta : (isPosDelta ? volArr[i] * 0.25 : -volArr[i] * 0.25);
       runCvd += dStep;
       if (runCvd < minCvd) minCvd = runCvd;
       if (runCvd > maxCvd) maxCvd = runCvd;
       cvdPoints.push({ x: cx, v: runCvd });
     }
 
-    const cvdMidY = volTop + volPaneH / 2;
+    const cvdMidY = volPlotTop + volPlotH / 2;
     ctx.save();
     ctx.setLineDash([2, 4]);
     ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
@@ -7080,26 +7108,28 @@ class FootprintRenderer {
 
     if (cvdPoints.length > 1) {
       const cvdSpan = Math.max(1, maxCvd - minCvd);
+      const cvdBotY = volTop + volPaneH - 4;
+      const cvdDrawH = Math.max(10, volPlotH - 4);
       ctx.strokeStyle = '#38bdf8';
       ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let i = 0; i < cvdPoints.length; i++) {
-        const py = (volTop + volPaneH - 6) - ((cvdPoints[i].v - minCvd) / cvdSpan) * (volPaneH - 20);
+        const py = cvdBotY - ((cvdPoints[i].v - minCvd) / cvdSpan) * cvdDrawH;
         if (i === 0) ctx.moveTo(cvdPoints[i].x, py);
         else ctx.lineTo(cvdPoints[i].x, py);
       }
       ctx.stroke();
 
       const lastPt = cvdPoints[cvdPoints.length - 1];
-      const lastPy = (volTop + volPaneH - 6) - ((lastPt.v - minCvd) / cvdSpan) * (volPaneH - 20);
+      const lastPy = cvdBotY - ((lastPt.v - minCvd) / cvdSpan) * cvdDrawH;
       ctx.fillStyle = '#00f0ff';
       ctx.beginPath();
       ctx.arc(lastPt.x, lastPy, 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Sub-pane Header Tag & Collision-Free Responsive Telemetry
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
+    // Sub-pane Header Tag & Collision-Free Responsive Telemetry (Protected Dark Pills!)
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
     ctx.fillRect(6, volTop + 3, 142, 14);
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 0.7;
@@ -7109,15 +7139,22 @@ class FootprintRenderer {
     ctx.textAlign = 'left';
     ctx.fillText('📊 VOLUM & DELTA FLOW', 10, volTop + 13);
 
-    // Responsive telemetry: Adjust detail based on chart width
+    // Responsive telemetry inside a sleek dark pill so it NEVER overlaps any volume bar or CVD line
     if (chartW > 360) {
       const subTeleTxt = chartW > 520
         ? `Vol:${(dispC.volume || 0).toFixed(0)}L  Δ:${(dispC.delta || 0) >= 0 ? '+' : ''}${(dispC.delta || 0).toFixed(1)}L  CVD:${runCvd >= 0 ? '+' : ''}${runCvd.toFixed(1)}L`
         : `Δ:${(dispC.delta || 0) >= 0 ? '+' : ''}${(dispC.delta || 0).toFixed(1)}L CVD:${runCvd >= 0 ? '+' : ''}${runCvd.toFixed(1)}L`;
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '8px "JetBrains Mono", monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(subTeleTxt, chartW - 8, volTop + 13);
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      const stW = Math.ceil(ctx.measureText(subTeleTxt).width) + 12;
+      const stX = Math.max(154, chartW - stW - 6);
+      ctx.fillStyle = 'rgba(9, 15, 28, 0.92)';
+      ctx.fillRect(stX, volTop + 3, stW, 14);
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 0.7;
+      ctx.strokeRect(stX, volTop + 3, stW, 14);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.textAlign = 'left';
+      ctx.fillText(subTeleTxt, stX + 6, volTop + 13);
     }
 
     // 10.5. Historical POCs are already rendered as crisp internal golden dots inside each candle (Zero clutter rays)
@@ -7163,10 +7200,10 @@ class FootprintRenderer {
       ctx.fillText(timerLabel, chartW + rightAxisW / 2, timerY + 10);
     }
 
-    // 11b. v132.0: Live 5-Module Consensus Radar Pill + MTF Trend Bias Matrix (M5 | M15 | H1 | H4) on Lilin [4]!
+    // 11b. v137.0: Live 5-Module Consensus Radar Pill + MTF Trend Bias Matrix (Positioned CLEANLY below Top-Right Toolbar Pills — ZERO overlap!)
     if (chartW > 240) {
       ctx.save();
-      let hudY = mainChartTop + 6;
+      let hudY = mainChartTop + (chartW < 760 ? 54 : 30);
 
       // 1. Live 5-Module Consensus Sniper Radar Pill (Top-Right, synced across all 4 modules!)
       const c5m = snapshot && snapshot.consensus_5m;
@@ -7520,16 +7557,11 @@ class FootprintRenderer {
       }
       ctx.globalAlpha = 1.0;
 
-      // Compact pill badge only if right end is inside visible vertical bounds (zero clutter!)
+      // Compact pill badge only if right end is inside visible vertical bounds (v137.0: unified right-margin anti-collision!)
       if (yRight >= clipTop + 6 && yRight <= botLimit - 6) {
-        let tagY = yRight;
-        let tries = 0;
-        while (rightYs.some(dy => Math.abs(dy - tagY) < 14) && tries < 5) {
-          tagY += (isRes ? -14 : 14);
-          tries++;
-        }
-        tagY = Math.max(clipTop + 10, Math.min(botLimit - 10, tagY));
-        rightYs.push(tagY);
+        const tagY = this._csAllocRightLabelY
+          ? this._csAllocRightLabelY(rightYs, yRight, !isRes)
+          : Math.max(clipTop + 10, Math.min(botLimit - 10, yRight));
 
         const badgeTxt = isBreak
           ? (isRes ? '⚡ TL BREAK UP' : '⚡ TL BREAK DN')
