@@ -1562,6 +1562,18 @@ def candles_endpoint():
         "current": {"time": curr["time"], "close": curr["close"]} if curr else None
     }
 
+@app.get("/api/news")
+def macro_news_endpoint(refresh: int = 0):
+    """v134.0: Official Forex Factory USD High-Impact Calendar + 3-Layer XAUUSD BUY/SELL Analyzer"""
+    mn = engine._evaluate_macro_news_engine(force_refresh=bool(refresh))
+    shield = engine._evaluate_news_shield()
+    return {
+        **mn,
+        "status": "success",
+        "news_shield": shield,
+        "macro_news": mn,
+    }
+
 @app.get("/health")
 @app.get("/ping")
 def health_check_endpoint():
