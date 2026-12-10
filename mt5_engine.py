@@ -4014,6 +4014,78 @@ class OrderFlowEngine:
             self._news_audit_last_fetch_ts = now_ts
             threading.Thread(target=self._fetch_news_audit_bars_sync, daemon=True).start()
 
+    @staticmethod
+    def _compute_real_1h_atr_pips(bars_15m: list, cur_p: float) -> int:
+        """
+        v136.3 Compute 100% REAL hourly XAUUSD ATR in pips ($0.10 = 1 pip) from last ~48h of 15m OHLC bars.
+        Uses trimmed mean (drops top 15% FOMC outlier spikes & bottom 15% dead Asian hours) for realistic projection.
+        """
+        hourly_ranges = []
+        if bars_15m and len(bars_15m) >= 8:
+            # Group last ~192 15m bars (48 hours) into 4-bar (1-hour) buckets
+            recent = bars_15m[-192:]
+            for i in range(0, len(recent) - 3, 4):
+                chunk = recent[i:i + 4]
+                hi = max(float(b.get("high", 0) or 0) for b in chunk)
+                lo = min(float(b.get("low", 0) or 0) for b in chunk)
+                if hi > lo > 100.0:
+                    hourly_ranges.append((hi - lo) * 10.0)
+        if len(hourly_ranges) >= 6:
+            hourly_ranges.sort()
+            cut = max(1, int(len(hourly_ranges) * 0.15))
+            trimmed = hourly_ranges[cut:-cut] if len(hourly_ranges) > 2 * cut else hourly_ranges
+            avg_p = sum(trimmed) / len(trimmed)
+            return max(45, int(round(avg_p / 5.0) * 5))
+        # Safe proportional fallback while bars warm up (~0.30% of spot price per hour)
+        ref = float(cur_p or 3750.0)
+        return max(60, int(round(((ref * 0.0030) * 10.0) / 5.0) * 5))
+
+    @staticmethod
+    def _estimate_news_pips_range(title: str, direction: str, atr_1h_pips: int, cur_p: float) -> Dict[str, Any]:
+        """
+        v136.3 Volatility-Anchored News Pips Range Estimator (100% Real ATR-1H × Event Impact Tier).
+        """
+        t = (title or "").lower()
+        if any(k in t for k in ("fomc", "federal funds", "interest rate", "powell")):
+            m_lo, m_hi, tier_tag = 2.2, 3.8, "FOMC/Fed"
+        elif any(k in t for k in ("cpi", "non-farm", "nonfarm", "nfp", "core pce", "pce price")):
+            m_lo, m_hi, tier_tag = 1.5, 2.8, "CPI/NFP"
+        else:
+            m_lo, m_hi, tier_tag = 0.8, 1.6, "High-Impact"
+
+        def _r5(v: float) -> int:
+            return max(40, int(round(v / 5.0) * 5))
+
+        min_p = _r5(atr_1h_pips * m_lo)
+        max_p = max(min_p + 40, _r5(atr_1h_pips * m_hi))
+        d = "BUY" if direction == "BUY" else ("SELL" if direction == "SELL" else "NEUTRAL")
+        sign = "+" if d == "BUY" else ("-" if d == "SELL" else "±")
+        ref = float(cur_p or 0.0)
+        tgt_lo = round(ref + (min_p / 10.0), 2) if (d == "BUY" and ref > 100.0) else (round(ref - (min_p / 10.0), 2) if (d == "SELL" and ref > 100.0) else None)
+        tgt_hi = round(ref + (max_p / 10.0), 2) if (d == "BUY" and ref > 100.0) else (round(ref - (max_p / 10.0), 2) if (d == "SELL" and ref > 100.0) else None)
+        if d == "BUY":
+            short_txt = f"🎯 Angg. BUY: +{min_p} – {max_p}p"
+            price_txt = f"Sasaran ~${tgt_lo:.2f} – ${tgt_hi:.2f}" if tgt_lo and tgt_hi else ""
+        elif d == "SELL":
+            short_txt = f"🎯 Angg. SELL: -{min_p} – {max_p}p"
+            price_txt = f"Sasaran ~${tgt_lo:.2f} – ${tgt_hi:.2f}" if tgt_lo and tgt_hi else ""
+        else:
+            short_txt = f"🎯 Angg. Julat: ±{min_p} – {max_p}p"
+            price_txt = ""
+
+        return {
+            "direction": d,
+            "min_pips": min_p,
+            "max_pips": max_p,
+            "atr_1h_pips": atr_1h_pips,
+            "tier_tag": tier_tag,
+            "short_text": short_txt,
+            "range_text": f"{sign}{min_p} – {max_p} pips",
+            "price_text": price_txt,
+            "target_lo": tgt_lo,
+            "target_hi": tgt_hi,
+        }
+
     def _get_pre_news_technical_bias(self, ev_ts: float, now_ts: float, bars_15m: list, bars_live: list) -> tuple:
         """
         v135.2 Lapisan B — Zero-Lookahead Pre-News Real Price Structure Analyzer:
@@ -4482,7 +4554,9 @@ class OrderFlowEngine:
             schedule_out.append(item)
 
         # v135.2 PASS 2: Lapisan A (Warisan Bias Fed / Konsensus Slot) + Lapisan B (Struktur Teknikal 4j Pra-Berita)
-        # Ensures EVERY USD High-Impact row has an honest, real-data BUY or SELL XAUUSD analysis & MENANG/KALAH audit!
+        # + v136.3 Real ATR-1H Volatility-Anchored Pips Projection for every event!
+        cur_p_ref = float(self.last_price or 0.0)
+        atr_1h_pips = self._compute_real_1h_atr_pips(audit_bars_15m, cur_p_ref)
         fed_anchors = [
             e for e in schedule_out
             if e.get("pre_bias") in ("BUY", "SELL")
@@ -4545,6 +4619,7 @@ class OrderFlowEngine:
 
             audit = self._audit_news_event_pips(float(item["ts"]), item["pre_bias"], now_ts, audit_bars_15m, live_candles_src)
             item["audit"] = audit
+            item["est_pips"] = self._estimate_news_pips_range(item["title"], item["pre_bias"], atr_1h_pips, cur_p_ref)
             if audit.get("audited"):
                 v_code = audit.get("verdict")
                 if v_code == "BETUL":
@@ -4596,6 +4671,7 @@ class OrderFlowEngine:
             else:
                 c_verdict = "NEUTRAL"
                 c_label = f"⚪ SEIMBANG ({s_buy} BUY • {s_sell} SELL • {s_neu} NEUTRAL)"
+            slot_est_pips = self._estimate_news_pips_range(nearest_ev.get("title", ""), c_verdict, atr_1h_pips, cur_p_ref)
             next_slot_cluster = {
                 "ts": slot_ts,
                 "date_myt": nearest_ev.get("date_myt", ""),
@@ -4611,6 +4687,7 @@ class OrderFlowEngine:
                 "whipsaw_risk": whipsaw_risk,
                 "whipsaw_note": "⚠️ RISIKO WHIPSAW TINGGI — data bercanggah/serentak, tunggu 2–3m selepas pengumuman!" if whipsaw_risk else "🛡️ Struktur satu arah — tunggu pengesahan Footprint selepas pengumuman.",
                 "titles": [e.get("title", "") for e in slot_events],
+                "est_pips": slot_est_pips,
             }
 
         # v135.0 Nearest Valid HTF SNR Liquidity Targets (100% REAL from self.sessions_data)
