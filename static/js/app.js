@@ -1314,6 +1314,30 @@ class App {
         if (inp && inp.value.trim()) this.evaluateActualCalculator();
       });
     }
+    // v135.0 Collapsible Calculator, 1-Click What-If Scenarios & Filter Tabs
+    const btnToggleNewsCalc = document.getElementById('btnToggleNewsCalc');
+    if (btnToggleNewsCalc) {
+      btnToggleNewsCalc.addEventListener('click', () => {
+        const body = document.getElementById('newsCalcBody');
+        if (!body) return;
+        const hidden = body.style.display === 'none';
+        body.style.display = hidden ? 'block' : 'none';
+        btnToggleNewsCalc.textContent = hidden ? '▾ Lipat' : '▸ Buka';
+      });
+    }
+    const btnSimLower = document.getElementById('btnSimLower');
+    if (btnSimLower) btnSimLower.addEventListener('click', () => this.simulateActualScenario('LOWER'));
+    const btnSimEqual = document.getElementById('btnSimEqual');
+    if (btnSimEqual) btnSimEqual.addEventListener('click', () => this.simulateActualScenario('EQUAL'));
+    const btnSimHigher = document.getElementById('btnSimHigher');
+    if (btnSimHigher) btnSimHigher.addEventListener('click', () => this.simulateActualScenario('HIGHER'));
+
+    const btnTabUp = document.getElementById('btnNewsTabUpcoming');
+    if (btnTabUp) btnTabUp.addEventListener('click', () => this._setNewsFilterTab('UPCOMING'));
+    const btnTabDone = document.getElementById('btnNewsTabDone');
+    if (btnTabDone) btnTabDone.addEventListener('click', () => this._setNewsFilterTab('DONE'));
+    const btnTabAll = document.getElementById('btnNewsTabAll');
+    if (btnTabAll) btnTabAll.addEventListener('click', () => this._setNewsFilterTab('ALL'));
     // Keyboard Shortcut 'A' for Admin Modal, 'Escape' closes News/Admin Modal
     window.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -3306,20 +3330,163 @@ class App {
     if (modal) modal.style.display = 'none';
   }
 
-  // ===== v134.0 MODUL NEWS XAUUSD (FOREX FACTORY LIVE + ANALISIS 3-LAPISAN) =====
+  // ===== v135.0 MODUL NEWS XAUUSD (FOREX FACTORY LIVE + SLOT CLUSTER + SNR + 1-KLIK WHAT-IF + AUDIT PIPS) =====
   openNewsModal() {
     const modal = document.getElementById('newsModal');
     if (!modal) return;
     modal.style.display = 'flex';
+    if (!this._newsFilterTab) this._newsFilterTab = 'UPCOMING';
     if (this._latestMacroNews) {
       this.renderMacroNewsModal(this._latestMacroNews, true);
     }
+    this._startNewsCountdownTicker();
     this.fetchMacroNews(false);
   }
 
   closeNewsModal() {
     const modal = document.getElementById('newsModal');
     if (modal) modal.style.display = 'none';
+    this._stopNewsCountdownTicker();
+  }
+
+  _startNewsCountdownTicker() {
+    this._stopNewsCountdownTicker();
+    this._tickNewsCountdown();
+    this._newsCountdownTimer = setInterval(() => this._tickNewsCountdown(), 1000);
+  }
+
+  _stopNewsCountdownTicker() {
+    if (this._newsCountdownTimer) {
+      clearInterval(this._newsCountdownTimer);
+      this._newsCountdownTimer = null;
+    }
+  }
+
+  _tickNewsCountdown() {
+    const mn = this._latestMacroNews;
+    const el = document.getElementById('newsNextCountdown');
+    if (!mn || !el) return;
+    const nextEv = mn.next_event;
+    if (!nextEv || !nextEv.ts) {
+      el.textContent = mn.countdown_text || '--';
+      return;
+    }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const diff = Math.floor(Number(nextEv.ts) - nowSec);
+    if (diff > 0) {
+      const days = Math.floor(diff / 86400);
+      const hrs = Math.floor((diff % 86400) / 3600);
+      const mins = Math.floor((diff % 3600) / 60);
+      const secs = diff % 60;
+      const pad = (n) => (n < 10 ? '0' + n : String(n));
+      if (days > 0) {
+        el.textContent = `${days}h ${hrs}j ${pad(mins)}m ${pad(secs)}s`;
+      } else if (hrs > 0) {
+        el.textContent = `${hrs}j ${pad(mins)}m ${pad(secs)}s`;
+      } else {
+        el.textContent = `${mins}m ${pad(secs)}s`;
+      }
+      if (diff <= 900) {
+        el.style.background = 'rgba(239,68,68,0.34)';
+        el.style.borderColor = '#ef4444';
+        el.style.color = '#fecaca';
+      } else if (diff <= 1800) {
+        el.style.background = 'rgba(245,158,11,0.28)';
+        el.style.borderColor = '#f59e0b';
+        el.style.color = '#fde68a';
+      } else {
+        el.style.background = 'rgba(56,189,248,0.18)';
+        el.style.borderColor = '#38bdf8';
+        el.style.color = '#bae6fd';
+      }
+    } else if (diff >= -900) {
+      const agoM = Math.floor(Math.abs(diff) / 60);
+      const agoS = Math.abs(diff) % 60;
+      el.textContent = `🚨 LIVE (+${agoM}m ${agoS < 10 ? '0' + agoS : agoS}s)`;
+      el.style.background = 'rgba(239,68,68,0.38)';
+      el.style.borderColor = '#ef4444';
+      el.style.color = '#fecaca';
+    } else {
+      el.textContent = mn.countdown_text || 'Selesai';
+    }
+  }
+
+  _setNewsFilterTab(tab) {
+    this._newsFilterTab = tab;
+    if (this._latestMacroNews) {
+      this.renderMacroNewsModal(this._latestMacroNews, true);
+    }
+  }
+
+  _updateNewsFilterTabStyles(upcomingCnt, doneCnt, totalCnt) {
+    const activeTab = this._newsFilterTab || 'UPCOMING';
+    const tabs = [
+      { id: 'btnNewsTabUpcoming', key: 'UPCOMING', label: `⏳ Akan Datang (${upcomingCnt})` },
+      { id: 'btnNewsTabDone', key: 'DONE', label: `✅ Selesai (${doneCnt})` },
+      { id: 'btnNewsTabAll', key: 'ALL', label: `📋 Semua (${totalCnt})` },
+    ];
+    tabs.forEach((t) => {
+      const btn = document.getElementById(t.id);
+      if (!btn) return;
+      btn.textContent = t.label;
+      if (t.key === activeTab) {
+        btn.style.background = 'rgba(56,189,248,0.22)';
+        btn.style.borderColor = '#38bdf8';
+        btn.style.color = '#bae6fd';
+        btn.style.fontWeight = '900';
+      } else {
+        btn.style.background = 'transparent';
+        btn.style.borderColor = 'transparent';
+        btn.style.color = '#94a3b8';
+        btn.style.fontWeight = '800';
+      }
+    });
+  }
+
+  simulateActualScenario(mode) {
+    const sel = document.getElementById('selNewsCalcEvent');
+    const inp = document.getElementById('inpNewsActual');
+    if (!sel || !inp || !this._latestMacroNews) return;
+    const schedule = Array.isArray(this._latestMacroNews.schedule) ? this._latestMacroNews.schedule : [];
+    const ev = schedule.find((e) => e.id === sel.value);
+    if (!ev) return;
+
+    const baseNum = (ev.forecast_num !== null && ev.forecast_num !== undefined)
+      ? Number(ev.forecast_num)
+      : (ev.previous_num !== null && ev.previous_num !== undefined ? Number(ev.previous_num) : null);
+    if (baseNum === null || !Number.isFinite(baseNum)) return;
+
+    const unit = ev.forecast_unit || '';
+    const titleLow = String(ev.title || '').toLowerCase();
+    let step = 0.1;
+    let decimals = 1;
+    if (unit === 'K') {
+      step = Math.max(10, Math.round(Math.abs(baseNum) * 0.15));
+      decimals = 0;
+    } else if (unit === 'M' || unit === 'B') {
+      step = 0.2;
+      decimals = 1;
+    } else if (titleLow.includes('rate')) {
+      step = 0.25;
+      decimals = 2;
+    } else if (unit === '%') {
+      step = 0.1;
+      decimals = 1;
+    } else if (Math.abs(baseNum) >= 20) {
+      step = 1.0;
+      decimals = 1;
+    } else {
+      step = 0.2;
+      decimals = 1;
+    }
+
+    let simVal = baseNum;
+    if (mode === 'LOWER') simVal = baseNum - step;
+    else if (mode === 'HIGHER') simVal = baseNum + step;
+
+    const fmtVal = decimals > 0 ? simVal.toFixed(decimals) : String(Math.round(simVal));
+    inp.value = `${fmtVal}${unit}`;
+    this.evaluateActualCalculator();
   }
 
   async fetchMacroNews(forceRefresh = false) {
@@ -3407,35 +3574,77 @@ class App {
       updEl.textContent = `${mn.source || 'Forex Factory'} • Kemas kini: ${mn.updated_myt || '--'} • 100% Data Sebenar`;
     }
 
-    // Card 1: Next Event & Countdown
+    // Card 1: Next Slot Cluster + Live Countdown + Nearest Valid SNR
     const nextEv = mn.next_event || null;
+    const cluster = mn.next_slot_cluster || null;
+    const snr = mn.nearest_snr || {};
     const elNextTitle = document.getElementById('newsNextTitle');
-    const elNextCount = document.getElementById('newsNextCountdown');
     const elNextMeta = document.getElementById('newsNextMeta');
+    const elClusterBadge = document.getElementById('newsClusterBadge');
+    const elClusterWarn = document.getElementById('newsClusterWarning');
+    const elSnr = document.getElementById('newsNearestSnr');
     const elFreeze = document.getElementById('newsFreezeStatus');
 
     if (elNextTitle) {
-      elNextTitle.textContent = nextEv
-        ? `${nextEv.tier === 'MEGA' ? '🔥 ' : ''}${nextEv.title}`
-        : 'Tiada Berita USD High-Impact Minggu Ini';
-    }
-    if (elNextCount) {
-      elNextCount.textContent = mn.countdown_text || '--';
-      if (mn.is_active) {
-        elNextCount.style.background = 'rgba(239,68,68,0.35)';
-        elNextCount.style.color = '#fecaca';
-      } else if (mn.is_imminent) {
-        elNextCount.style.background = 'rgba(245,158,11,0.28)';
-        elNextCount.style.color = '#fde68a';
+      if (cluster && cluster.count >= 2) {
+        elNextTitle.textContent = `🔥 Slot ${cluster.time_myt} (${cluster.count} Berita Serentak)`;
       } else {
-        elNextCount.style.background = 'rgba(56,189,248,0.18)';
-        elNextCount.style.color = '#bae6fd';
+        elNextTitle.textContent = nextEv
+          ? `${nextEv.tier === 'MEGA' ? '🔥 ' : ''}${nextEv.title}`
+          : 'Tiada Berita USD High-Impact Minggu Ini';
+      }
+    }
+    this._tickNewsCountdown();
+
+    if (elClusterBadge) {
+      if (cluster && cluster.count >= 2) {
+        elClusterBadge.style.display = 'inline-block';
+        elClusterBadge.textContent = cluster.verdict_label || `${cluster.count} Acara`;
+        if (cluster.verdict === 'BUY') {
+          elClusterBadge.style.background = 'rgba(16,185,129,0.18)';
+          elClusterBadge.style.borderColor = 'rgba(16,185,129,0.55)';
+          elClusterBadge.style.color = '#6ee7b7';
+        } else if (cluster.verdict === 'SELL') {
+          elClusterBadge.style.background = 'rgba(239,68,68,0.18)';
+          elClusterBadge.style.borderColor = 'rgba(239,68,68,0.55)';
+          elClusterBadge.style.color = '#fca5a5';
+        } else {
+          elClusterBadge.style.background = 'rgba(251,191,36,0.16)';
+          elClusterBadge.style.borderColor = 'rgba(251,191,36,0.5)';
+          elClusterBadge.style.color = '#fde68a';
+        }
+      } else {
+        elClusterBadge.style.display = 'none';
+      }
+    }
+    if (elClusterWarn) {
+      if (cluster && cluster.whipsaw_risk) {
+        elClusterWarn.style.display = 'block';
+        elClusterWarn.textContent = cluster.whipsaw_note || '';
+      } else {
+        elClusterWarn.style.display = 'none';
       }
     }
     if (elNextMeta) {
-      elNextMeta.textContent = nextEv
-        ? `${nextEv.date_myt} • ${nextEv.time_myt} MYT | Prev: ${nextEv.previous} | Forecast: ${nextEv.forecast}`
-        : 'Jadual mingguan Forex Factory sedang dipantau.';
+      if (cluster && cluster.count >= 2) {
+        const previewTitles = (cluster.titles || []).slice(0, 3).join(', ') + ((cluster.titles || []).length > 3 ? '...' : '');
+        elNextMeta.textContent = `${cluster.date_myt} • ${cluster.time_myt} MYT | ${previewTitles}`;
+      } else {
+        elNextMeta.textContent = nextEv
+          ? `${nextEv.date_myt} • ${nextEv.time_myt} MYT | Prev: ${nextEv.previous} | Forecast: ${nextEv.forecast}`
+          : 'Jadual mingguan Forex Factory sedang dipantau.';
+      }
+    }
+    if (elSnr) {
+      const r = snr.res;
+      const s = snr.sup;
+      if (r || s) {
+        const rTxt = r ? `<span style="color:#f87171; font-weight:800;">RES $${Number(r.price).toFixed(2)} (+${r.pips}p ${esc(r.tf)})</span>` : '<span style="color:#64748b;">RES --</span>';
+        const sTxt = s ? `<span style="color:#34d399; font-weight:800;">SUP $${Number(s.price).toFixed(2)} (-${s.pips}p ${esc(s.tf)})</span>` : '<span style="color:#64748b;">SUP --</span>';
+        elSnr.innerHTML = `🎯 Zon Sapuan SNR: ${rTxt} &nbsp;|&nbsp; ${sTxt}`;
+      } else {
+        elSnr.textContent = '🎯 Zon Sapuan SNR: Menyelaraskan paras RES / SUP HTF...';
+      }
     }
     if (elFreeze) {
       if (shield && shield.active) {
@@ -3443,11 +3652,11 @@ class App {
         elFreeze.textContent = `🚨 AUTO NEWS SHIELD AKTIF: ${shield.reason || 'Signal & Auto-Trade Dibekukan'}`;
       } else {
         elFreeze.style.color = '#34d399';
-        elFreeze.textContent = '🛡️ Auto News Shield: Aktif (Beku -15m/+15m Mega-News, -5m/+10m High-Impact)';
+        elFreeze.textContent = '🛡️ Auto News Shield: Aktif (Beku -15m/+15m Mega, -5m/+10m High)';
       }
     }
 
-    // Card 2: Layer 1 Pre-News Consensus Bias
+    // Card 2: Layer 1 Pre-News Consensus Bias + Weekly Accuracy Scorecard
     const elBias = document.getElementById('newsOverallBias');
     const elBiasReason = document.getElementById('newsOverallReason');
     const elBiasCard = document.getElementById('newsBiasCard');
@@ -3466,7 +3675,7 @@ class App {
     }
     if (elBiasReason) elBiasReason.textContent = mn.overall_reason || '';
 
-    // Card 3: Layer 3 Live Orderflow Reaction
+    // Card 3: Layer 3 Live Orderflow Reaction + Visual DOM Bid/Ask Bar
     const ofr = mn.orderflow_reaction || {};
     const elOfBadge = document.getElementById('newsOrderflowBadge');
     const elOfDesc = document.getElementById('newsOrderflowDesc');
@@ -3488,6 +3697,14 @@ class App {
       }
     }
     if (elOfDesc) elOfDesc.textContent = ofr.desc || '';
+    const bidPct = Math.max(5, Math.min(95, Number(ofr.dom_buy_pct ?? 50)));
+    const askPct = Number(ofr.dom_sell_pct ?? (100 - bidPct));
+    const elDomFill = document.getElementById('newsDomBarFill');
+    const elDomBid = document.getElementById('newsDomBidLbl');
+    const elDomAsk = document.getElementById('newsDomAskLbl');
+    if (elDomFill) elDomFill.style.width = `${bidPct.toFixed(0)}%`;
+    if (elDomBid) elDomBid.textContent = `BID ${bidPct.toFixed(0)}%`;
+    if (elDomAsk) elDomAsk.textContent = `ASK ${askPct.toFixed(0)}%`;
 
     // Rules list
     const elRules = document.getElementById('newsRulesList');
@@ -3495,7 +3712,7 @@ class App {
       elRules.innerHTML = mn.orderflow_rules.map((r) => `<li>${esc(r)}</li>`).join('');
     }
 
-    // v134.1 Weekly Accuracy & Pips Scorecard
+    // Weekly Accuracy & Pips Scorecard
     const acc = mn.accuracy_summary || {};
     const elAccScore = document.getElementById('newsAccScore');
     const elAccAvg = document.getElementById('newsAccAvgPips');
@@ -3507,10 +3724,10 @@ class App {
         elAccScore.textContent = `${acc.correct || 0} BETUL / ${acc.wrong || 0} SALAH (${wr.toFixed(0)}%)`;
         elAccScore.style.color = wr >= 60 ? '#34d399' : (wr >= 45 ? '#fbbf24' : '#f87171');
       } else if (Number(acc.audited_events || 0) > 0) {
-        elAccScore.textContent = `${acc.audited_events} Acara Diaudit (Volatil / Neutral)`;
+        elAccScore.textContent = `${acc.audited_events} Acara Diaudit`;
         elAccScore.style.color = '#fbbf24';
       } else {
-        elAccScore.textContent = 'Menanti berita selesai untuk diaudit';
+        elAccScore.textContent = 'Menanti berita selesai';
         elAccScore.style.color = '#94a3b8';
       }
     }
@@ -3519,55 +3736,86 @@ class App {
     }
     if (elAccMax) {
       elAccMax.textContent = Number(acc.max_move_pips || 0) > 0
-        ? `${acc.max_move_pips} pips (${acc.max_move_title || 'USD News'})`
-        : 'Menanti berita selesai';
+        ? `🏆 Terbesar: ${acc.max_move_pips}p (${acc.max_move_title || 'USD News'})`
+        : '🏆 Terbesar: --';
     }
 
     if (!rebuildTable) return;
 
     const schedule = Array.isArray(mn.schedule) ? mn.schedule : [];
+    const upcomingList = schedule.filter((ev) => ev.status === 'LIVE_WINDOW' || ev.status === 'UPCOMING');
+    const doneList = schedule.filter((ev) => ev.status !== 'LIVE_WINDOW' && ev.status !== 'UPCOMING');
+
+    // Default smart tab: UPCOMING if any upcoming events exist, else ALL
+    if (!this._newsFilterTab) {
+      this._newsFilterTab = upcomingList.length > 0 ? 'UPCOMING' : 'ALL';
+    } else if (this._newsFilterTab === 'UPCOMING' && upcomingList.length === 0 && schedule.length > 0) {
+      this._newsFilterTab = 'ALL';
+    }
+    this._updateNewsFilterTabStyles(upcomingList.length, doneList.length, schedule.length);
+
     const cntBadge = document.getElementById('newsWeekCountBadge');
     if (cntBadge) {
-      cntBadge.textContent = `${schedule.length} Acara USD High (${mn.today_count || 0} Hari Ini)`;
+      cntBadge.textContent = `${schedule.length} USD High (${mn.today_count || 0} Hari Ini)`;
     }
 
-    // Populate Calculator Selector (preserve current choice if present)
+    // Populate Calculator Selector — prioritize UPCOMING events at the top!
     const sel = document.getElementById('selNewsCalcEvent');
     if (sel) {
       const prevVal = sel.value;
-      const numericEvents = schedule.filter((ev) => ev.rule_type !== 'SPEECH_STATEMENT');
-      if (numericEvents.length === 0) {
+      const numericAll = schedule.filter((ev) => ev.rule_type !== 'SPEECH_STATEMENT');
+      const numericSorted = [
+        ...numericAll.filter((e) => e.status === 'LIVE_WINDOW' || e.status === 'UPCOMING'),
+        ...numericAll.filter((e) => e.status !== 'LIVE_WINDOW' && e.status !== 'UPCOMING'),
+      ];
+      if (numericSorted.length === 0) {
         sel.innerHTML = '<option value="">Tiada acara berangka (Forecast) minggu ini</option>';
       } else {
-        sel.innerHTML = numericEvents.map((ev) => {
+        sel.innerHTML = numericSorted.map((ev) => {
+          const tag = (ev.status === 'LIVE_WINDOW' || ev.status === 'UPCOMING') ? '⏳ ' : '✅ ';
           const fcTxt = ev.forecast && ev.forecast !== '—' ? `Forecast: ${ev.forecast}` : `Prev: ${ev.previous}`;
-          return `<option value="${esc(ev.id)}">[${esc(ev.date_myt)} ${esc(ev.time_myt)}] ${esc(ev.title)} (${esc(fcTxt)})</option>`;
+          return `<option value="${esc(ev.id)}">${tag}[${esc(ev.date_myt)} ${esc(ev.time_myt)}] ${esc(ev.title)} (${esc(fcTxt)})</option>`;
         }).join('');
-        if (prevVal && numericEvents.some((e) => e.id === prevVal)) {
+        // Keep previous choice ONLY if user explicitly picked it and it's still upcoming (or no upcoming exist)
+        const prevObj = numericSorted.find((e) => e.id === prevVal);
+        const hasUpcomingNum = numericSorted.some((e) => e.status === 'LIVE_WINDOW' || e.status === 'UPCOMING');
+        if (prevObj && (!hasUpcomingNum || prevObj.status === 'LIVE_WINDOW' || prevObj.status === 'UPCOMING')) {
           sel.value = prevVal;
         } else {
-          const preferred = numericEvents.find((e) => e.status === 'LIVE_WINDOW' || e.status === 'UPCOMING') || numericEvents[0];
-          if (preferred) sel.value = preferred.id;
+          sel.value = numericSorted[0].id;
         }
       }
     }
 
-    // Populate Weekly Schedule Table
+    // Filter & Smart-Sort rows for table (UPCOMING first when ALL is active!)
+    let visibleRows = schedule;
+    if (this._newsFilterTab === 'UPCOMING') {
+      visibleRows = upcomingList;
+    } else if (this._newsFilterTab === 'DONE') {
+      visibleRows = [...doneList].reverse();
+    } else {
+      visibleRows = [...upcomingList, ...[...doneList].reverse()];
+    }
+
     const tbody = document.getElementById('newsTableBody');
     if (!tbody) return;
-    if (schedule.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">Tiada acara USD High-Impact ditemui dalam suapan Forex Factory minggu ini. Klik <b>🔄 Muat Semula</b> untuk cuba lagi.</td></tr>';
+    if (visibleRows.length === 0) {
+      const emptyMsg = this._newsFilterTab === 'UPCOMING'
+        ? 'Semua berita USD High-Impact minggu ini telah selesai. Klik tab <b>✅ Selesai</b> untuk melihat audit ketepatan & pips.'
+        : 'Tiada acara USD High-Impact ditemui dalam suapan Forex Factory minggu ini.';
+      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">${emptyMsg}</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = schedule.map((ev) => {
+    tbody.innerHTML = visibleRows.map((ev) => {
       const isLive = ev.status === 'LIVE_WINDOW';
-      const isDone = ev.status === 'DONE';
+      const isUp = ev.status === 'UPCOMING';
+      const isDone = !isLive && !isUp;
       const rowBg = isLive
-        ? 'background:rgba(239,68,68,0.14); border-left:3px solid #ef4444;'
-        : (ev.is_today
-            ? 'background:rgba(56,189,248,0.06); border-left:3px solid #38bdf8;'
-            : (isDone ? 'opacity:0.78;' : ''));
+        ? 'background:rgba(239,68,68,0.16); border-left:3px solid #ef4444;'
+        : (isUp
+            ? 'background:rgba(56,189,248,0.07); border-left:3px solid #38bdf8;'
+            : 'background:rgba(15,23,42,0.35); border-left:3px solid #334155; opacity:0.86;');
       let biasColor = '#cbd5e1';
       let biasBg = 'rgba(148,163,184,0.14)';
       if (ev.pre_bias === 'BUY') {
@@ -3585,9 +3833,9 @@ class App {
         : '<span style="background:rgba(245,158,11,0.22); color:#fde68a; border:1px solid #f59e0b; padding:0px 4px; border-radius:3px; font-size:9px; font-weight:900; margin-right:4px;">HIGH</span>';
       const canCalc = ev.rule_type !== 'SPEECH_STATEMENT';
       const clickAttr = canCalc ? `data-news-id="${esc(ev.id)}" style="cursor:pointer; border-bottom:1px solid #1e293b; ${rowBg}" title="Klik untuk pilih acara ini dalam Kalkulator Actual"` : `style="border-bottom:1px solid #1e293b; ${rowBg}"`;
-      const statusColor = isLive ? '#f87171' : (ev.status === 'UPCOMING' ? '#38bdf8' : '#94a3b8');
+      const statusColor = isLive ? '#f87171' : (isUp ? '#38bdf8' : '#94a3b8');
 
-      // v134.1 Audit Verdict & Exact Pips Moved cell
+      // Audit Verdict + Exact Pips + Mini Green/Red Visual Pips Bar
       const aud = ev.audit || {};
       let audColor = '#94a3b8';
       let audBg = 'rgba(148,163,184,0.12)';
@@ -3605,42 +3853,67 @@ class App {
         audBg = 'rgba(245,158,11,0.16)';
       }
       const pipsColor = aud.actual_dir === 'BUY' ? '#34d399' : (aud.actual_dir === 'SELL' ? '#f87171' : '#cbd5e1');
+      const upP = Number(aud.up_pips || 0);
+      const dnP = Number(aud.down_pips || 0);
+      const totP = upP + dnP;
+      const upBarPct = totP > 0 ? Math.max(8, Math.min(92, Math.round((upP / totP) * 100))) : 50;
+      const miniPipsBar = totP > 0
+        ? `<div style="margin-top:3px; width:126px; height:4px; border-radius:99px; background:#ef4444; overflow:hidden; display:flex;" title="Naik +${upP}p vs Turun -${dnP}p"><div style="width:${upBarPct}%; height:100%; background:#10b981;"></div></div>`
+        : '';
+
       const auditCellHtml = aud.audited
         ? `
-          <span style="display:inline-block; background:${audBg}; color:${audColor}; border:1px solid ${audColor}66; padding:1px 6px; border-radius:4px; font-size:9.5px; font-weight:900; white-space:nowrap;">${esc(aud.verdict_label)}</span>
-          <div style="color:${pipsColor}; font-family:var(--font-mono); font-size:10.5px; font-weight:900; margin-top:3px; white-space:nowrap;">${esc(aud.pips_text)}</div>
-          <div style="color:#94a3b8; font-family:var(--font-mono); font-size:9px; white-space:nowrap;">${esc(aud.price_text)}</div>
+          <span style="display:inline-block; background:${audBg}; color:${audColor}; border:1px solid ${audColor}66; padding:1px 6px; border-radius:4px; font-size:9.3px; font-weight:900; white-space:nowrap;">${esc(aud.verdict_label)}</span>
+          <div style="color:${pipsColor}; font-family:var(--font-mono); font-size:10.3px; font-weight:900; margin-top:2px; white-space:nowrap;">${esc(aud.pips_text)}</div>
+          ${miniPipsBar}
+          <div style="color:#94a3b8; font-family:var(--font-mono); font-size:8.8px; margin-top:1px; white-space:nowrap;">${esc(aud.price_text)}</div>
         `
         : `<span style="color:#64748b; font-size:10px; font-weight:700;">${esc(aud.verdict_label || '⏳ MENANTI')}</span>`;
 
+      // Clean 2-Line Aligned Playbook Rules (ZERO awkward wrap!)
+      const buyCond = ev.buy_cond || 'Data Lemah';
+      const sellCond = ev.sell_cond || 'Data Kukuh';
+      const guideHtml = `
+        <div style="display:flex; flex-direction:column; gap:2px; font-family:var(--font-mono); font-size:9.8px; white-space:nowrap;">
+          <div style="color:#6ee7b7; font-weight:800;">🟢 BUY &nbsp;: ${esc(buyCond)}</div>
+          <div style="color:#fca5a5; font-weight:800;">🔴 SELL : ${esc(sellCond)}</div>
+        </div>
+      `;
+
       return `
         <tr ${clickAttr}>
-          <td style="padding:8px 9px; font-family:var(--font-mono); white-space:nowrap;">
-            <div style="color:#f8fafc; font-weight:800;">${esc(ev.date_myt)}</div>
-            <div style="color:#38bdf8; font-size:10px; font-weight:700;">${esc(ev.time_myt)} MYT</div>
+          <td style="padding:7px 9px; font-family:var(--font-mono); white-space:nowrap;">
+            <div style="color:#f8fafc; font-weight:800; font-size:10.5px;">${esc(ev.date_myt)}</div>
+            <div style="color:#38bdf8; font-size:10px; font-weight:800;">${esc(ev.time_myt)} MYT</div>
           </td>
-          <td style="padding:8px 9px;">
-            <div style="color:#f8fafc; font-weight:800; line-height:1.3;">${tierBadge}${esc(ev.title)}</div>
-            <div style="color:#94a3b8; font-size:9.5px; margin-top:2px;">${esc(ev.category)}</div>
+          <td style="padding:7px 9px;">
+            <div style="color:#f8fafc; font-weight:800; line-height:1.28; font-size:11px;">${tierBadge}${esc(ev.title)}</div>
+            <div style="color:#94a3b8; font-size:9.3px; margin-top:2px;">${esc(ev.category)}</div>
           </td>
-          <td style="padding:8px 8px; text-align:center; font-family:var(--font-mono); color:#94a3b8; font-weight:700;">${esc(ev.previous)}</td>
-          <td style="padding:8px 8px; text-align:center; font-family:var(--font-mono); color:#fde68a; font-weight:900;">${esc(ev.forecast)}</td>
-          <td style="padding:8px 9px;">
-            <span style="display:inline-block; background:${biasBg}; color:${biasColor}; border:1px solid ${biasColor}55; padding:2px 6px; border-radius:4px; font-size:10px; font-weight:900; white-space:nowrap;">${esc(ev.pre_label)}</span>
+          <td style="padding:7px 7px; text-align:center; font-family:var(--font-mono); color:#94a3b8; font-weight:700;">${esc(ev.previous)}</td>
+          <td style="padding:7px 7px; text-align:center; font-family:var(--font-mono); color:#fde68a; font-weight:900;">${esc(ev.forecast)}</td>
+          <td style="padding:7px 9px;">
+            <span style="display:inline-block; background:${biasBg}; color:${biasColor}; border:1px solid ${biasColor}55; padding:2px 6px; border-radius:4px; font-size:9.8px; font-weight:900; white-space:nowrap;">${esc(ev.pre_label)}</span>
           </td>
-          <td style="padding:8px 9px;">${auditCellHtml}</td>
-          <td style="padding:8px 9px; color:#cbd5e1; font-size:10px; line-height:1.35;">${esc(ev.playbook_short)}</td>
-          <td style="padding:8px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; color:${statusColor}; white-space:nowrap;">${esc(ev.countdown_text)}</td>
+          <td style="padding:7px 9px;">${auditCellHtml}</td>
+          <td style="padding:7px 9px;">${guideHtml}</td>
+          <td style="padding:7px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; color:${statusColor}; white-space:nowrap;">${esc(ev.countdown_text)}</td>
         </tr>
       `;
     }).join('');
 
-    // Clicking a numeric row pre-selects it in the Calculator
+    // Clicking a numeric row pre-selects it in the Calculator (and expands Calculator if collapsed!)
     tbody.querySelectorAll('tr[data-news-id]').forEach((tr) => {
       tr.addEventListener('click', () => {
         const nid = tr.getAttribute('data-news-id');
         const selEl = document.getElementById('selNewsCalcEvent');
         const inpEl = document.getElementById('inpNewsActual');
+        const calcBody = document.getElementById('newsCalcBody');
+        const toggleBtn = document.getElementById('btnToggleNewsCalc');
+        if (calcBody && calcBody.style.display === 'none') {
+          calcBody.style.display = 'block';
+          if (toggleBtn) toggleBtn.textContent = '▾ Lipat';
+        }
         if (selEl && nid) selEl.value = nid;
         if (inpEl) {
           inpEl.focus();
