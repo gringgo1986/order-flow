@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=137.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=138.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -323,9 +323,10 @@
                 <span>🤖 AUTO-TRADE:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
-              <select id="selSidebarAutoFilter" title="Pilih Mod Auto-Trade MT5: ALL (Semua 7 Modul) atau A_PLUS (S+ / Konfluens A+ / Bookmap A+ Sahaja)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:3px; font-family:var(--font-mono); font-size:8.5px; font-weight:900; padding:2px 3px; cursor:pointer; outline:none;">
+              <select id="selSidebarAutoFilter" title="Pilih Mod Auto-Trade MT5: ALL, A+ atau 💎 SNIPER S++ (6-Kunci Zero-Float, SL 35p, BE +30p)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:3px; font-family:var(--font-mono); font-size:8.5px; font-weight:900; padding:2px 3px; cursor:pointer; outline:none;">
                 <option value="ALL">🎯 ALL</option>
                 <option value="A_PLUS">⭐ A+</option>
+                <option value="SNIPER">💎 S++</option>
               </select>
               <button class="tool-btn" id="btnSidebarDownloadEA" style="background:rgba(56,189,248,0.14); border:1px solid #38bdf8; color:#38bdf8; font-weight:800; font-size:8.5px; padding:3px 5px; border-radius:3px; cursor:pointer;" title="Muat turun Expert Advisor (EA) Gringgo_AutoTrade_Bridge.mq5 untuk dipasang pada MT5 anda">📥 EA</button>
             </div>
@@ -356,9 +357,10 @@
           <button class="dock-tab active" data-tab="signals" id="tabBtnSignals" style="color:#34d399; font-weight:800;">
             🎯 Rekod Signal <span id="badgeSignalWinLoss" style="background:rgba(0,230,118,0.2); border:1px solid #00e676; color:#00e676; padding:1px 5px; border-radius:3px; font-size:9px; font-weight:800; margin-left:4px;">0W / 0L</span>
           </button>
-          <select id="selAppSignalMode" title="Pilih Signal Yang Dipaparkan & Dibunyikan Oleh Aplikasi Ini (Pilihan Per-Pengguna: ALL vs A+ Sahaja)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:4px; padding:2px 5px; font-family:var(--font-mono); font-size:9px; font-weight:900; cursor:pointer; outline:none;">
+          <select id="selAppSignalMode" title="Pilih Signal Yang Dipaparkan & Dibunyikan Oleh Aplikasi Ini (ALL / A+ Sahaja / 💎 Sniper S++ Sahaja)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:4px; padding:2px 5px; font-family:var(--font-mono); font-size:9px; font-weight:900; cursor:pointer; outline:none;">
             <option value="ALL">📡 Signal: ALL</option>
             <option value="A_PLUS">⭐ Signal: A+ Sahaja</option>
+            <option value="SNIPER">💎 Signal: Sniper S++ Sahaja</option>
           </select>
           <!-- Bottom Dock Admin, News & Logout Access (Tab Dock Bawah — Tanpa Popup!) -->
           <button class="dock-tab" data-tab="admin" id="btnAdminDock" style="display:inline-flex; align-items:center; gap:5px; color:#ffb703; font-weight:700; border:1px solid rgba(255,183,3,0.35); border-radius:4px; padding:3px 9px;" title="Buka Tab Pengurusan ID Pengguna (Admin)">
@@ -417,8 +419,9 @@
               <div style="display:flex; align-items:center; gap:4px; font-size:9.5px;">
                 <span style="color:#94a3b8; font-weight:700;">Mod Signal:</span>
                 <select id="selAutoTradeFilter" style="background:#0f172a; color:#38bdf8; border:1px solid #334155; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.5px; font-weight:800; cursor:pointer;">
-                  <option value="ALL">🎯 ALL — Semua 6 Tier Sah (S+ / A+ / Bookmap / FP / Cluster / Lilin)</option>
-                  <option value="A_PLUS">⭐ A_PLUS — Hanya 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+ (Paling Ketat)</option>
+                  <option value="ALL">🎯 ALL — Semua Tier Sah (S++ / S+ / A+ / Bookmap / FP / Cluster / Lilin)</option>
+                  <option value="A_PLUS">⭐ A_PLUS — Hanya SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+</option>
+                  <option value="SNIPER">💎 SNIPER S++ — Hanya 6-Kunci Zero-Float (1-3/Hari • SL 35p • BE +30p)</option>
                 </select>
               </div>
 
@@ -822,16 +825,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=137.0"></script>
-  <script src="/static/js/footprint.js?v=137.0"></script>
-  <script src="/static/js/dom.js?v=137.0"></script>
-  <script src="/static/js/app.js?v=137.0"></script>
+  <script src="/static/js/bookmap.js?v=138.0"></script>
+  <script src="/static/js/footprint.js?v=138.0"></script>
+  <script src="/static/js/dom.js?v=138.0"></script>
+  <script src="/static/js/app.js?v=138.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=137.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=138.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
