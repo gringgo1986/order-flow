@@ -6772,6 +6772,34 @@ class OrderFlowEngine:
             score = sum(1 for k in ("lilin", "bookmap", "cluster", "footprint", "dom") if mods[k]["pass"])
             has_no_hard_veto = (len(vetoes) == 0)
             is_5_of_5 = (score == 5 and has_no_hard_veto and candle_aligned)
+
+            # v138.0 Tier 0 (S++): 💎 [SNIPER S++ ZERO-FLOAT] — 6 Institutional Sniper Keys (Ultra-Exclusive 1-3/day, Tight 35p SL, Fast +30p Auto-BE!)
+            #   Key 1: Fresh or Flip (SBR/RBS) HTF SNR Zone
+            #   Key 2: Sharp Rejection Wick / Sweep >= 45% (minimal floating!)
+            #   Key 3: Real Bookmap Wall >= 20 + SVP/dPOC held >= 3s
+            #   Key 4: 5/5 Consensus (Footprint + Cluster + Strong DOM >= 58%) + 0 Veto
+            #   Key 5: Strictly WITH Macro Trend (H1+H4) — zero counter-trend!
+            #   Key 6: Blocked automatically during Sideways / Choppy / News Freeze (checked at emission)
+            live_wick_rej = 0.0
+            if cur_c:
+                _cr = max(0.15, float(cur_c.get("high", p)) - float(cur_c.get("low", p)))
+                live_wick_rej = ((float(cur_c.get("close", p)) - float(cur_c.get("low", p))) / _cr) if is_buy else ((float(cur_c.get("high", p)) - float(cur_c.get("close", p))) / _cr)
+            snr_upper = str(snr_tag or "").upper()
+            sniper_key1_fresh = bool(mods["lilin"].get("is_fresh") or ("SBR" in snr_upper) or ("RBS" in snr_upper)) and (snr_upper != "STRUKTUR PASARAN")
+            sniper_key2_rej = (float(mods["lilin"].get("wick_rej") or 0.0) >= 0.45) or (live_wick_rej >= 0.45)
+            bm_svp_strong = bool(mods["bookmap"].get("svp_ok")) and ("SVP" in (eff_svp_lbl or "") or "dPOC" in (eff_svp_lbl or ""))
+            sniper_key3_wall = bm_svp_strong and (w_val >= 20.0)
+            sniper_key4_dom = (dom_pct >= 58.0)
+            sniper_key5_trend = (not is_counter_macro)
+            is_sniper_splus2 = (
+                is_5_of_5
+                and sniper_key1_fresh
+                and sniper_key2_rej
+                and sniper_key3_wall
+                and sniper_key4_dom
+                and sniper_key5_trend
+            )
+
             is_4_of_5_aplus = (
                 score == 4
                 and has_no_hard_veto
@@ -6781,7 +6809,6 @@ class OrderFlowEngine:
             )
             # v136.1 Fix #4: BOOKMAP ZON A+ focuses strictly on high-WR SVP / dPOC (69.2% WR, +1,350p, PF 5.50) + BANK >= 18!
             # Drops weak L2 BANK WALL-only & VAL-only sub-zones (0% WR, -145p in 51-trade audit).
-            bm_svp_strong = bool(mods["bookmap"].get("svp_ok")) and ("SVP" in (eff_svp_lbl or "") or "dPOC" in (eff_svp_lbl or ""))
             bm_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"] or ("dPOC" in (eff_svp_lbl or ""))
             is_bm_zon_aplus = (
                 score >= 3
@@ -6792,9 +6819,11 @@ class OrderFlowEngine:
                 and bm_svp_strong
                 and w_val >= max(18.0, vis_peak_wall * 0.48)
             )
-            # v136.1: Institutional Sniper Quality Attribution (51-Trade Forensic Audit Optimization)
+            # v138.0: Institutional Sniper Quality Attribution (Tier 0 S++ -> Tier 4)
             mod_tier = ""
-            if is_5_of_5:
+            if is_sniper_splus2:
+                mod_tier = "SNIPER_S++"
+            elif is_5_of_5:
                 mod_tier = "5MOD_S+"
             elif is_4_of_5_aplus:
                 mod_tier = "KONFLUENS_A+"
@@ -6889,12 +6918,14 @@ class OrderFlowEngine:
             "updated_ts": int(now),
         }
 
-        # v127.0 ALL-MODULE HIERARCHY + UNIVERSAL VETO SHIELD (1 Best Signal Per Opportunity — Zero Overlap!):
-        #   Tier 1 (S+) : 👑 [5-MODUL S+]       (5/5 + 0 Veto -> AutoTrade A_PLUS)
-        #   Tier 2 (A+) : ⭐ [KONFLUENS A+]     (4/5 LN✓ BM✓ + 0 Veto -> AutoTrade A_PLUS)
-        #   Tier 3 (A+) : ⭐ [BOOKMAP ZON A+]   (>=3/5 BM✓ L2 Wall+SVP + 0 Veto -> AutoTrade A_PLUS)
-        #   Tier 4 (Mod): 🎯 [FOOTPRINT] / 🎯 [CLUSTER] / ⚡ [DOM IMBALANCE] / 🏆 [LILIN SNR] (>=3/5 + 0 Hard Veto -> AutoTrade ALL)
+        # v138.0 ALL-MODULE HIERARCHY + UNIVERSAL VETO SHIELD (1 Best Signal Per Opportunity — Zero Overlap!):
+        #   Tier 0 (S++): 💎 [SNIPER S++ ZERO-FLOAT] (6-Key Ultra-Exclusive, 35p SL, +30p Auto-BE -> AutoTrade SNIPER / A_PLUS)
+        #   Tier 1 (S+) : 👑 [5-MODUL S+]            (5/5 + 0 Veto -> AutoTrade A_PLUS)
+        #   Tier 2 (A+) : ⭐ [KONFLUENS A+]          (4/5 LN✓ BM✓ + 0 Veto -> AutoTrade A_PLUS)
+        #   Tier 3 (A+) : ⭐ [BOOKMAP ZON A+]        (>=3/5 BM✓ L2 Wall>=18 + SVP/dPOC + 0 Veto -> AutoTrade A_PLUS)
+        #   Tier 4 (Mod): 🎯 [FOOTPRINT] / 🎯 [CLUSTER] / 🏆 [LILIN SNR] (>=3/5 + 0 Hard Veto -> AutoTrade ALL)
         tier_rank = {
+            "SNIPER_S++": 8,
             "5MOD_S+": 7,
             "KONFLUENS_A+": 6,
             "BOOKMAP_A+": 5,
@@ -6913,12 +6944,15 @@ class OrderFlowEngine:
         sideways_state = self._evaluate_sideways_regime(p)
         for ev in ordered_candidates:
             m_tier = ev.get("mod_tier", "")
+            # v138.0 Key 6: SNIPER S++ strictly refuses Sideways or Choppy regimes (downgrades cleanly to 5MOD_S+ instead of firing tight 35p SL in chop!)
+            if m_tier == "SNIPER_S++" and (choppy_state.get("active") or sideways_state.get("active")):
+                m_tier = "5MOD_S+"
             # v131.0 Fasa 3: Daily Choppy-Market Shield (3 consecutive SL_HIT -> pause Tier 4 for 60m, A+/S+ ONLY!)
-            if choppy_state.get("active") and m_tier not in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
+            if choppy_state.get("active") and m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
                 continue
             # v133.1 Pilihan A: Proactive Smart Sideways Filter -> Block ALL Tier 4 & mid-range entries, allow ONLY Range-Edge A+/S+!
             if sideways_state.get("active"):
-                if m_tier not in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
+                if m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+"):
                     continue
                 if m_tier == "BOOKMAP_A+":
                     pos_r = float(sideways_state.get("pos", 0.5))
@@ -6931,16 +6965,20 @@ class OrderFlowEngine:
                 ticks_str = fmt_ticks(ev)
                 zone_lbl = f"{snr_tag} • {ev['score']}/5 ({ticks_str})"
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
-                    # v133.3 Fix #3: ATR-Adaptive Dynamic SL (55p - 85p) calibrated to live Gold volatility (Asia vs NY)
-                    #   - H4 / H8 / D1 Macro SNR Zone -> Base 75p (tightens to 65p in quiet Asia, widens to 85p in NY spikes)
-                    #   - H1 / Intraday Module        -> Base 60p (tightens to 55p in quiet Asia, widens to 75p in NY spikes)
+                    # v138.0: SNIPER S++ uses tight 35p SL & fast +30p Auto-BE; other tiers use ATR-Adaptive Dynamic SL (55p - 85p)
                     is_macro_tf = any(tf_k in snr_tag.upper() for tf_k in ("D1 ", "H8 ", "H4 "))
-                    sl_pips_val = self._compute_dynamic_sl_pips(is_macro_tf)
+                    sl_pips_val = 35.0 if m_tier == "SNIPER_S++" else self._compute_dynamic_sl_pips(is_macro_tf)
                     sl_dist = round(sl_pips_val / 10.0, 2)
                     sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
                     tp_step = 5.00 if d_str == "BUY" else -5.00
 
-                    if m_tier == "5MOD_S+":
+                    if m_tier == "SNIPER_S++":
+                        svp_lbl = ev["modules"]["bookmap"].get("svp_lbl", "SVP")
+                        sig_id = f"snp_{now_ms}"
+                        sig_type = f"💎 [SNIPER S++ ZERO-FLOAT] {snr_tag} ({ticks_str})"
+                        sig_trig = f"6-KUNCI SNIPER S++ (BANK {ev['wall']:.0f} + {svp_lbl} + DOM {ev['dom_pct']:.0f}% | SL 35p • BE +30p)"
+                        sig_badge = f"💎 [SNIPER {d_str}] {snr_tag}"
+                    elif m_tier == "5MOD_S+":
                         sig_id = f"s5m_{now_ms}"
                         sig_type = f"👑 [5-MODUL S+] {snr_tag} ({ticks_str})"
                         sig_trig = f"5/5 KONSENSUS ({ev['fp_tag']} + BANK {ev['wall']:.0f} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p)"
@@ -7194,8 +7232,10 @@ class OrderFlowEngine:
 
             gain_pips = round((p - entry) * 10, 1) if is_buy else round((entry - p) * 10, 1)
 
-            # 1. Auto Break-Even Trigger when TP1 (50 pips) is hit
-            if gain_pips >= 50.0 and not sig.get("is_be_active"):
+            # 1. Auto Break-Even Trigger (v138.0: Fast +30p Auto-BE for SNIPER S++ Zero-Float; +50p TP1 for standard tiers)
+            is_sniper_sig = (str(sig.get("module_tier", "")).upper() == "SNIPER_S++") or ("SNIPER S++" in str(sig.get("type", "")).upper())
+            be_trigger_pips = 30.0 if is_sniper_sig else 50.0
+            if gain_pips >= be_trigger_pips and not sig.get("is_be_active"):
                 sig["is_be_active"] = True
                 sig["be_sl"] = entry
 
@@ -7360,7 +7400,7 @@ class OrderFlowEngine:
             u_cfg["tp_pips"] = float(tier * 50.0)
         elif "tp_pips" in cfg:
             u_cfg["tp_pips"] = max(25.0, min(500.0, round(float(cfg["tp_pips"]), 1)))
-        if "filter_mode" in cfg and cfg["filter_mode"] in ("A_PLUS", "ALL"):
+        if "filter_mode" in cfg and cfg["filter_mode"] in ("SNIPER", "A_PLUS", "ALL"):
             u_cfg["filter_mode"] = cfg["filter_mode"]
         if "max_positions" in cfg:
             u_cfg["max_positions"] = max(1, min(10, int(cfg["max_positions"])))
@@ -7389,12 +7429,16 @@ class OrderFlowEngine:
         return dict(u_cfg)
 
     def _signal_matches_autotrade_filter(self, sig: Dict[str, Any], filter_mode: str = "ALL") -> bool:
-        if filter_mode == "A_PLUS":
-            t_str = str(sig.get("type", "")).upper()
-            m_tier = str(sig.get("module_tier", "")).upper()
+        t_str = str(sig.get("type", "")).upper()
+        m_tier = str(sig.get("module_tier", "")).upper()
+        if filter_mode == "SNIPER":
             if m_tier:
-                return m_tier in ("5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+")
-            return ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str)
+                return m_tier == "SNIPER_S++"
+            return ("SNIPER S++" in t_str) or str(sig.get("id", "")).startswith("snp_")
+        if filter_mode == "A_PLUS":
+            if m_tier:
+                return m_tier in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+")
+            return ("SNIPER S++" in t_str) or ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str)
         return True
 
     def _process_auto_trade_signals(self, p: float, now: float):
@@ -7418,8 +7462,9 @@ class OrderFlowEngine:
                 gain_dollars = (p - open_p) if is_buy else (open_p - p)
                 pos["profit"] = round(gain_dollars * vol * 100.0, 2)
 
-                # Auto-BE Trigger at +$5.00 (+50 pips)
-                if cfg.get("auto_be", True) and gain_dollars >= 5.00 and not pos.get("be_locked"):
+                # Auto-BE Trigger (+$3.00 / +30 pips for SNIPER S++, +$5.00 / +50 pips for standard tiers)
+                be_thresh_usd = 3.00 if pos.get("is_sniper") else 5.00
+                if cfg.get("auto_be", True) and gain_dollars >= be_thresh_usd and not pos.get("be_locked"):
                     be_price = round(open_p + (0.10 if is_buy else -0.10), 2)
                     if (is_buy and (cur_sl < open_p or cur_sl == 0)) or (not is_buy and (cur_sl > open_p or cur_sl == 0)):
                         self.move_to_breakeven(pos["ticket"])
@@ -7459,7 +7504,7 @@ class OrderFlowEngine:
             if now - sig_ts > 45.0:
                 self._auto_executed_signal_ids.add(sig_id)
                 continue
-            if not self._signal_matches_autotrade_filter(sig):
+            if not self._signal_matches_autotrade_filter(sig, cfg.get("filter_mode", "ALL")):
                 continue
 
             direction = sig.get("direction", "BUY")
