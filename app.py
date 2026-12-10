@@ -217,6 +217,8 @@ async def startup_event():
     asyncio.create_task(keep_alive_cloud_pinger())
     # v118.3: Immediately pull permanent user records from Enzonic/Hostless peers on startup (crucial for Hostless RAM cold-start!)
     _broadcast_users_to_peers_async("")
+    # v133.6: Silently pre-warm M5..D1 timeframe caches in background so 1st click on any TF is instant!
+    threading.Thread(target=engine._prewarm_all_timeframes_bg, daemon=True).start()
 
 def _run_peer_and_github_sync_Cycle(cycle: int, is_hostless_master: bool, master_urls: list, all_peers: list):
     """Runs in a background worker thread via asyncio.to_thread so urllib NEVER blocks the main WebSocket event loop!"""
@@ -1512,10 +1514,11 @@ def get_peer_state_endpoint():
     }
 
 @app.get("/api/history")
-def history_endpoint(limit: int = 1000, tf: str = None, timeframe: str = None):
-    """v128.0 + v129.2: Read-only per-device historical candles endpoint (M1..D1) — NEVER changes global engine.timeframe!"""
+def history_endpoint(limit: int = 180, tf: str = None, timeframe: str = None):
+    """v128.0 + v133.6 Turbo SWR: Read-only per-device historical candles endpoint (M1..D1) — fast 180-bar compact payload!"""
     req_tf = (tf or timeframe or engine.timeframe or "M1").upper().strip()
-    candles = engine.get_candles_for_timeframe(req_tf, limit=limit)
+    eff_lim = max(60, min(220, int(limit or 180)))
+    candles = engine.get_candles_for_timeframe(req_tf, limit=eff_lim)
     return {
         "status": "success",
         "symbol": engine.symbol,
