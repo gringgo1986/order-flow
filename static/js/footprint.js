@@ -75,6 +75,7 @@ class FootprintRenderer {
     this.csShowEqhl = false;
     this.csShowSweeps = true; // v129.5 Pilihan A: Institutional Liquidity Pools (PDH/PDL/Sesi) & Sweeps active in Lilin [4]!
     this.csShowPatterns = true; // v133.4: 6 Institutional HTF Candlestick Patterns strictly on H1, H4, H8 & D1 ONLY!
+    this.csShowGoldenZone = true; // v139.0 Pilihan A: Smart Institutional Golden Zone ($10/$50/$100 nearest round-number bands in Lilin [4]!)
     this.csVerticalScale = 1.0;
 
     // Deep Historical Buffer (1,000+ bars across timeframes)
@@ -5793,6 +5794,87 @@ class FootprintRenderer {
         ctx.textBaseline = 'middle';
         ctx.fillText(boTxt, bx + 6, by + bh / 2 + 0.5);
         ctx.restore();
+      }
+      // 7D. v139.0 Pilihan A: Smart Institutional Golden Zone ($10 / $50 / $100 Psychological Round-Number Bands)
+      //     Cleanly displays ONLY the 2 closest $10 zones above & 2 closest below live price (zero striped-notebook clutter!)
+      if (this.csShowGoldenZone !== false && lastPrice > 100) {
+        const base10 = Math.round(lastPrice / 10) * 10;
+        const candLevels = [];
+        for (let step = -3; step <= 3; step++) {
+          const lvl = base10 + step * 10;
+          if (lvl > 100) candLevels.push(lvl);
+        }
+        const aboveLvls = candLevels.filter(l => l > lastPrice + 1.25).sort((a, b) => a - b).slice(0, 2);
+        const belowLvls = candLevels.filter(l => l < lastPrice - 1.25).sort((a, b) => b - a).slice(0, 2);
+        const activeLvl = candLevels.filter(l => Math.abs(l - lastPrice) <= 1.25).slice(0, 1);
+        const gzLevels = [...aboveLvls, ...activeLvl, ...belowLvls];
+
+        // Read live H1/H4 trend bias for smart directional hint (never blind counter-trend BUY/SELL spam!)
+        const mtfGz = (snapshot && snapshot.mtf_confluence) ? snapshot.mtf_confluence : {};
+        const h1Bias = String((mtfGz.h1 && mtfGz.h1.bias) || 'NEUTRAL').toUpperCase();
+        const h4Bias = String((mtfGz.h4 && mtfGz.h4.bias) || h1Bias).toUpperCase();
+        const isMacroBull = (h1Bias === 'BUY' && h4Bias !== 'SELL');
+        const isMacroBear = (h1Bias === 'SELL' && h4Bias !== 'BUY');
+
+        for (const lvl of gzLevels) {
+          const isMajor100 = (lvl % 100 === 0);
+          const isMajor50 = (!isMajor100 && lvl % 50 === 0);
+          const halfBand = isMajor100 ? 1.50 : (isMajor50 ? 1.25 : 1.00);
+          const yTop = Math.max(mainChartTop + 2, pToY(lvl + halfBand));
+          const yBot = Math.min(mainChartBottom - 2, pToY(lvl - halfBand));
+          const yCtr = Math.round(pToY(lvl)) + 0.5;
+          if (yBot <= mainChartTop + 4 || yTop >= mainChartBottom - 4) continue;
+
+          const boxH = Math.max(4, yBot - yTop);
+          const isTesting = Math.abs(lvl - lastPrice) <= halfBand;
+          const isRes = lvl > lastPrice + 0.25;
+          const fillAlpha = isTesting ? 0.16 : (isMajor100 ? 0.13 : (isMajor50 ? 0.10 : 0.065));
+          const lineAlpha = isTesting ? 0.82 : (isMajor100 ? 0.68 : (isMajor50 ? 0.54 : 0.38));
+          const goldCol = isMajor100 ? '#facc15' : (isMajor50 ? '#fbbf24' : '#eab308');
+
+          ctx.save();
+          // Subtle translucent gold psychological band across chart
+          ctx.fillStyle = `rgba(250, 204, 21, ${fillAlpha})`;
+          ctx.fillRect(0, yTop, chartW, boxH);
+
+          // Crisp center line at exact .00 round number
+          ctx.strokeStyle = goldCol;
+          ctx.globalAlpha = lineAlpha;
+          ctx.lineWidth = isMajor100 ? 1.25 : (isMajor50 ? 1.0 : 0.75);
+          ctx.setLineDash(isMajor100 ? [] : (isMajor50 ? [6, 3] : [3, 4]));
+          ctx.beginPath();
+          ctx.moveTo(0, yCtr);
+          ctx.lineTo(chartW, yCtr);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          // Smart compact right-margin badge (shares unified allocRightLabelY -> 0% overlap with BO/FVG/LIQ/TL!)
+          const tagY = allocRightLabelY(drawnRightLabelYs, yCtr, !isRes);
+          const majorTag = isMajor100 ? ' 100' : (isMajor50 ? ' 50' : '');
+          let roleTxt = isTesting ? 'AKTIF' : (isRes ? 'RES' : 'SUP');
+          if (!isTesting) {
+            if (isRes && isMacroBear) roleTxt = 'RES•SELL';
+            else if (!isRes && isMacroBull) roleTxt = 'SUP•BUY';
+          }
+          const gzTxt = `✨ GZ $${lvl}${majorTag} [${roleTxt}]`;
+          ctx.font = (isMajor100 || isTesting) ? 'bold 7.9px "JetBrains Mono", monospace' : 'bold 7.5px "JetBrains Mono", monospace';
+          const tw = Math.ceil(ctx.measureText(gzTxt).width) + 10;
+          const bh = 13;
+          const bx = Math.max(4, chartW - tw - 8);
+          const by = Math.round(tagY - bh / 2);
+
+          ctx.globalAlpha = isTesting ? 0.96 : 0.88;
+          ctx.fillStyle = isTesting ? 'rgba(66, 32, 6, 0.94)' : 'rgba(30, 24, 8, 0.88)';
+          ctx.fillRect(bx, by, tw, bh);
+          ctx.strokeStyle = goldCol;
+          ctx.lineWidth = (isMajor100 || isTesting) ? 1.05 : 0.75;
+          ctx.strokeRect(bx, by, tw, bh);
+          ctx.fillStyle = goldCol;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(gzTxt, bx + 5, by + bh / 2 + 0.5);
+          ctx.restore();
+        }
       }
       this._csRightLabelYs = drawnRightLabelYs;
     }
