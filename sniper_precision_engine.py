@@ -530,6 +530,7 @@ def evaluate_precision_setup(
     basis_drift: float = 0.0,
     is_backtest: bool = False,
     market_regime: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
     utc_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
@@ -693,6 +694,21 @@ def evaluate_precision_setup(
             s_bm = 0
             critical_blocks.append(f"Opposing Bookmap {opp_abs} detected")
             rejected.append(f"Blocked by opposing Bookmap {opp_abs}")
+
+        # v142.0 ENGINE 2 (OFI) Quantitative Order Book Confirmation & Divergence Veto
+        ofi = ofi_state or {}
+        if ofi.get("data_real"):
+            ofi_st = str(ofi.get("status", "OFI NEUTRAL")).upper()
+            ofi_div = str(ofi.get("divergence", "NONE")).upper()
+            ofi_str = int(ofi.get("strength", 0) or 0)
+            want_ofi = "OFI BUY PRESSURE" if is_buy else "OFI SELL PRESSURE"
+            opp_div = "BEARISH_DIVERGENCE" if is_buy else "BULLISH_DIVERGENCE"
+            if ofi_div == opp_div:
+                critical_blocks.append(f"ENGINE 2 VETO: Opposing OFI {opp_div}")
+                rejected.append(f"ENGINE 2 VETO: Opposing OFI DIVERGENCE ({opp_div})")
+            elif ofi_st == want_ofi and ofi_str >= 22:
+                s_bm = min(10, s_bm + 2)
+                accepted.append(f"ENGINE 2 OFI: {ofi_st} ({ofi_str}%) confirmed")
         s_bm = min(10, s_bm)
         if not bm_real and not is_backtest:
             s_bm = min(s_bm, 3)
@@ -858,6 +874,7 @@ def evaluate_precision_setup(
         "updated_utc_ms": int(time.time() * 1000),
         "live_price": p,
         "market_regime": regime_obj,
+        "ofi_state": ofi_state or {},
         "h1_bias": h1["bias"],
         "m15_liquidity": m15["liquidity_state"],
         "m5_structure": m5["structure"],
