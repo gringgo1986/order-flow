@@ -643,17 +643,18 @@ def evaluate_precision_setup(
         strategy_zone = ""
         strategy_inv = ""
 
-        if reg_code == "SIDEWAYS" and swr.get("signal") == direction:
+        # v153.0 FIX #2: Prioritize Engine 5 Liquidity Absorption FIRST (proven #1 profitable intraday engine: PF 1.09 / NY PF 1.39)!
+        if la.get("signal") == direction:
+            active_strategy = "ENGINE 5 — LIQUIDITY ABSORPTION REVERSAL"
+            strategy_entry, strategy_sl = float(la.get("entry", 0.0)), float(la.get("sl", 0.0))
+            strategy_tp1, strategy_tp2, strategy_tp3 = float(la.get("tp1", 0.0)), float(la.get("tp2", 0.0)), float(la.get("tp3", 0.0))
+            strategy_inv = f"Batal jika tutup melepasi zon serapan {la.get('sr_zone_name', 'S/R')} (${float(la.get('sr_zone_price', 0.0)):.2f})"
+        elif reg_code == "SIDEWAYS" and swr.get("signal") == direction:
             active_strategy = "ENGINE 6 — LIQUIDITY SWEEP MEAN REVERSION"
             strategy_entry, strategy_sl = float(swr.get("entry", 0.0)), float(swr.get("sl", 0.0))
             strategy_tp1, strategy_tp2, strategy_tp3 = float(swr.get("tp1", 0.0)), float(swr.get("tp2", 0.0)), float(swr.get("tp3", 0.0))
             strategy_zone = str(swr.get("entry_zone", "") or "")
             strategy_inv = str(swr.get("invalidation_rule", "") or "")
-        elif la.get("signal") == direction:
-            active_strategy = "ENGINE 5 — LIQUIDITY ABSORPTION REVERSAL"
-            strategy_entry, strategy_sl = float(la.get("entry", 0.0)), float(la.get("sl", 0.0))
-            strategy_tp1, strategy_tp2, strategy_tp3 = float(la.get("tp1", 0.0)), float(la.get("tp2", 0.0)), float(la.get("tp3", 0.0))
-            strategy_inv = f"Batal jika tutup melepasi zon serapan {la.get('sr_zone_name', 'S/R')} (${float(la.get('sr_zone_price', 0.0)):.2f})"
         elif bo.get("signal") == direction:
             active_strategy = "ENGINE 4 — STRUCTURAL BREAKOUT & RETEST"
             strategy_entry, strategy_sl = float(bo.get("entry", 0.0)), float(bo.get("sl", 0.0))
@@ -900,15 +901,25 @@ def evaluate_precision_setup(
 
         total_score = int(s_reg_h1 + s_bo_mss + s_vwap + s_ofi + s_fp + s_bm + s_swp + s_nsv)
 
-        # Adaptive ATR + Structural Entry / SL / TP1 / TP2 / TP3 (min 1:2.0 R:R default)
+        # v153.0 FIX #3: Adaptive ATR + Structural SL with 25-pip ($2.50) anti-friction floor so 7.7p spread+slippage never consumes >30% of 1R!
         atr5 = max(0.80, float(m5.get("atr5", 1.50) or 1.50))
+        min_sl_usd = max(2.50, round(atr5 * 1.45, 2))
+        max_sl_usd = min(9.50, max(4.50, round(atr5 * 2.80, 2)))
         if strategy_entry > 100.0 and strategy_sl > 100.0:
             entry_target = round(strategy_entry, 2)
-            sl_price = round(strategy_sl, 2)
-            sl_dist = max(0.50, abs(entry_target - sl_price))
-            tp1 = round(strategy_tp1, 2) if strategy_tp1 > 100.0 else round(entry_target + (sl_dist * 1.5 if is_buy else -sl_dist * 1.5), 2)
-            tp2 = round(strategy_tp2, 2) if strategy_tp2 > 100.0 else round(entry_target + (sl_dist * 2.1 if is_buy else -sl_dist * 2.1), 2)
-            tp3 = round(strategy_tp3, 2) if strategy_tp3 > 100.0 else round(entry_target + (sl_dist * 3.0 if is_buy else -sl_dist * 3.0), 2)
+            raw_sl_dist = abs(entry_target - float(strategy_sl))
+            if raw_sl_dist < min_sl_usd:
+                sl_dist = min_sl_usd
+                sl_price = round(entry_target - sl_dist, 2) if is_buy else round(entry_target + sl_dist, 2)
+                tp1 = round(entry_target + (sl_dist * 1.5 if is_buy else -sl_dist * 1.5), 2)
+                tp2 = round(entry_target + (sl_dist * 2.1 if is_buy else -sl_dist * 2.1), 2)
+                tp3 = round(entry_target + (sl_dist * 3.1 if is_buy else -sl_dist * 3.1), 2)
+            else:
+                sl_price = round(strategy_sl, 2)
+                sl_dist = raw_sl_dist
+                tp1 = round(strategy_tp1, 2) if strategy_tp1 > 100.0 else round(entry_target + (sl_dist * 1.5 if is_buy else -sl_dist * 1.5), 2)
+                tp2 = round(strategy_tp2, 2) if strategy_tp2 > 100.0 else round(entry_target + (sl_dist * 2.1 if is_buy else -sl_dist * 2.1), 2)
+                tp3 = round(strategy_tp3, 2) if strategy_tp3 > 100.0 else round(entry_target + (sl_dist * 3.1 if is_buy else -sl_dist * 3.1), 2)
             entry_mode = "STRATEGY_ANCHORED"
         else:
             entry_target = p
@@ -924,8 +935,6 @@ def evaluate_precision_setup(
                     entry_target = round((fvg_s["high"] + fvg_s["low"]) * 0.5, 2)
                     entry_mode = "PULLBACK_LIMIT"
 
-            min_sl_usd = max(1.40, round(atr5 * 1.25, 2))
-            max_sl_usd = min(8.50, max(3.50, round(atr5 * 2.50, 2)))
             if is_buy:
                 struct_sl = float(m5.get("swing_low", entry_target - min_sl_usd)) - round(atr5 * 0.35, 2)
                 sl_dist = max(min_sl_usd, min(max_sl_usd, entry_target - struct_sl))
@@ -965,12 +974,19 @@ def evaluate_precision_setup(
             critical_blocks.insert(0, regime_msg)
             rejected.insert(0, regime_msg)
 
-        # Strict Classification + v148.0 Empirical Session Quality Filter (Engine 11 proof: NY PF 1.39 / Asia PF 1.11 vs London PF 0.76)
-        min_a_threshold = 88 if active_sess == "LONDON" else 80
+        # Strict Classification + v153.0 Empirical Session & Strategy Quality Gate
+        # Engine 5 Absorption (proven PF 1.09 / NY PF 1.39): >= 80 (NY/Asia/Post-NY), >= 88 (London)
+        # Engine 3 / 4 / 6 / Hybrid (empirically weaker on M5): require >= 85 (NY/Asia/Post-NY), >= 88 (London)
+        base_strat_min = 80 if is_e5_absorption else 85
+        min_a_threshold = 88 if active_sess == "LONDON" else base_strat_min
         sess_note = (
             "Sesi LONDON (07–13 UTC): Penapis ketat ≥ 88/100 aktif (elak fakeout London)"
             if active_sess == "LONDON"
-            else f"Sesi {active_sess}: Keutamaan institusi penuh (≥ 80/100)"
+            else (
+                f"Sesi {active_sess}: Engine 5 Absorption keutamaan utama (≥ 80/100)"
+                if is_e5_absorption
+                else f"Sesi {active_sess}: Penapis selektif {active_strategy.split('—')[0].strip()} (≥ 85/100)"
+            )
         )
         has_critical = len(critical_blocks) > 0
         if not regime_allowed or not exec_safe or (rg10 and not bool(rg10.get("can_trade", True))):
@@ -985,8 +1001,8 @@ def evaluate_precision_setup(
         elif total_score >= 70:
             grade = "Watchlist"
             action = "WAIT"
-            if active_sess == "LONDON" and total_score >= 80 and not has_critical:
-                rejected.append(f"Penapis Sesi London (07–13 UTC): skor {total_score}/100 < 88 — ditahan sebagai Watchlist")
+            if total_score >= 80 and total_score < min_a_threshold and not has_critical:
+                rejected.append(f"Penapis Kualiti ({active_sess} / {active_strategy.split('—')[0].strip()}): skor {total_score}/100 < {min_a_threshold} — ditahan sebagai Watchlist")
             elif has_critical:
                 rejected.append(f"Kritikal Sekat Entry: {'; '.join(critical_blocks[:2])}")
         else:
