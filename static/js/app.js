@@ -1221,6 +1221,46 @@ class App {
       }
     }
 
+    // v154.0: 1-Click ON/OFF Compact AI Precision Live HUD Bar below Lilin [4] Chart (persisted in localStorage!)
+    this.csShowAiHud = (typeof savedLilinLayers.csShowAiHud === 'boolean') ? savedLilinLayers.csShowAiHud : true;
+    const syncCsAiHudVisibility = (triggerResize = true) => {
+      const btnHud = document.getElementById('btnCsToggleAiHud');
+      const hudBar = document.getElementById('csAiPrecisionBar');
+      if (btnHud) btnHud.classList.toggle('active', !!this.csShowAiHud);
+      if (hudBar) {
+        const shouldShow = (this.currentView === 'candlestick') && !!this.csShowAiHud;
+        hudBar.style.display = shouldShow ? 'flex' : 'none';
+      }
+      if (triggerResize) {
+        requestAnimationFrame(() => {
+          window.dispatchEvent(new Event('resize'));
+          if (this.latestSnapshot && this.currentView === 'candlestick' && this.footprint) {
+            this.footprint.render(this.latestSnapshot);
+          }
+        });
+      }
+    };
+    this._syncCsAiHudVisibility = syncCsAiHudVisibility;
+    const toggleCsAiHud = (forceVal = null) => {
+      this.csShowAiHud = (typeof forceVal === 'boolean') ? forceVal : !this.csShowAiHud;
+      try {
+        const st = JSON.parse(localStorage.getItem('gringgo_lilin_layers') || '{}') || {};
+        st.csShowAiHud = this.csShowAiHud;
+        localStorage.setItem('gringgo_lilin_layers', JSON.stringify(st));
+      } catch (e) {}
+      syncCsAiHudVisibility(true);
+      if (this.csShowAiHud && this.latestSnapshot) {
+        const ppNow = this.latestSnapshot.precision_panel || null;
+        if (ppNow) this._renderCandleAiHud(this.latestSnapshot, ppNow);
+      }
+      this.showToast(`🧠 Bar AI Precision Bawah Lilin: ${this.csShowAiHud ? 'ON (DIPAPARKAN)' : 'OFF (DISEMBUNYIKAN)'}`);
+    };
+    const btnHudTop = document.getElementById('btnCsToggleAiHud');
+    if (btnHudTop) btnHudTop.addEventListener('click', () => toggleCsAiHud());
+    const btnHudClose = document.getElementById('btnCloseCsAiHud');
+    if (btnHudClose) btnHudClose.addEventListener('click', () => toggleCsAiHud(false));
+    syncCsAiHudVisibility(false);
+
     // Mobile Dropdown Timeframe Selector (<=768px) -> delegates to 1-click button handler
     const selTfMobile = document.getElementById('selTfMobile');
     if (selTfMobile) {
@@ -1700,6 +1740,7 @@ class App {
     const tvBar = document.getElementById('tvIndicatorsBar');
     if (tvBar && view !== 'candlestick') tvBar.style.display = 'none';
     if (csTools) csTools.style.display = (view === 'candlestick') ? 'inline-flex' : 'none';
+    if (typeof this._syncCsAiHudVisibility === 'function') this._syncCsAiHudVisibility(true);
     if (view === 'bookmap') {
       if (fpTools) fpTools.style.display = 'none';
       if (clusterWrap) clusterWrap.style.display = 'none';
@@ -2570,6 +2611,9 @@ class App {
       }
     }
 
+    // v154.0: Always update Compact Lilin [4] AI Precision HUD Bar when visible (even when bottom Precision tab is closed!)
+    this._renderCandleAiHud(s, pp);
+
     // Only update heavy inner DOM nodes when Precision tab is visible
     const pane = document.getElementById('tabPanePrecision');
     if (!pane || pane.style.display === 'none') return;
@@ -3042,6 +3086,102 @@ class App {
       const rej = pp.rejected_reasons || [];
       rejEl.innerHTML = rej.length ? rej.map(r => `<li>${esc(r)}</li>`).join('') : '<li style="color:#34d399;">All critical institutional gates passed!</li>';
     }
+  }
+
+  _renderCandleAiHud(s, pp) {
+    const hudBar = document.getElementById('csAiPrecisionBar');
+    if (!hudBar || hudBar.style.display === 'none' || !pp) return;
+
+    const setHud = (id, txt, col, bg) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = txt;
+      if (col) el.style.color = col;
+      if (bg) el.style.background = bg;
+    };
+
+    // Row 1: Main AI Precision Intraday Signal + Swing Signal
+    const sig = String(pp.signal || 'WAIT').toUpperCase();
+    const conf = Number(pp.confidence || 0);
+    const grade = String(pp.grade || 'NO TRADE');
+    const sigCol = sig === 'BUY' ? '#00e676' : (sig === 'SELL' ? '#ff5252' : '#e2e8f0');
+    const sigBg = sig === 'BUY' ? 'rgba(0,230,118,0.22)' : (sig === 'SELL' ? 'rgba(255,82,82,0.22)' : 'rgba(148,163,184,0.2)');
+    setHud('hudAiSignal', sig === 'WAIT' ? `WAIT (${grade})` : `${sig} ${grade}`, sigCol, sigBg);
+    setHud('hudAiScore', `${conf}/100`, conf >= 90 ? '#00e676' : (conf >= 80 ? '#38bdf8' : (conf >= 70 ? '#fbbf24' : '#94a3b8')));
+
+    if (sig === 'BUY' || sig === 'SELL') {
+      const ent = Number(pp.entry || 0) > 100 ? `$${Number(pp.entry).toFixed(1)}` : '--';
+      const sl = Number(pp.stop_loss || 0) > 100 ? `$${Number(pp.stop_loss).toFixed(1)}` : '--';
+      const tp2 = Number(pp.tp2 || 0) > 100 ? `$${Number(pp.tp2).toFixed(1)}` : '--';
+      setHud('hudAiPlan', `${pp.active_strategy_name || 'AI'} • Ent ${ent} | SL ${sl} | TP2 ${tp2}`, sigCol);
+    } else {
+      const firstRej = (pp.rejected_reasons && pp.rejected_reasons.length) ? pp.rejected_reasons[0] : 'Menunggu konfluens lengkap';
+      const shortRej = String(firstRej).length > 58 ? `${String(firstRej).slice(0, 56)}…` : String(firstRej);
+      setHud('hudAiPlan', shortRej, '#94a3b8');
+    }
+
+    const swg = s.swing_engine || null;
+    if (swg) {
+      const sSw = String(swg.signal || 'WAIT').toUpperCase();
+      const scSw = Number(swg.score || 0);
+      const swCol = sSw === 'BUY' ? '#00e676' : (sSw === 'SELL' ? '#ff5252' : (swg.stage === 'VALUE_ZONE_WATCHLIST' ? '#facc15' : '#e2e8f0'));
+      const swBg = sSw === 'BUY' ? 'rgba(0,230,118,0.22)' : (sSw === 'SELL' ? 'rgba(255,82,82,0.22)' : 'rgba(148,163,184,0.18)');
+      setHud('hudSwingSignal', `${sSw} (${scSw}/100)`, swCol, swBg);
+      const swMacro = sSw !== 'WAIT'
+        ? `Ent $${Number(swg.entry || 0).toFixed(1)} | SL ${Number(swg.sl_pips || 0).toFixed(0)}p | R:R 1:${Number(swg.rr || 2.5).toFixed(1)}`
+        : `D1 ${swg.d1_bias || '--'} / H4 ${swg.h4_bias || '--'}${swg.at_value_zone ? ' • Di Zon Nilai' : ''}`;
+      setHud('hudSwingMacro', swMacro, sSw !== 'WAIT' ? swCol : '#cbd5e1');
+    }
+
+    // Row 2: All Engines 1–10 in Simple Readable Chips
+    const mr = s.market_regime || pp.market_regime || {};
+    const regName = String(mr.regime || mr.regime_code || 'SIDEWAYS');
+    setHud('hudRegime', regName, mr.color || '#facc15');
+
+    const ofi = s.ofi_state || pp.ofi_state || {};
+    const ofiSt = String(ofi.status || pp.ofi_status || 'OFI NEUTRAL');
+    const ofiStr = Number(ofi.strength || 0);
+    const ofiCol = ofiSt.includes('BUY') ? '#34d399' : (ofiSt.includes('SELL') ? '#f87171' : (ofiSt.includes('UNAVAILABLE') ? '#f59e0b' : '#cbd5e1'));
+    setHud('hudOfi', ofiSt.includes('UNAVAILABLE') ? 'DATA N/A' : `${ofiSt}${ofiStr > 0 ? ` (${ofiStr}%)` : ''}`, ofiCol);
+
+    const vpb = s.vwap_pullback || pp.vwap_pullback || {};
+    const vSig = String(vpb.signal || 'WAIT').toUpperCase();
+    const vTxt = vSig !== 'WAIT' ? `${vSig} PULLBACK` : (vpb.pullback_detected ? `PULLBACK (${vpb.trend || '--'})` : `WAIT (${vpb.trend || '--'})`);
+    setHud('hudVwap', vTxt, vSig === 'BUY' ? '#34d399' : (vSig === 'SELL' ? '#f87171' : '#cbd5e1'));
+
+    const bo = s.structural_breakout || pp.structural_breakout || {};
+    const boSig = String(bo.signal || 'WAIT').toUpperCase();
+    const boLbl = bo.active_level_name && bo.active_level_name !== 'NONE' ? bo.active_level_name : '';
+    const boTxt = boSig !== 'WAIT' ? `${boSig} ${boLbl}`.trim() : (boLbl ? `WATCH ${boLbl}` : 'WAIT');
+    setHud('hudBreakout', boTxt, boSig === 'BUY' ? '#34d399' : (boSig === 'SELL' ? '#f87171' : '#cbd5e1'));
+
+    const la = s.liquidity_absorption || pp.liquidity_absorption || {};
+    const laSig = String(la.signal || 'WAIT').toUpperCase();
+    const laStg = String(la.stage || 'SCANNING');
+    const laTxt = laSig !== 'WAIT' ? `${laSig} ABSORB` : (laStg !== 'SCANNING' ? laStg.replace(/_/g, ' ') : 'WAIT');
+    setHud('hudAbsorption', laTxt, laSig === 'BUY' ? '#34d399' : (laSig === 'SELL' ? '#f87171' : '#cbd5e1'));
+
+    const swr = s.sweep_reversion || pp.sweep_reversion || {};
+    const swrSig = String(swr.signal || 'WAIT').toUpperCase();
+    const swrTxt = swrSig !== 'WAIT' ? `${swrSig} ${swr.sweep_type || 'SWEEP'}` : (swr.stage && swr.stage !== 'REGIME_BLOCKED' && swr.stage !== 'SCANNING' ? swr.stage : 'WAIT');
+    setHud('hudSweep', swrTxt, swrSig === 'BUY' ? '#34d399' : (swrSig === 'SELL' ? '#f87171' : '#94a3b8'));
+
+    const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
+    const cvdTxt = String(pp.cvd || 'FLAT');
+    const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
+    setHud('hudFootprint', `${fpTxt} • ${cvdTxt}`, fpCol);
+
+    const np7 = s.news_protection || pp.news_protection || {};
+    const safe7 = np7.execution_safe !== false;
+    const sp7 = Number(np7.spread || s.spread || 0.5).toFixed(2);
+    const newsTxt = safe7 ? `SAFE ($${sp7})` : `BLOCKED${np7.active_event ? `: ${String(np7.active_event).slice(0, 14)}` : ''}`;
+    setHud('hudNews', newsTxt, safe7 ? '#34d399' : '#f87171');
+
+    const rg10 = s.adaptive_risk || pp.risk_guard || {};
+    const can10 = rg10.can_trade !== false;
+    const tr10 = `${rg10.trades_today ?? 0}/${rg10.max_daily_trades ?? 3}`;
+    const lot10 = rg10.recommended_lots ? ` • ${Number(rg10.recommended_lots).toFixed(2)}L` : '';
+    setHud('hudRisk', can10 ? `SAFE (${tr10}${lot10})` : `LOCKED (${tr10})`, can10 ? '#34d399' : '#f87171');
   }
 
   _updateConfluenceDashboard(s) {
