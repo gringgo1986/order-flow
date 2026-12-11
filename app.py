@@ -1622,14 +1622,23 @@ def macro_news_endpoint(refresh: int = 0):
 
 @app.get("/api/precision")
 def precision_endpoint():
-    """v140.0 Phase 7: Institutional Precision Confirmation Panel + Real Bookmap/Footprint Intel + Forward-Test Summary"""
+    """v140.0 + v141.0: ENGINE 1 Market Regime + Institutional Precision Confirmation Panel + Real Bookmap/Footprint Intel"""
     return {
         "status": "success",
+        "market_regime": getattr(engine, "market_regime", {}),
         "precision_panel": getattr(engine, "precision_panel", {}),
         "bookmap_intel": getattr(engine, "bookmap_intel", {}),
         "footprint_intel": getattr(engine, "footprint_intel", {}),
         "forward_test_summary": engine._get_forward_test_summary(),
         "dev_autotrade_locked": bool(getattr(engine, "dev_disable_live_autotrade", True)),
+    }
+
+@app.get("/api/regime")
+def regime_endpoint():
+    """v141.0: ENGINE 1 — Real-Time Market Regime Detection & Active Strategy Router"""
+    return {
+        "status": "success",
+        "market_regime": getattr(engine, "market_regime", {}),
     }
 
 @app.get("/health")
