@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=151.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=152.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -363,10 +363,11 @@
           <button class="dock-tab active" data-tab="signals" id="tabBtnSignals" style="color:#34d399; font-weight:800;">
             🎯 Rekod Signal <span id="badgeSignalWinLoss" style="background:rgba(0,230,118,0.2); border:1px solid #00e676; color:#00e676; padding:1px 5px; border-radius:3px; font-size:9px; font-weight:800; margin-left:4px;">0W / 0L</span>
           </button>
-          <select id="selAppSignalMode" title="Pilih Signal Yang Dipaparkan & Dibunyikan Oleh Aplikasi Ini (ALL / A+ Sahaja / 🧠 AI Precision Sahaja / 💎 Sniper S++ Sahaja)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:4px; padding:2px 5px; font-family:var(--font-mono); font-size:9px; font-weight:900; cursor:pointer; outline:none;">
+          <select id="selAppSignalMode" title="Pilih Signal Yang Dipaparkan & Dibunyikan Oleh Aplikasi Ini (ALL / A+ Sahaja / 🧠 AI Precision Sahaja / 🦅 Swing Sahaja / 💎 Sniper S++ Sahaja)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:4px; padding:2px 5px; font-family:var(--font-mono); font-size:9px; font-weight:900; cursor:pointer; outline:none;">
             <option value="ALL">📡 Signal: ALL</option>
             <option value="A_PLUS">⭐ Signal: A+ Sahaja</option>
             <option value="AI_PRECISION">🧠 Signal: AI Precision Sahaja</option>
+            <option value="SWING">🦅 Signal: Swing Sahaja</option>
             <option value="SNIPER">💎 Signal: Sniper S++ Sahaja</option>
           </select>
           <!-- Bottom Dock Admin, News & Logout Access (Tab Dock Bawah — Tanpa Popup!) -->
@@ -1107,16 +1108,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=151.0"></script>
-  <script src="/static/js/footprint.js?v=151.0"></script>
-  <script src="/static/js/dom.js?v=151.0"></script>
-  <script src="/static/js/app.js?v=151.0"></script>
+  <script src="/static/js/bookmap.js?v=152.0"></script>
+  <script src="/static/js/footprint.js?v=152.0"></script>
+  <script src="/static/js/dom.js?v=152.0"></script>
+  <script src="/static/js/app.js?v=152.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=151.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=152.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
