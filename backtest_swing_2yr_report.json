@@ -1,0 +1,187 @@
+{
+  "engine": "SWING ENGINE \u2014 D1/H4 -> H1 INSTITUTIONAL",
+  "generated_utc": "2026-12-11 08:23 UTC",
+  "dataset": {
+    "symbol": "PAXGUSDT 1H (2 Years Genuine Bars + Real Taker-Buy k[9])",
+    "bars_h1": 17500,
+    "bars_h4": 4376,
+    "bars_d1": 730,
+    "friction_pips_incl_swap": 10.7
+  },
+  "full_sample_10_7p": {
+    "trades": 239,
+    "wins": 113,
+    "losses": 126,
+    "win_rate_pct": 47.28,
+    "profit_factor": 1.06,
+    "expectancy_r": 0.161,
+    "sharpe_ratio": 1.51,
+    "max_drawdown_pips": 5623.6,
+    "max_drawdown_r": 13.11,
+    "avg_trade_pips": 10.73,
+    "net_pips": 2563.6,
+    "net_r": 38.41,
+    "net_return_pct_at_0_5_risk": 19.2
+  },
+  "in_sample_70pct": {
+    "trades": 149,
+    "wins": 74,
+    "losses": 75,
+    "win_rate_pct": 49.66,
+    "profit_factor": 1.1,
+    "expectancy_r": 0.201,
+    "sharpe_ratio": 1.47,
+    "max_drawdown_pips": 4685.7,
+    "max_drawdown_r": 12.46,
+    "avg_trade_pips": 16.18,
+    "net_pips": 2410.5,
+    "net_r": 30.0,
+    "net_return_pct_at_0_5_risk": 15.0
+  },
+  "out_of_sample_30pct": {
+    "trades": 90,
+    "wins": 39,
+    "losses": 51,
+    "win_rate_pct": 43.33,
+    "profit_factor": 1.01,
+    "expectancy_r": 0.093,
+    "sharpe_ratio": 0.55,
+    "max_drawdown_pips": 3762.0,
+    "max_drawdown_r": 13.11,
+    "avg_trade_pips": 1.7,
+    "net_pips": 153.1,
+    "net_r": 8.41,
+    "net_return_pct_at_0_5_risk": 4.21
+  },
+  "walk_forward_quarterly": {
+    "window_days": 90,
+    "windows": 8,
+    "profitable_windows": 6,
+    "consistency_pct": 75.0,
+    "window_net_r": [
+      17.45,
+      -6.45,
+      11.0,
+      11.56,
+      0.89,
+      6.99,
+      -7.96,
+      4.92
+    ]
+  },
+  "monte_carlo_1000x": {
+    "iterations": 1000,
+    "prob_profit_pct": 95.0,
+    "p05_net_r": 0.43,
+    "median_net_r": 38.59,
+    "p95_net_r": 80.81,
+    "p95_max_dd_r": 29.07
+  },
+  "stress_test": {
+    "no_swap_7_7p": {
+      "trades": 239,
+      "wins": 113,
+      "losses": 126,
+      "win_rate_pct": 47.28,
+      "profit_factor": 1.08,
+      "expectancy_r": 0.173,
+      "sharpe_ratio": 1.62,
+      "max_drawdown_pips": 5509.6,
+      "max_drawdown_r": 12.88,
+      "avg_trade_pips": 13.73,
+      "net_pips": 3280.6,
+      "net_r": 41.41,
+      "net_return_pct_at_0_5_risk": 20.7
+    },
+    "with_swap_10_7p": {
+      "trades": 239,
+      "wins": 113,
+      "losses": 126,
+      "win_rate_pct": 47.28,
+      "profit_factor": 1.06,
+      "expectancy_r": 0.161,
+      "sharpe_ratio": 1.51,
+      "max_drawdown_pips": 5623.6,
+      "max_drawdown_r": 13.11,
+      "avg_trade_pips": 10.73,
+      "net_pips": 2563.6,
+      "net_r": 38.41,
+      "net_return_pct_at_0_5_risk": 19.2
+    },
+    "high_stress_15_0p": {
+      "trades": 239,
+      "wins": 72,
+      "losses": 167,
+      "win_rate_pct": 30.13,
+      "profit_factor": 1.04,
+      "expectancy_r": 0.143,
+      "sharpe_ratio": 1.34,
+      "max_drawdown_pips": 5787.0,
+      "max_drawdown_r": 13.44,
+      "avg_trade_pips": 6.43,
+      "net_pips": 1535.9,
+      "net_r": 34.1,
+      "net_return_pct_at_0_5_risk": 17.05
+    }
+  },
+  "by_direction": {
+    "BUY": {
+      "trades": 131,
+      "wins": 64,
+      "losses": 67,
+      "win_rate_pct": 48.85,
+      "profit_factor": 1.18,
+      "expectancy_r": 0.242,
+      "sharpe_ratio": 1.64,
+      "max_drawdown_pips": 4326.5,
+      "max_drawdown_r": 10.38,
+      "avg_trade_pips": 30.12,
+      "net_pips": 3945.7,
+      "net_r": 31.65,
+      "net_return_pct_at_0_5_risk": 15.82
+    },
+    "SELL": {
+      "trades": 108,
+      "wins": 49,
+      "losses": 59,
+      "win_rate_pct": 45.37,
+      "profit_factor": 0.92,
+      "expectancy_r": 0.063,
+      "sharpe_ratio": 0.41,
+      "max_drawdown_pips": 2871.2,
+      "max_drawdown_r": 9.15,
+      "avg_trade_pips": -12.8,
+      "net_pips": -1382.1,
+      "net_r": 6.76,
+      "net_return_pct_at_0_5_risk": 3.38
+    }
+  },
+  "by_exit_reason": {
+    "STOP_LOSS": {
+      "count": 126,
+      "wins": 0,
+      "net_pips": -39861.2
+    },
+    "SWING_TRAIL_WIN": {
+      "count": 46,
+      "wins": 46,
+      "net_pips": 20052.7
+    },
+    "TP3_4R_TARGET": {
+      "count": 25,
+      "wins": 25,
+      "net_pips": 21773.3
+    },
+    "NET_BREAKEVEN": {
+      "count": 41,
+      "wins": 41,
+      "net_pips": 53.3
+    },
+    "TIME_EXIT_5D": {
+      "count": 1,
+      "wins": 1,
+      "net_pips": 545.5
+    }
+  },
+  "elapsed_sec": 37.6
+}
