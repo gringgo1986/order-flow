@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=142.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=143.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -51,7 +51,7 @@
         <span>🌏</span>
         <span id="txtActiveSession">ASIA</span>
       </div>
-      <!-- v142.0: ENGINE 1 — Live Market Regime Detection Pill (Click to open AI Precision Tab) -->
+      <!-- v143.0: ENGINE 1 — Live Market Regime Detection Pill (Click to open AI Precision Tab) -->
       <div id="topRegimePill" onclick="window.app && window.app.switchDockTab && window.app.switchDockTab('precision', true)" title="ENGINE 1 — Market Regime Detection (EMA50/200 • ADX • ATR Expansion • VWAP • Volume). Klik untuk lihat strategi aktif." style="display:inline-flex; align-items:center; gap:4px; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.4); border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.8px; color:#e2e8f0; font-weight:800; cursor:pointer; white-space:nowrap;">
         <span>🧭</span>
         <span id="txtTopRegime">REGIME: --</span>
@@ -783,7 +783,7 @@
           </div>
         </div>
 
-        <!-- Tab 4: v142.0 Phase 7 Institutional AI Precision Confirmation Dashboard -->
+        <!-- Tab 4: v143.0 Phase 7 Institutional AI Precision Confirmation Dashboard -->
         <div id="tabPanePrecision" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
           <div style="display:flex; flex-direction:column; gap:9px;">
             <!-- Header & Safety Lock Strip -->
@@ -798,7 +798,7 @@
               </div>
             </div>
 
-            <!-- v142.0 ENGINE 1 — MARKET REGIME DETECTION & STRATEGY ROUTER CARD -->
+            <!-- v143.0 ENGINE 1 — MARKET REGIME DETECTION & STRATEGY ROUTER CARD -->
             <div id="precRegimeCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -816,7 +816,7 @@
               </div>
             </div>
 
-            <!-- v142.0 ENGINE 2 — QUANTITATIVE ORDER FLOW IMBALANCE (OFI) CARD -->
+            <!-- v143.0 ENGINE 2 — QUANTITATIVE ORDER FLOW IMBALANCE (OFI) CARD -->
             <div id="precOfiCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -835,6 +835,29 @@
               </div>
               <div id="precOfiImpactStudy" style="font-family:var(--font-mono); font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
                 📈 Live OFI → Price Impact Study: Mengumpul sampel pasaran sebenar (15s / 30s / 60s)...
+              </div>
+            </div>
+
+            <!-- v143.0 ENGINE 3 — VWAP INSTITUTIONAL TREND PULLBACK CARD -->
+            <div id="precVwapPbCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <span style="font-size:10px; font-weight:900; color:#94a3b8; letter-spacing:0.5px;">📈 ENGINE 3 — VWAP INSTITUTIONAL PULLBACK:</span>
+                  <span id="precVwapSignalBadge" style="padding:2px 9px; border-radius:4px; font-family:var(--font-mono); font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
+                  <span id="precVwapStageTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:800; color:#38bdf8;">SCANNING</span>
+                  <span id="precVwapScoreTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:900; color:#facc15;">0/100</span>
+                </div>
+                <div id="precVwapLevelsTxt" style="font-family:var(--font-mono); font-size:9.6px; color:#cbd5e1;">
+                  VWAP: -- | EMA50: -- | EMA200: -- | ATR: --
+                </div>
+              </div>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:6px; font-family:var(--font-mono); font-size:9.5px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
+                <div style="color:#cbd5e1;"><span style="color:#38bdf8; font-weight:800;">🎯 PULLBACK &amp; REJECTION:</span> <span id="precVwapPbRej">--</span></div>
+                <div style="color:#cbd5e1;"><span style="color:#a78bfa; font-weight:800;">⚡ ORDER FLOW &amp; REGIME:</span> <span id="precVwapOfGate">--</span></div>
+                <div style="color:#cbd5e1;"><span style="color:#34d399; font-weight:800;">🛡️ ATR SL / TRAIL / INV:</span> <span id="precVwapRiskPlan">--</span></div>
+              </div>
+              <div id="precVwapReasonLine" style="font-family:var(--font-mono); font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
+                Menunggu keselarasan Session VWAP + EMA50/200 + Pullback + Lilin Tutup + Order Flow...
               </div>
             </div>
 
@@ -948,16 +971,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=142.0"></script>
-  <script src="/static/js/footprint.js?v=142.0"></script>
-  <script src="/static/js/dom.js?v=142.0"></script>
-  <script src="/static/js/app.js?v=142.0"></script>
+  <script src="/static/js/bookmap.js?v=143.0"></script>
+  <script src="/static/js/footprint.js?v=143.0"></script>
+  <script src="/static/js/dom.js?v=143.0"></script>
+  <script src="/static/js/app.js?v=143.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=142.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=143.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
