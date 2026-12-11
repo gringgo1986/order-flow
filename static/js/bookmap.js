@@ -323,13 +323,13 @@ class BookmapRenderer {
 
     // Bookmap World-Class Enhancements:
     this.bmZenMode = false;      // Zen Pro Mode: Pristine view without floating banners or small trade noise
-    let savedTier = 'normal';
+    let savedTier = 'noise';
     try {
-      if (typeof localStorage !== 'undefined') savedTier = localStorage.getItem('gringgo_whale_category_v96') || 'normal';
+      if (typeof localStorage !== 'undefined') savedTier = localStorage.getItem('gringgo_whale_category_v140') || 'noise';
       const selEl = typeof document !== 'undefined' ? document.getElementById('selWhaleCategory') : null;
       if (selEl && selEl.value) savedTier = selEl.value;
     } catch(e) {}
-    this.bmBubbleCategory = savedTier; // 'noise' (Semua) | 'normal' (≥12L) | 'major' (≥35L) | 'mega' (≥80L) | 'off'
+    this.bmBubbleCategory = savedTier; // 'noise' (>=0.05oz) | 'smart' (>=0.25oz) | 'normal' (>=1.0oz) | 'major' (>=3.0oz) | 'mega' (>=8.0oz) | 'off'
     this.bmBubbleFilter = 'all';     // 'all' | 'whale' | 'off'
     this.bmBubbleMinVol = 12.0;  // Threshold for bold lot size numbers on trade bubbles
     this._occupiedBadgeSlots = []; // Frame-by-frame anti-collision vertical slot registry
@@ -2094,14 +2094,15 @@ class BookmapRenderer {
     ctx.restore();
   }
 
-  /* ─── v96.0: 6-Tier Institutional 3D Split Bubbles + Smooth Mid-Price Line (Zero Bid-Ask Barcode Zig-Zag!) ─── */
+  /* ─── v140.4: 100% Real Executed Trade 3D Split Bubbles (True Troy oz Aggregation & Adaptive P95 Radius!) ─── */
   _drawSplitBubbles(ctx, trades, now) {
     if (!trades || !trades.length) return;
     const cat = this.bmBubbleCategory || 'noise';
     if (cat === 'off') return;
 
-    const minMap = { 'noise': 10.0, 'smart': 25.0, 'normal': 45.0, 'major': 60.0, 'mega': 75.0 };
-    const minVol = minMap[cat] !== undefined ? minMap[cat] : 45.0;
+    // Real Troy Ounce (oz) thresholds matching genuine Binance PAXGUSDT + OKX XAUT-USDT executed trades
+    const minMap = { 'noise': 0.05, 'smart': 0.25, 'normal': 1.0, 'major': 3.0, 'mega': 8.0 };
+    const minVol = minMap[cat] !== undefined ? minMap[cat] : 0.05;
 
     ctx.save();
     ctx.beginPath();
@@ -2110,13 +2111,10 @@ class BookmapRenderer {
 
     this.hoverTrade = null;
 
-    // 1. v120.2 FIX: Immutable Wall-Clock Time-Slot Aggregator (ZERO Bubble Blinking / ZERO Domino Re-Clustering!)
-    // Groups trades by fixed absolute clock slots (Math.floor(tMs / bucketMs)) so a trade's cluster NEVER shifts
-    // or disappears when older trades scroll off the left edge of the chart!
+    // 1. Immutable Wall-Clock Time-Slot Aggregator (sums 100% genuine Buy oz & Sell oz per clock slot!)
     const histW = Math.max(200, (this.NOW_X || this.CHART_RIGHT) - this.CHART_LEFT);
     const winMs = Math.max(30000, this.timeWindowMs || 180000);
     const rawBucketMs = (10.5 / histW) * winMs;
-    // Snap to clean fixed clock intervals (1.5s, 2s, 3s, 5s, 10s, 15s, 30s) so slot boundaries NEVER drift!
     const snapSteps = [1500, 2000, 3000, 5000, 10000, 15000, 30000, 60000];
     let bucketMs = snapSteps[snapSteps.length - 1];
     for (const st of snapSteps) {
@@ -2131,11 +2129,11 @@ class BookmapRenderer {
       const tMs = (t.timestamp && t.timestamp < 1e11) ? t.timestamp * 1000 : (t.timestamp || 0);
       if (!tMs || tMs < minKeepMs || tMs > maxKeepMs) continue;
       const slotKey = Math.floor(tMs / bucketMs);
-      const buyV  = t.buy_vol  !== undefined ? Number(t.buy_vol)  : (t.side === 'buy' ? Number(t.volume) : 0);
-      const sellV = t.sell_vol !== undefined ? Number(t.sell_vol) : (t.side === 'sell' ? Number(t.volume) : 0);
-      const tVol  = Math.max(0.2, buyV + sellV);
+      const buyV  = t.buy_vol  !== undefined ? Math.max(0, Number(t.buy_vol) || 0) : (t.side === 'buy' ? Math.max(0, Number(t.volume) || 0) : 0);
+      const sellV = t.sell_vol !== undefined ? Math.max(0, Number(t.sell_vol) || 0) : (t.side === 'sell' ? Math.max(0, Number(t.volume) || 0) : 0);
+      const tVol  = buyV + sellV;
       const tPrice = Number(t.price) || 0;
-      if (tPrice <= 0) continue;
+      if (tPrice <= 0 || tVol <= 0) continue;
       let node = slotMap.get(slotKey);
       if (!node) {
         node = {
@@ -2146,12 +2144,12 @@ class BookmapRenderer {
           rawSum: tVol,
           rawBuy: buyV,
           rawSell: sellV,
-          volume: tVol,
+          volume: +(tVol).toFixed(2),
           maxSingle: tVol,
           count: 1,
-          buy_vol: buyV,
-          sell_vol: sellV,
-          is_large: t.is_large || tVol >= 30.0
+          buy_vol: +(buyV).toFixed(2),
+          sell_vol: +(sellV).toFixed(2),
+          is_large: t.is_large || tVol >= 2.0
         };
         slotMap.set(slotKey, node);
       } else {
@@ -2161,12 +2159,10 @@ class BookmapRenderer {
         node.rawSell += sellV;
         if (tVol > node.maxSingle) node.maxSingle = tVol;
         node.count += 1;
-        const totalRaw = Math.max(0.1, node.rawBuy + node.rawSell);
-        const trueVol = Math.min(115.0, node.maxSingle + (totalRaw - node.maxSingle) * 0.14);
-        node.volume = +trueVol.toFixed(1);
-        node.buy_vol = +(node.volume * (node.rawBuy / totalRaw)).toFixed(1);
-        node.sell_vol = +(node.volume - node.buy_vol).toFixed(1);
-        node.is_large = node.volume >= 30.0;
+        node.volume = +(node.rawSum).toFixed(2);
+        node.buy_vol = +(node.rawBuy).toFixed(2);
+        node.sell_vol = +(node.rawSell).toFixed(2);
+        node.is_large = node.volume >= 2.0;
       }
     }
     const mergedNodes = Array.from(slotMap.values()).sort((a, b) => a.slotKey - b.slotKey);
@@ -2200,8 +2196,12 @@ class BookmapRenderer {
       ctx.restore();
     }
 
-    // 3. STRICT 0% OVERLAP SPATIAL FILTER across the selected Activity Lot Tier (minVol)
+    // 3. STRICT 0% OVERLAP SPATIAL FILTER across Real Troy oz Activity Tier (minVol)
     const filtered = mergedNodes.filter(b => b.volume >= minVol);
+    const sortedVols = filtered.map(b => b.volume).sort((a, b) => a - b);
+    const p95Vol = sortedVols.length >= 4
+      ? Math.max(0.5, sortedVols[Math.floor((sortedVols.length - 1) * 0.92)])
+      : Math.max(1.0, sortedVols[sortedVols.length - 1] || 1.0);
     const bySizeDesc = [...filtered].sort((a, b) => (b.volume - a.volume) || (a.timestamp - b.timestamp));
     const placed = [];
 
@@ -2211,21 +2211,11 @@ class BookmapRenderer {
       if (cx < this.CHART_LEFT - 15 || cx > this.CHART_RIGHT - 4) continue;
       if (cy < this.CHART_TOP - 15  || cy > this.CHART_BOTTOM + 15) continue;
 
-      const normV = Math.max(0.5, cand.volume);
-      // Clear 6-Tier Radius Scaling across 10L, 25L, 45L, 60L, 75L:
-      let baseR;
-      if (normV < 25.0) {
-        baseR = 4.2 + Math.max(0, normV - 10.0) * 0.22;
-      } else if (normV < 45.0) {
-        baseR = 7.8 + (normV - 25.0) * 0.16;
-      } else if (normV < 60.0) {
-        baseR = 11.2 + (normV - 45.0) * 0.15;
-      } else if (normV < 75.0) {
-        baseR = 13.6 + (normV - 60.0) * 0.12;
-      } else {
-        baseR = 15.5 + Math.min(2.3, (normV - 75.0) * 0.06);
-      }
-      const r = Math.min(17.8, Math.max(2.8, baseR * (this.bubbleZoom || 1.0)));
+      const normV = Math.max(0.01, cand.volume);
+      // Adaptive Official-Bookmap Square-Root Radius Scaling against live P92 real volume
+      const rel = Math.min(2.2, Math.sqrt(normV / p95Vol));
+      const baseR = 3.8 + rel * 9.6;
+      const r = Math.min(18.0, Math.max(3.2, baseR * (this.bubbleZoom || 1.0)));
 
       // Strict non-overlapping check: 1.8px clear gap between every bubble!
       const overlaps = placed.some(p => Math.hypot(p.cx - cx, p.cy - cy) < (p.r + r + 1.8));
@@ -2235,7 +2225,7 @@ class BookmapRenderer {
     }
 
     const visibleBubbles = placed.sort((a, b) => a.timestamp - b.timestamp);
-    const labelMinVol = (cat === 'noise') ? 28.0 : minVol;
+    const labelMinVol = Math.max(minVol, p95Vol * 0.35);
 
     // 4. Render Non-Overlapping 3D Split Spheres + Crisp Lot Numbers inside Qualifying Spheres
     for (const t of visibleBubbles) {
@@ -2316,9 +2306,9 @@ class BookmapRenderer {
       ctx.lineWidth = (r >= 9.0) ? 1.0 : 0.7;
       ctx.stroke();
 
-      // Print Lot Size inside sphere when r >= 8.0px and totalV >= labelMinVol
+      // Print genuine Troy oz volume inside sphere when r >= 8.0px and totalV >= labelMinVol
       if (r >= 8.0 && totalV >= labelMinVol) {
-        const lotTxt = `${Math.round(totalV)}L`;
+        const lotTxt = totalV >= 10 ? `${Math.round(totalV)}` : totalV.toFixed(1).replace(/\.0$/, '');
         ctx.font = r >= 12.0 ? 'bold 8.5px "JetBrains Mono", monospace' : 'bold 7.5px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
