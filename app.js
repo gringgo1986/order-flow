@@ -43,11 +43,11 @@ class App {
     this.sessionStats = { realizedPnl: 0.0, winCount: 0, lossCount: 0, totalTrades: 0 };
     this.signalsList = [];
     this.signalFilter = 'all';
-    // v138.0: Per-User App Signal Display Mode ('ALL' | 'A_PLUS' | 'SNIPER') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
+    // v148.0: Per-User App Signal Display Mode ('ALL' | 'A_PLUS' | 'AI_PRECISION' | 'SNIPER') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
     let savedAppSigMode = 'ALL';
     try {
       const m = localStorage.getItem('gringgo_app_signal_mode');
-      if (m === 'SNIPER' || m === 'A_PLUS' || m === 'ALL') savedAppSigMode = m;
+      if (m === 'SNIPER' || m === 'A_PLUS' || m === 'AI_PRECISION' || m === 'ALL') savedAppSigMode = m;
     } catch (e) {}
     this.appSignalMode = savedAppSigMode;
     this.userAllowSignals = true;
@@ -61,6 +61,10 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
+      if (mode === 'AI_PRECISION') {
+        if (tier) return tier === 'AI_PRECISION_A+' || tier === 'AI_PRECISION_A';
+        return t.includes('AI PRECISION') || idStr.startsWith('aip_');
+      }
       if (mode === 'SNIPER') {
         if (tier) return tier === 'SNIPER_S++' || tier === 'AI_PRECISION_A+';
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
@@ -2906,10 +2910,49 @@ class App {
       setEl('precRiskDetail', d10, ok10 ? '#facc15' : '#fca5a5');
     }
 
-    // Engine 9 additional explicit fields
+    // Engine 9 additional explicit fields + v148.0 Session Quality Note & Engine 11 Validation Lazy-Loader
     setEl('precActiveStratTxt', `Strategi Aktif: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
     const dq = String(pp.data_quality || 'LIVE VERIFIED');
-    setEl('precDataQualTxt', `Kualiti Data: ${dq}`, dq.includes('UNAVAILABLE') ? '#f87171' : '#34d399');
+    const sessNote = pp.session_quality_note ? ` • ${pp.session_quality_note}` : '';
+    setEl('precDataQualTxt', `Kualiti Data: ${dq}${sessNote}`, dq.includes('UNAVAILABLE') ? '#f87171' : '#34d399');
+    if (!this._e11ReportLoaded) {
+      const paneP = document.getElementById('tabPanePrecision');
+      if (paneP && paneP.style.display !== 'none') {
+        this._e11ReportLoaded = true;
+        fetch('/api/validation_report').then(r => r.json()).then(d => {
+          if (!d || d.status !== 'success' || !d.report) return;
+          const rpt = d.report;
+          const metaEl = document.getElementById('precE11MetaTxt');
+          if (metaEl) metaEl.textContent = `Dikemas kini: ${rpt.generated_utc || '--'} • 70/30 OOS • Monte Carlo 1,000×`;
+          const tbody = document.getElementById('precEngine11TableBody');
+          if (tbody && Array.isArray(rpt.ranking_multi_metric)) {
+            tbody.innerHTML = rpt.ranking_multi_metric.map((row, idx) => {
+              const st = (rpt.strategies || {})[row.strategy] || {};
+              const m = st.full_sample_7_7p || {};
+              const ny = (st.by_session || {}).NEW_YORK || {};
+              const lon = (st.by_session || {}).LONDON || {};
+              const mc = st.monte_carlo_1000x || {};
+              const netCol = Number(m.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
+              const nyCol = Number(ny.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
+              const lonCol = Number(lon.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
+              const medal = idx === 0 ? '🏆 ' : `${idx + 1}. `;
+              return `<tr style="border-bottom:1px solid rgba(30,41,59,0.65); ${idx === 0 ? 'background:rgba(16,185,129,0.08); font-weight:800;' : ''}">
+                <td style="text-align:left; padding:4px 6px; color:${idx === 0 ? '#34d399' : '#e2e8f0'};">${medal}${row.strategy}</td>
+                <td style="padding:4px 6px;">${m.trades || 0}</td>
+                <td style="padding:4px 6px;">${Number(m.win_rate_pct || 0).toFixed(1)}%</td>
+                <td style="padding:4px 6px; color:${Number(m.profit_factor || 0) >= 1.0 ? '#34d399' : '#f87171'};">${Number(m.profit_factor || 0).toFixed(2)}</td>
+                <td style="padding:4px 6px;">${Number(m.expectancy_r || 0) >= 0 ? '+' : ''}${Number(m.expectancy_r || 0).toFixed(3)}R</td>
+                <td style="padding:4px 6px;">${Number(m.sharpe_ratio || 0) >= 0 ? '+' : ''}${Number(m.sharpe_ratio || 0).toFixed(2)}</td>
+                <td style="padding:4px 6px; color:${netCol};">${Number(m.net_pips || 0) >= 0 ? '+' : ''}${Number(m.net_pips || 0).toFixed(1)}p</td>
+                <td style="padding:4px 6px; color:${nyCol};">${Number(ny.net_pips || 0) >= 0 ? '+' : ''}${Number(ny.net_pips || 0).toFixed(0)}p (PF ${Number(ny.profit_factor || 0).toFixed(2)})</td>
+                <td style="padding:4px 6px; color:${lonCol};">${Number(lon.net_pips || 0) >= 0 ? '+' : ''}${Number(lon.net_pips || 0).toFixed(0)}p</td>
+                <td style="padding:4px 6px; color:#facc15;">${Number(mc.p95_max_dd_r || 0).toFixed(1)}R</td>
+              </tr>`;
+            }).join('');
+          }
+        }).catch(() => { this._e11ReportLoaded = false; });
+      }
+    }
     setEl('precEntryZoneVal', pp.entry_zone || '--');
     setEl('precInvCondVal', pp.invalidation_conditions || '--');
     const ofiIn = String(pp.ofi_status || 'DATA UNAVAILABLE');
@@ -6727,13 +6770,16 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       });
     }
 
-    // v138.0: Per-User App Signal Display Filter (ALL | A_PLUS | SNIPER — Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
+    // v148.0: Per-User App Signal Display Filter (ALL | A_PLUS | AI_PRECISION | SNIPER — Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
     const selAppSig = document.getElementById('selAppSignalMode');
     if (selAppSig) {
       const applyAppSigStyle = (mode) => {
-        const cleanM = (mode === 'SNIPER' || mode === 'A_PLUS') ? mode : 'ALL';
+        const cleanM = (mode === 'SNIPER' || mode === 'A_PLUS' || mode === 'AI_PRECISION') ? mode : 'ALL';
         selAppSig.value = cleanM;
-        if (cleanM === 'SNIPER') {
+        if (cleanM === 'AI_PRECISION') {
+          selAppSig.style.color = '#c084fc';
+          selAppSig.style.borderColor = '#a855f7';
+        } else if (cleanM === 'SNIPER') {
           selAppSig.style.color = '#22d3ee';
           selAppSig.style.borderColor = '#22d3ee';
         } else if (cleanM === 'A_PLUS') {
@@ -6746,7 +6792,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       };
       applyAppSigStyle(this.appSignalMode || 'ALL');
       selAppSig.addEventListener('change', () => {
-        const nextM = (selAppSig.value === 'SNIPER' || selAppSig.value === 'A_PLUS') ? selAppSig.value : 'ALL';
+        const nextM = (selAppSig.value === 'SNIPER' || selAppSig.value === 'A_PLUS' || selAppSig.value === 'AI_PRECISION') ? selAppSig.value : 'ALL';
         this.appSignalMode = nextM;
         window.appSignalDisplayMode = nextM;
         try { localStorage.setItem('gringgo_app_signal_mode', nextM); } catch (e) {}
@@ -6756,11 +6802,13 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
           try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
         }
-        this.showToast(nextM === 'SNIPER'
-          ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Zero-Float • SL 35p • BE +30p)'
-          : (nextM === 'A_PLUS'
-            ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
-            : '📡 Paparan Aplikasi: Signal ALL (Semua Kategori Modul Dipaparkan)'));
+        this.showToast(nextM === 'AI_PRECISION'
+          ? '🧠 Paparan Aplikasi: Signal AI PRECISION Sahaja (11-Enjin Institusi Gred A / A+ Premium)'
+          : (nextM === 'SNIPER'
+            ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Zero-Float • SL 35p • BE +30p)'
+            : (nextM === 'A_PLUS'
+              ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (AI PRECISION / SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
+              : '📡 Paparan Aplikasi: Signal ALL (Semua Kategori Modul Dipaparkan)')));
       });
     }
     if (inpLot) {
