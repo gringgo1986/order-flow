@@ -210,31 +210,69 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
         if sig not in ("BUY", "SELL") or grade not in ("A+", "A"):
             continue
 
-        # Enter on NEXT bar open (zero look-ahead) with full spread/2 + slippage adverse fill
+        # v140.1 Pullback Limit Fill Simulation (Zero Look-Ahead!):
+        # Wait up to 6 subsequent M5 bars (30m) for price to pull back into the institutional entry_target (FVG/OB retest)
+        # without first invalidating SL! If not filled within 30m, cancel order cleanly (never chase!).
         is_buy = (sig == "BUY")
-        next_open = float(m5_bars[i + 1]["open"])
-        entry_ref = float(res["entry"])
-        sl_dist = abs(entry_ref - float(res["stop_loss"]))
-        sl = round(next_open - sl_dist, 2) if is_buy else round(next_open + sl_dist, 2)
-        tp1 = round(next_open + sl_dist * 1.5, 2) if is_buy else round(next_open - sl_dist * 1.5, 2)
-        tp2 = round(next_open + sl_dist * 2.0, 2) if is_buy else round(next_open - sl_dist * 2.0, 2)
+        limit_entry = float(res["entry"])
+        sl = float(res["stop_loss"])
+        sl_dist = abs(limit_entry - sl)
+        tp1 = float(res["tp1"])
+        tp2 = float(res["tp2"])
 
-        # Verify SL/TP side & R:R >= 2.0
-        if (is_buy and not (sl < next_open < tp2)) or ((not is_buy) and not (tp2 < next_open < sl)):
+        if (is_buy and not (sl < limit_entry < tp2)) or ((not is_buy) and not (tp2 < limit_entry < sl)):
             side_violations += 1
             continue
-        if abs(tp2 - next_open) / max(0.01, abs(next_open - sl)) < 1.99:
+        if abs(tp2 - limit_entry) / max(0.01, sl_dist) < 1.99:
             rr_violations += 1
             continue
 
-        # Simulate forward up to 144 M5 bars (12 hours) — conservative: check SL BEFORE TP on each bar!
+        fill_idx = -1
+        fill_price = limit_entry
+        for k in range(i + 1, min(len(m5_bars) - 2, i + 7)):
+            kb = m5_bars[k]
+            kh, kl, ko = float(kb["high"]), float(kb["low"]), float(kb["open"])
+            if is_buy:
+                if kl <= sl:
+                    break  # Invalidated before clean fill
+                if ko <= limit_entry:
+                    fill_price = ko
+                    fill_idx = k
+                    break
+                if kl <= limit_entry:
+                    fill_price = limit_entry
+                    fill_idx = k
+                    break
+            else:
+                if kh >= sl:
+                    break  # Invalidated before clean fill
+                if ko >= limit_entry:
+                    fill_price = ko
+                    fill_idx = k
+                    break
+                if kh >= limit_entry:
+                    fill_price = limit_entry
+                    fill_idx = k
+                    break
+
+        if fill_idx < 0:
+            continue  # Unfilled pullback limit — disciplined skip!
+
+        # Re-anchor TP/SL symmetrically to actual fill_price to keep exact >= 1:2.0 R:R
+        sl = round(fill_price - sl_dist, 2) if is_buy else round(fill_price + sl_dist, 2)
+        tp1 = round(fill_price + sl_dist * 1.5, 2) if is_buy else round(fill_price - sl_dist * 1.5, 2)
+        tp2 = round(fill_price + sl_dist * 2.0, 2) if is_buy else round(fill_price - sl_dist * 2.0, 2)
+
+        # Simulate forward up to 144 M5 bars (12 hours) AFTER fill bar — conservative: check SL BEFORE TP!
         outcome = "EXPIRED_12H"
-        exit_price = float(m5_bars[min(len(m5_bars) - 1, i + 144)]["close"])
-        exit_idx = min(len(m5_bars) - 1, i + 144)
+        exit_price = float(m5_bars[min(len(m5_bars) - 1, fill_idx + 144)]["close"])
+        exit_idx = min(len(m5_bars) - 1, fill_idx + 144)
         be_active = False
         active_sl = sl
+        # True Net Break-Even offset (+$0.85 = +8.5p covers 7.7p broker friction cleanly!)
+        be_lock_usd = max(0.85, round(sl_dist * 0.25, 2))
 
-        for j in range(i + 1, min(len(m5_bars), i + 145)):
+        for j in range(fill_idx + 1, min(len(m5_bars), fill_idx + 145)):
             bh = float(m5_bars[j]["high"])
             bl = float(m5_bars[j]["low"])
             if is_buy:
@@ -250,7 +288,7 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
                     break
                 if bh >= tp1 and not be_active:
                     be_active = True
-                    active_sl = round(next_open + 0.10, 2)
+                    active_sl = round(fill_price + be_lock_usd, 2)
             else:
                 if bh >= active_sl:
                     outcome = "BE_HIT" if be_active else "SL_HIT"
@@ -264,18 +302,18 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
                     break
                 if bl <= tp1 and not be_active:
                     be_active = True
-                    active_sl = round(next_open - 0.10, 2)
+                    active_sl = round(fill_price - be_lock_usd, 2)
 
-        raw_pips = ((exit_price - next_open) * 10.0) if is_buy else ((next_open - exit_price) * 10.0)
+        raw_pips = ((exit_price - fill_price) * 10.0) if is_buy else ((fill_price - exit_price) * 10.0)
         net_pips = round(raw_pips - TOTAL_FRICTION_PIPS, 1)
         r_mult = round(net_pips / max(1.0, sl_dist * 10.0), 3)
 
         trades.append({
-            "time": m5_bars[i + 1]["time"],
+            "time": m5_bars[fill_idx]["time"],
             "direction": sig,
             "grade": grade,
             "confidence": res["confidence"],
-            "entry": next_open,
+            "entry": fill_price,
             "sl": sl,
             "tp2": tp2,
             "sl_pips": round(sl_dist * 10.0, 1),
