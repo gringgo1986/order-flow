@@ -3053,12 +3053,19 @@ class App {
       }
     };
 
-    // 1. INSTANT (< 5ms) Browser RAM Cache Hit!
+    // 1. INSTANT (< 5ms) Browser RAM Cache Hit — v138.1: ONLY if latest cached bar is STILL in current timeframe period!
+    const tfSecMapJS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
+    const tfSecNow = tfSecMapJS[activeTf] || 3600;
+    const curBucketSec = Math.floor(Date.now() / 1000 / tfSecNow) * tfSecNow;
     const cached = this._tfCandleCache && this._tfCandleCache[activeTf];
     if (cached && Array.isArray(cached.candles) && cached.candles.length > 0) {
-      applyCandles(cached.candles);
-      if ((nowMs - cached.ts) < ttlMs) {
-        return; // Fresh cache — zero network wait!
+      const lastCachedTs = Number(cached.candles[cached.candles.length - 1].time || 0);
+      const isPeriodFresh = lastCachedTs >= curBucketSec;
+      if (isPeriodFresh) {
+        applyCandles(cached.candles);
+        if ((nowMs - cached.ts) < ttlMs) {
+          return; // Fresh cache in current period — zero network wait!
+        }
       }
     }
 
@@ -3075,8 +3082,11 @@ class App {
       if (!res.ok) return;
       const data = await res.json();
       if (data && Array.isArray(data.candles) && data.candles.length > 0) {
+        const newestTs = Number(data.candles[data.candles.length - 1].time || 0);
         if (!this._tfCandleCache) this._tfCandleCache = {};
-        this._tfCandleCache[activeTf] = { ts: Date.now(), candles: data.candles };
+        if (newestTs >= curBucketSec) {
+          this._tfCandleCache[activeTf] = { ts: Date.now(), candles: data.candles };
+        }
         // Only paint if user hasn't already switched to another timeframe!
         if (mySeq === this._tfSwitchSeq && String(this.currentTimeframe || 'M1').toUpperCase() === activeTf) {
           applyCandles(data.candles);
