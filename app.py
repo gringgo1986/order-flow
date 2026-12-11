@@ -1622,7 +1622,7 @@ def macro_news_endpoint(refresh: int = 0):
 
 @app.get("/api/precision")
 def precision_endpoint():
-    """v140.0..v145.0: Full 5-Engine Institutional Suite (Regime + OFI + VWAP Pullback + Breakout + Absorption)"""
+    """v146.0: Complete 11-Engine Institutional Suite (Engines 1-10 Live + Engine 8/9 Unified Signal)"""
     return {
         "status": "success",
         "market_regime": getattr(engine, "market_regime", {}),
@@ -1630,6 +1630,9 @@ def precision_endpoint():
         "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {}),
         "structural_breakout_state": getattr(engine, "structural_breakout_state", {}),
         "liquidity_absorption_state": getattr(engine, "liquidity_absorption_state", {}),
+        "sweep_reversion_state": getattr(engine, "sweep_reversion_state", {}),
+        "news_protection_state": getattr(engine, "news_protection_state", {}),
+        "adaptive_risk_state": getattr(engine, "adaptive_risk_state", {}),
         "precision_panel": getattr(engine, "precision_panel", {}),
         "bookmap_intel": getattr(engine, "bookmap_intel", {}),
         "footprint_intel": getattr(engine, "footprint_intel", {}),
@@ -1640,42 +1643,64 @@ def precision_endpoint():
 @app.get("/api/regime")
 def regime_endpoint():
     """v141.0: ENGINE 1 — Real-Time Market Regime Detection & Active Strategy Router"""
-    return {
-        "status": "success",
-        "market_regime": getattr(engine, "market_regime", {}),
-    }
+    return {"status": "success", "market_regime": getattr(engine, "market_regime", {})}
 
 @app.get("/api/ofi")
 def ofi_endpoint():
     """v142.0: ENGINE 2 — Quantitative Order Flow Imbalance (OFI) & Live Price-Impact Study"""
-    return {
-        "status": "success",
-        "ofi_state": getattr(engine, "ofi_state", {}),
-    }
+    return {"status": "success", "ofi_state": getattr(engine, "ofi_state", {})}
 
 @app.get("/api/vwap_pullback")
 def vwap_pullback_endpoint():
-    """v143.0: ENGINE 3 — VWAP Institutional Trend Pullback (Session VWAP + EMA50/200 + ATR SL + Dynamic Trailing)"""
-    return {
-        "status": "success",
-        "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {}),
-    }
+    """v143.0: ENGINE 3 — VWAP Institutional Trend Pullback"""
+    return {"status": "success", "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {})}
 
 @app.get("/api/breakout")
 def breakout_endpoint():
-    """v144.0: ENGINE 4 — Structural Breakout & Retest (7 Genuine UTC Boundaries + Anti-Fakeout Rejection)"""
-    return {
-        "status": "success",
-        "structural_breakout_state": getattr(engine, "structural_breakout_state", {}),
-    }
+    """v144.0: ENGINE 4 — Structural Breakout & Retest"""
+    return {"status": "success", "structural_breakout_state": getattr(engine, "structural_breakout_state", {})}
 
 @app.get("/api/absorption")
 def absorption_endpoint():
-    """v145.0: ENGINE 5 — Liquidity Absorption Reversal (Bookmap + Footprint + L2 Replenishment + Anti-Spoof + Structure)"""
-    return {
-        "status": "success",
-        "liquidity_absorption_state": getattr(engine, "liquidity_absorption_state", {}),
-    }
+    """v145.0: ENGINE 5 — Liquidity Absorption Reversal"""
+    return {"status": "success", "liquidity_absorption_state": getattr(engine, "liquidity_absorption_state", {})}
+
+@app.get("/api/sweep_reversion")
+def sweep_reversion_endpoint():
+    """v146.0: ENGINE 6 — Liquidity Sweep Mean Reversion (SIDEWAYS ONLY)"""
+    return {"status": "success", "sweep_reversion_state": getattr(engine, "sweep_reversion_state", {})}
+
+@app.get("/api/news_protection")
+def news_protection_get_endpoint():
+    """v146.0: ENGINE 7 — News & Volatility Protection Status & Configurable Blackout"""
+    return {"status": "success", "news_protection_state": getattr(engine, "news_protection_state", {})}
+
+@app.post("/api/news_protection/config")
+async def news_protection_config_endpoint(req: Request):
+    """v146.0: Update Engine 7 configurable blackout & safety thresholds (Admin/Session)"""
+    try:
+        body = await req.json()
+    except Exception:
+        body = {}
+    cfg = engine.news_protection_engine.update_config(body if isinstance(body, dict) else {})
+    return {"status": "success", "config": cfg}
+
+@app.get("/api/risk_guard")
+def risk_guard_endpoint():
+    """v146.0: ENGINE 10 — Adaptive Risk Management Status"""
+    return {"status": "success", "adaptive_risk_state": getattr(engine, "adaptive_risk_state", {})}
+
+@app.get("/api/validation_report")
+def validation_report_endpoint():
+    """v146.0: ENGINE 11 — Quantitative Validation Report (OOS, Walk-Forward, Monte Carlo, Stress Test)"""
+    rpt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "engine11_validation_report.json")
+    if os.path.exists(rpt_path):
+        try:
+            with open(rpt_path, "r", encoding="utf-8") as f:
+                return {"status": "success", "report": json.load(f)}
+        except Exception as e:
+            return {"status": "error", "message": str(e)}
+    return {"status": "pending", "message": "Engine 11 validation report not generated yet."}
 
 @app.get("/health")
 @app.get("/ping")
