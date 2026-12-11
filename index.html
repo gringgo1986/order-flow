@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=140.4">
+  <link rel="stylesheet" href="/static/css/style.css?v=140.5">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -778,7 +778,7 @@
           </div>
         </div>
 
-        <!-- Tab 4: v140.4 Phase 7 Institutional AI Precision Confirmation Dashboard -->
+        <!-- Tab 4: v140.5 Phase 7 Institutional AI Precision Confirmation Dashboard -->
         <div id="tabPanePrecision" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
           <div style="display:flex; flex-direction:column; gap:9px;">
             <!-- Header & Safety Lock Strip -->
@@ -903,16 +903,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=140.4"></script>
-  <script src="/static/js/footprint.js?v=140.4"></script>
-  <script src="/static/js/dom.js?v=140.4"></script>
-  <script src="/static/js/app.js?v=140.4"></script>
+  <script src="/static/js/bookmap.js?v=140.5"></script>
+  <script src="/static/js/footprint.js?v=140.5"></script>
+  <script src="/static/js/dom.js?v=140.5"></script>
+  <script src="/static/js/app.js?v=140.5"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=140.4').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=140.5').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
