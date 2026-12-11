@@ -2531,6 +2531,130 @@ class App {
 
     // Update Quad-Confluence Signal Dashboard
     this._updateConfluenceDashboard(s);
+    this._updatePrecisionDashboard(s);
+  }
+
+  _updatePrecisionDashboard(s) {
+    if (!s || !s.precision_panel) return;
+    const pp = s.precision_panel;
+    const ft = s.forward_test_summary || {};
+    const sig = String(pp.signal || 'WAIT').toUpperCase();
+    const grade = String(pp.grade || 'NO TRADE').toUpperCase();
+    const conf = Number(pp.confidence || 0);
+
+    const toneColor = (val) => {
+      const u = String(val || '').toUpperCase();
+      if (u.includes('BULL') || u.includes('BUY') || u.includes('POSITIVE') || u.includes('RISING') || u.includes('BID') || u === 'SELL-SIDE') return '#34d399';
+      if (u.includes('BEAR') || u.includes('SELL') || u.includes('NEGATIVE') || u.includes('FALLING') || u.includes('ASK') || u === 'BUY-SIDE') return '#f87171';
+      return '#cbd5e1';
+    };
+
+    const dockBadge = document.getElementById('badgePrecisionDock');
+    if (dockBadge) {
+      dockBadge.textContent = `${conf}/100 ${sig === 'WAIT' ? grade : sig + ' ' + grade}`;
+      if (sig === 'BUY') {
+        dockBadge.style.color = '#34d399';
+        dockBadge.style.borderColor = '#34d399';
+        dockBadge.style.background = 'rgba(16,185,129,0.2)';
+      } else if (sig === 'SELL') {
+        dockBadge.style.color = '#f87171';
+        dockBadge.style.borderColor = '#f87171';
+        dockBadge.style.background = 'rgba(244,63,94,0.2)';
+      } else {
+        dockBadge.style.color = '#e2e8f0';
+        dockBadge.style.borderColor = 'rgba(148,163,184,0.5)';
+        dockBadge.style.background = 'rgba(148,163,184,0.18)';
+      }
+    }
+
+    // Only update heavy inner DOM nodes when Precision tab is visible
+    const pane = document.getElementById('tabPanePrecision');
+    if (!pane || pane.style.display === 'none') return;
+
+    const setEl = (id, txt, col) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = txt;
+      if (col) el.style.color = col;
+    };
+
+    const sigCol = sig === 'BUY' ? '#00e676' : (sig === 'SELL' ? '#ff5252' : '#94a3b8');
+    setEl('precSignalText', sig, sigCol);
+    setEl('precConfidenceText', `${conf}/100`, conf >= 90 ? '#00e676' : (conf >= 80 ? '#38bdf8' : (conf >= 70 ? '#fbbf24' : '#94a3b8')));
+
+    const gradeEl = document.getElementById('precGradeBadge');
+    if (gradeEl) {
+      gradeEl.textContent = grade;
+      if (grade === 'A+') {
+        gradeEl.style.background = 'rgba(0,230,118,0.22)';
+        gradeEl.style.color = '#00e676';
+      } else if (grade === 'A') {
+        gradeEl.style.background = 'rgba(56,189,248,0.22)';
+        gradeEl.style.color = '#38bdf8';
+      } else if (grade === 'WATCHLIST') {
+        gradeEl.style.background = 'rgba(251,191,36,0.2)';
+        gradeEl.style.color = '#fbbf24';
+      } else {
+        gradeEl.style.background = 'rgba(148,163,184,0.18)';
+        gradeEl.style.color = '#94a3b8';
+      }
+    }
+
+    const fmtP = (v) => (Number(v) > 100 ? `$${Number(v).toFixed(2)}` : '--');
+    setEl('precEntryVal', fmtP(pp.entry));
+    setEl('precSlVal', `${fmtP(pp.stop_loss)} (${Number(pp.sl_pips || 0).toFixed(0)}p)`);
+    setEl('precTp1Val', fmtP(pp.tp1));
+    setEl('precTp2Val', fmtP(pp.tp2));
+    setEl('precTp3Val', fmtP(pp.tp3));
+    setEl('precRrVal', pp.risk_reward || '1:2.0');
+
+    setEl('precH1Bias', pp.h1_bias || 'NEUTRAL', toneColor(pp.h1_bias));
+    setEl('precM15Liq', pp.m15_liquidity || 'NONE', toneColor(pp.m15_liquidity));
+    setEl('precM5Struct', pp.m5_structure || 'NONE', toneColor(pp.m5_structure));
+    setEl('precBookmap', pp.bookmap || 'NONE', toneColor(pp.bookmap));
+    setEl('precFootprint', pp.footprint || 'NEUTRAL DELTA', toneColor(pp.footprint));
+    setEl('precCvd', pp.cvd || 'FLAT', toneColor(pp.cvd));
+    setEl('precDom', pp.dom || 'BALANCED', toneColor(pp.dom));
+
+    const ftBadge = document.getElementById('precForwardTestBadge');
+    if (ftBadge) {
+      ftBadge.textContent = `Forward-Test: ${ft.closed_trades || 0}/${ft.target_trades || 100} closed | WR ${ft.empirical_win_rate_pct || 0}% | PF ${ft.profit_factor || 0} | ${Number(ft.net_pips || 0) >= 0 ? '+' : ''}${ft.net_pips || 0}p`;
+    }
+
+    const bd = pp.breakdown || {};
+    const scoreItems = [
+      ['H1 Trend', bd.h1_trend || 0, 15],
+      ['M15 Liquidity', bd.m15_liquidity || 0, 15],
+      ['Supply/Demand', bd.supply_demand || 0, 10],
+      ['M5 MSS', bd.m5_mss || 0, 15],
+      ['FVG Displace', bd.fvg_displacement || 0, 10],
+      ['Footprint Delta', bd.footprint_delta || 0, 15],
+      ['Bookmap', bd.bookmap || 0, 10],
+      ['Market Cond', bd.market_conditions || 0, 10],
+    ];
+    const gridEl = document.getElementById('precScoreGrid');
+    if (gridEl) {
+      gridEl.innerHTML = scoreItems.map(([lbl, v, mx]) => {
+        const pct = Math.min(100, Math.round((v / mx) * 100));
+        const barCol = pct >= 70 ? '#34d399' : (pct >= 40 ? '#fbbf24' : '#64748b');
+        return `<div style="background:#0b1120; border:1px solid #1e293b; border-radius:6px; padding:6px 8px;">
+          <div style="display:flex; justify-content:space-between; color:#94a3b8; margin-bottom:4px;"><span>${lbl}</span><strong style="color:${barCol};">${v}/${mx}</strong></div>
+          <div style="height:4px; background:#1e293b; border-radius:2px; overflow:hidden;"><div style="width:${pct}%; height:100%; background:${barCol};"></div></div>
+        </div>`;
+      }).join('');
+    }
+
+    const esc = (str) => String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const accEl = document.getElementById('precAcceptedList');
+    if (accEl) {
+      const acc = pp.accepted_reasons || [];
+      accEl.innerHTML = acc.length ? acc.map(r => `<li>${esc(r)}</li>`).join('') : '<li style="color:#64748b;">No confluences confirmed yet.</li>';
+    }
+    const rejEl = document.getElementById('precRejectedList');
+    if (rejEl) {
+      const rej = pp.rejected_reasons || [];
+      rejEl.innerHTML = rej.length ? rej.map(r => `<li>${esc(r)}</li>`).join('') : '<li style="color:#34d399;">All critical institutional gates passed!</li>';
+    }
   }
 
   _updateConfluenceDashboard(s) {
@@ -3416,9 +3540,11 @@ class App {
     const elSig = document.getElementById('tabPaneSignals');
     const elAdmin = document.getElementById('tabPaneAdmin');
     const elNews = document.getElementById('tabPaneNews');
+    const elPrec = document.getElementById('tabPanePrecision');
     if (elSig) elSig.style.display = (target === 'signals' && this.userAllowSignals !== false) ? 'block' : 'none';
     if (elAdmin) elAdmin.style.display = target === 'admin' ? 'block' : 'none';
     if (elNews) elNews.style.display = target === 'news' ? 'block' : 'none';
+    if (elPrec) elPrec.style.display = target === 'precision' ? 'block' : 'none';
 
     // Reset dock scroll to top when switching tabs
     const dockContent = document.querySelector('#bottomDock .dock-content');
@@ -3434,6 +3560,9 @@ class App {
     } else if (target === 'admin') {
       this._stopNewsCountdownTicker();
       this.loadAdminUsers();
+    } else if (target === 'precision') {
+      this._stopNewsCountdownTicker();
+      if (this.latestSnapshot) this._updatePrecisionDashboard(this.latestSnapshot);
     } else if (target === 'news') {
       if (!this._newsFilterTab) this._newsFilterTab = 'UPCOMING';
       if (this._latestMacroNews) {
