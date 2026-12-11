@@ -7483,8 +7483,9 @@ class OrderFlowEngine:
             l2_depth_live = float(((getattr(self, "ofi_state", None) or {}).get("depth") or {}).get("market_depth_oz", 0.0) or 0.0)
             if l2_depth_live <= 0:
                 l2_depth_live = float((self.bookmap_intel or {}).get("dom_bid_oz", 0.0) or 0.0) + float((self.bookmap_intel or {}).get("dom_ask_oz", 0.0) or 0.0)
+            # v153.0 FIX #1: Pass genuine Forex Factory USD High-Impact events (_ff_high_impact_usd) so Tier-1 (±30m) & Tier-2 (±15m) blackouts are 100% live!
             self.news_protection_state = self.news_protection_engine.evaluate(
-                calendar_events=getattr(self, "_ff_calendar_cache", None) or [],
+                calendar_events=list(getattr(self, "_ff_high_impact_usd", None) or []),
                 legacy_news_shield=ns,
                 spread=float(self.spread or 0.50),
                 atr_expansion_ratio=atr_exp_live,
@@ -7621,6 +7622,32 @@ class OrderFlowEngine:
             risk_guard=getattr(self, "adaptive_risk_state", None),
             utc_ts=now,
         )
+
+        # v153.0 FIX #4: Re-sync Engine 10 (Adaptive Risk Gate) using the REAL Entry, SL & R:R computed by Engine 8/9!
+        try:
+            if hasattr(self, "adaptive_risk_engine") and self.adaptive_risk_engine is not None and isinstance(self.precision_panel, dict):
+                real_ent = float(self.precision_panel.get("entry", p) or p)
+                real_sl = float(self.precision_panel.get("stop_loss", 0.0) or 0.0)
+                real_rr = float(self.precision_panel.get("rr_ratio", 0.0) or 0.0)
+                atr_ref = float((getattr(self, "vwap_pullback_state", None) or {}).get("atr14", 1.40) or 1.40)
+                self.adaptive_risk_state = self.adaptive_risk_engine.evaluate_risk_gate(
+                    rr=real_rr if real_rr > 0 else 2.0,
+                    entry=real_ent,
+                    sl=real_sl,
+                    atr=atr_ref,
+                    regime_code=str((self.market_regime or {}).get("regime_code", "SIDEWAYS")),
+                    dev_autotrade_locked=bool(getattr(self, "dev_disable_live_autotrade", True)),
+                    now_ts=now,
+                )
+                self.precision_panel["risk_guard"] = self.adaptive_risk_state
+                if not bool(self.adaptive_risk_state.get("can_trade", True)) and self.precision_panel.get("signal") in ("BUY", "SELL"):
+                    self.precision_panel["signal"] = "WAIT"
+                    self.precision_panel["grade"] = "NO TRADE"
+                    for rb in (self.adaptive_risk_state.get("blocks") or []):
+                        if rb not in (self.precision_panel.get("rejected_reasons") or []):
+                            self.precision_panel.setdefault("rejected_reasons", []).insert(0, rb)
+        except Exception:
+            pass
 
         # 5. Live Paper Forward-Test Tracker (Phase 8: tracks realistic spread + slippage + commission toward 100-trade gate)
         ft_changed = False
