@@ -1165,22 +1165,34 @@ def validate_and_expire_signals(
             sig["validation_note"] = f"TP{highest_tp} already reached — manage runner, do not re-enter"
             continue
 
-        # 5. Stale expiry: > 45 minutes without reaching TP1, OR price moved away > 1.35x SL
+        # v152.0: Multi-Day Swing Signals (D1/H4 -> H1) use a 5-day (120h) lifecycle & H1 CHOCH-only structure check
+        is_swing_sig = bool(
+            sig.get("is_swing")
+            or str(sig.get("id", "")).startswith("swg_")
+            or str(sig.get("module_tier", "")).upper() == "SWING_H4_H1"
+        )
+        eff_max_stale = 432000.0 if is_swing_sig else max_stale_age_sec
+
+        # 5. Stale expiry: > 45 minutes intraday (or > 5 days for Swing) without reaching TP1
         dist_from_entry = abs(p - entry)
-        if age_sec > max_stale_age_sec:
+        if age_sec > eff_max_stale:
             sig["status"] = "EXPIRED_STALE"
             sig["is_closed"] = True
             sig["is_valid_entry"] = False
-            sig["validation_note"] = f"Auto-expired: stale ({int(age_sec // 60)}m > 45m limit)"
+            if is_swing_sig:
+                sig["validation_note"] = f"Auto-expired: Swing stale ({int(age_sec // 3600)}h > 120h / 5-day limit)"
+            else:
+                sig["validation_note"] = f"Auto-expired: stale ({int(age_sec // 60)}m > 45m limit)"
             sig["closed_at"] = int(now_ts)
             sig["close_price"] = round(p, 2)
             stats["expired_stale"] += 1
             continue
 
-        # 6. Opposing Market Structure Invalidation (after >= 2m grace period)
-        opp_m5 = (is_buy and m5_u == "BEARISH MSS") or ((not is_buy) and m5_u == "BULLISH MSS")
+        # 6. Opposing Market Structure Invalidation (Intraday: M5/H1 after >= 2m; Swing: H1 CHOCH only after >= 4h)
+        opp_m5 = (not is_swing_sig) and ((is_buy and m5_u == "BEARISH MSS") or ((not is_buy) and m5_u == "BULLISH MSS"))
         opp_h1 = (is_buy and h1_u == "BEARISH_CHOCH") or ((not is_buy) and h1_u == "BULLISH_CHOCH")
-        if age_sec >= 120.0 and (opp_m5 or opp_h1):
+        min_struct_grace = 14400.0 if is_swing_sig else 120.0
+        if age_sec >= min_struct_grace and (opp_m5 or opp_h1):
             sig["status"] = "EXPIRED_STRUCTURE"
             sig["is_closed"] = True
             sig["is_valid_entry"] = False
@@ -1190,8 +1202,9 @@ def validate_and_expire_signals(
             stats["expired_structure"] += 1
             continue
 
-        # Entry freshness flag: only display as active new entry if price is still near entry & fresh (<15m)
-        sig["is_valid_entry"] = bool(age_sec <= 900.0 and dist_from_entry <= max(2.50, sl_dist * 0.65))
+        # Entry freshness flag: <15m for intraday, <4h for multi-day Swing
+        fresh_age_lim = 14400.0 if is_swing_sig else 900.0
+        sig["is_valid_entry"] = bool(age_sec <= fresh_age_lim and dist_from_entry <= max(2.50, sl_dist * 0.65))
         sig["validation_note"] = "VALID" if sig["is_valid_entry"] else "IN_PROGRESS (Entry passed)"
         stats["valid_active"] += 1
 
