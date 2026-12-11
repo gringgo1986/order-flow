@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=140.3">
+  <link rel="stylesheet" href="/static/css/style.css?v=140.4">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -207,11 +207,11 @@
           <div id="bookmapWhaleCategoryWrap" style="display:inline-flex; align-items:center; gap:3px; margin-right:3px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.28); border-radius:4px; padding:1px 5px;" title="Penapis Aktiviti Saiz Besar (Large Activity) beserta Tahap Keyakinan & Bukti">
             <span class="tool-tag" style="font-size:9.5px; color:#38bdf8; font-weight:700;">📊 Aktiviti:</span>
             <select id="selWhaleCategory" style="background:#091424; color:#f8fafc; border:1px solid #334155; border-radius:3px; font-size:9.5px; font-family:var(--font-mono); padding:1px 4px; cursor:pointer; outline:none;">
-              <option value="noise">🫧 Semua Aktiviti (≥10L • Tapis Habuk)</option>
-              <option value="smart">🐟 Smart Money / Scalping (≥25L)</option>
-              <option value="normal" selected>🦈 Institusi / Jerung (≥45L)</option>
-              <option value="major">🏦 Bank Utama / Whale (≥60L)</option>
-              <option value="mega">👑 Bank Pusat / Extreme (≥75L)</option>
+              <option value="noise" selected>🫧 Semua Aktiviti Real (≥0.05 oz)</option>
+              <option value="smart">🐟 Smart Flow / Scalping (≥0.25 oz)</option>
+              <option value="normal">🦈 Transaksi Besar (≥1.0 oz)</option>
+              <option value="major">🏦 Institusi / Whale (≥3.0 oz)</option>
+              <option value="mega">👑 Mega Print / Extreme (≥8.0 oz)</option>
               <option value="off">🚫 Sembunyi Buih (Heatmap Sahaja)</option>
             </select>
           </div>
@@ -778,7 +778,7 @@
           </div>
         </div>
 
-        <!-- Tab 4: v140.3 Phase 7 Institutional AI Precision Confirmation Dashboard -->
+        <!-- Tab 4: v140.4 Phase 7 Institutional AI Precision Confirmation Dashboard -->
         <div id="tabPanePrecision" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
           <div style="display:flex; flex-direction:column; gap:9px;">
             <!-- Header & Safety Lock Strip -->
@@ -903,16 +903,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=140.3"></script>
-  <script src="/static/js/footprint.js?v=140.3"></script>
-  <script src="/static/js/dom.js?v=140.3"></script>
-  <script src="/static/js/app.js?v=140.3"></script>
+  <script src="/static/js/bookmap.js?v=140.4"></script>
+  <script src="/static/js/footprint.js?v=140.4"></script>
+  <script src="/static/js/dom.js?v=140.4"></script>
+  <script src="/static/js/app.js?v=140.4"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=140.3').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=140.4').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
