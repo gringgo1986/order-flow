@@ -24,6 +24,7 @@ import orderflow_intelligence as of_intel
 import sniper_precision_engine as sp_engine
 import market_regime_engine as regime_engine
 from ofi_engine import OrderFlowImbalanceEngine
+import vwap_pullback_engine as vwap_pb_engine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -153,6 +154,18 @@ class OrderFlowEngine:
         }
         self.ofi_engine = OrderFlowImbalanceEngine()
         self.ofi_state: Dict[str, Any] = self.ofi_engine.get_snapshot()
+        self.vwap_pullback_state: Dict[str, Any] = {
+            "engine": "ENGINE 3 — VWAP INSTITUTIONAL TREND PULLBACK",
+            "signal": "WAIT", "stage": "SCANNING", "trend": "NEUTRAL",
+            "regime_gate": "INITIALIZING", "session": "UNKNOWN",
+            "vwap": 0.0, "daily_vwap": 0.0, "ema20": 0.0, "ema50": 0.0, "ema200": 0.0,
+            "atr14": 0.0, "pullback_detected": False, "pullback_target": "NONE",
+            "rejection_pattern": "NONE", "rejection_confirmed": False,
+            "orderflow_confirmed": False, "orderflow_detail": "Memuatkan data...",
+            "score": 0, "entry": 0.0, "sl": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0, "rr": 0.0,
+            "invalidation_level": 0.0, "invalidation_rule": "",
+            "trailing_plan": {}, "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7328,6 +7341,23 @@ class OrderFlowEngine:
             utc_ts=now,
             is_backtest=False,
         )
+        # 4b. ENGINE 3: VWAP Institutional Trend Pullback (strictly on closed M5/M15 + Engine 1 Regime + Engine 2 OFI)
+        try:
+            self.vwap_pullback_state = vwap_pb_engine.evaluate_vwap_pullback(
+                m5_closed=m5_closed,
+                m15_closed=m15_closed,
+                live_price=p,
+                live_vwap=float(self.current_vwap or 0.0),
+                regime_state=self.market_regime,
+                ofi_state=getattr(self, "ofi_state", None),
+                fp_intel=self.footprint_intel,
+                bm_intel=self.bookmap_intel,
+                spread=float(self.spread or 0.50),
+                is_backtest=False,
+            )
+        except Exception as _e3_err:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -7343,6 +7373,7 @@ class OrderFlowEngine:
             is_backtest=False,
             market_regime=self.market_regime,
             ofi_state=getattr(self, "ofi_state", None),
+            vwap_pullback=getattr(self, "vwap_pullback_state", None),
             utc_ts=now,
         )
 
@@ -8704,6 +8735,7 @@ class OrderFlowEngine:
             "footprint_intel": getattr(self, "footprint_intel", {}),
             "market_regime": getattr(self, "market_regime", {}),
             "ofi_state": getattr(self, "ofi_state", {}),
+            "vwap_pullback_state": getattr(self, "vwap_pullback_state", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
