@@ -227,14 +227,14 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
             rr_violations += 1
             continue
 
-        # Simulate forward up to 48 M5 bars (4 hours) — conservative: check SL BEFORE TP on each bar!
-        outcome = "EXPIRED_4H"
-        exit_price = float(m5_bars[min(len(m5_bars) - 1, i + 48)]["close"])
-        exit_idx = min(len(m5_bars) - 1, i + 48)
+        # Simulate forward up to 144 M5 bars (12 hours) — conservative: check SL BEFORE TP on each bar!
+        outcome = "EXPIRED_12H"
+        exit_price = float(m5_bars[min(len(m5_bars) - 1, i + 144)]["close"])
+        exit_idx = min(len(m5_bars) - 1, i + 144)
         be_active = False
         active_sl = sl
 
-        for j in range(i + 1, min(len(m5_bars), i + 49)):
+        for j in range(i + 1, min(len(m5_bars), i + 145)):
             bh = float(m5_bars[j]["high"])
             bl = float(m5_bars[j]["low"])
             if is_buy:
@@ -352,6 +352,10 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
             "BUY": _subset_stats([t for t in trades if t["direction"] == "BUY"]),
             "SELL": _subset_stats([t for t in trades if t["direction"] == "SELL"]),
         },
+        "by_outcome": {
+            k: len([t for t in trades if t["outcome"] == k])
+            for k in ("TP2_HIT", "BE_HIT", "SL_HIT", "EXPIRED_12H")
+        },
     }
     out_p = Path(__file__).parent / "backtest_precision_report.json"
     out_p.write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -360,4 +364,4 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    run_backtest(target_bars=48000)
+    run_backtest(target_bars=95000)
