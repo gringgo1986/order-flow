@@ -1622,12 +1622,13 @@ def macro_news_endpoint(refresh: int = 0):
 
 @app.get("/api/precision")
 def precision_endpoint():
-    """v140.0 + v141.0 + v142.0 + v143.0: ENGINE 1 Regime + ENGINE 2 OFI + ENGINE 3 VWAP Pullback + Precision Panel"""
+    """v140.0..v144.0: ENGINE 1 Regime + ENGINE 2 OFI + ENGINE 3 VWAP Pullback + ENGINE 4 Structural Breakout"""
     return {
         "status": "success",
         "market_regime": getattr(engine, "market_regime", {}),
         "ofi_state": getattr(engine, "ofi_state", {}),
         "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {}),
+        "structural_breakout_state": getattr(engine, "structural_breakout_state", {}),
         "precision_panel": getattr(engine, "precision_panel", {}),
         "bookmap_intel": getattr(engine, "bookmap_intel", {}),
         "footprint_intel": getattr(engine, "footprint_intel", {}),
@@ -1657,6 +1658,14 @@ def vwap_pullback_endpoint():
     return {
         "status": "success",
         "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {}),
+    }
+
+@app.get("/api/breakout")
+def breakout_endpoint():
+    """v144.0: ENGINE 4 — Structural Breakout & Retest (7 Genuine UTC Boundaries + Anti-Fakeout Rejection)"""
+    return {
+        "status": "success",
+        "structural_breakout_state": getattr(engine, "structural_breakout_state", {}),
     }
 
 @app.get("/health")
