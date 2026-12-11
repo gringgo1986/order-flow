@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=140.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=140.1">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -779,13 +779,14 @@
           </div>
         </div>
 
-        <!-- Tab 4: v140.0 Phase 7 Institutional AI Precision Confirmation Dashboard -->
+        <!-- Tab 4: v140.1 Phase 7 Institutional AI Precision Confirmation Dashboard -->
         <div id="tabPanePrecision" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
           <div style="display:flex; flex-direction:column; gap:9px;">
             <!-- Header & Safety Lock Strip -->
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:rgba(15,23,42,0.85); border:1px solid rgba(192,132,252,0.35); border-radius:7px; padding:8px 12px;">
               <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                 <span style="font-size:12px; font-weight:900; color:#e9d5ff; letter-spacing:0.5px;">🧠 INSTITUTIONAL PRECISION CONFIRMATION ENGINE</span>
+                <span id="precDataFeedBadge" style="background:rgba(16,185,129,0.15); border:1px solid #10b981; color:#6ee7b7; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:900; font-family:var(--font-mono);">🟢 L2 --s • Real Tape --t</span>
                 <span id="precSafetyBadge" style="background:rgba(245,158,11,0.18); border:1px solid #f59e0b; color:#fde68a; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:900; font-family:var(--font-mono);">🔒 LIVE AUTO-TRADE DISABLED (DEV/TEST)</span>
               </div>
               <div id="precForwardTestBadge" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8; font-weight:700;">
@@ -903,16 +904,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=140.0"></script>
-  <script src="/static/js/footprint.js?v=140.0"></script>
-  <script src="/static/js/dom.js?v=140.0"></script>
-  <script src="/static/js/app.js?v=140.0"></script>
+  <script src="/static/js/bookmap.js?v=140.1"></script>
+  <script src="/static/js/footprint.js?v=140.1"></script>
+  <script src="/static/js/dom.js?v=140.1"></script>
+  <script src="/static/js/app.js?v=140.1"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=140.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=140.1').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
