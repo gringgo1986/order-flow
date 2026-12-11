@@ -31,6 +31,7 @@ import sweep_mean_reversion_engine as sweep_rev_engine
 from news_volatility_protection import NewsVolatilityProtectionEngine
 from adaptive_risk_engine import AdaptiveRiskEngine
 import swing_institutional_engine as swing_engine
+import chart_pattern_engine as chart_pat_engine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -202,6 +203,7 @@ class OrderFlowEngine:
             "score": 0, "entry": 0.0, "sl": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0, "rr": 0.0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.chart_patterns_by_tf: Dict[str, Any] = {"H1": {"patterns": []}, "H4": {"patterns": []}, "D1": {"patterns": []}}
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7524,6 +7526,18 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4i. v151.0 INSTITUTIONAL CHART PATTERNS (Double Top M, Double Bottom W, Quasimodo QM, H&S / IH&S on H1/H4/D1)
+        try:
+            if now - float(getattr(self, "_last_chart_pat_ts", 0.0)) >= 15.0:
+                self._last_chart_pat_ts = now
+                self.chart_patterns_by_tf = {
+                    "H1": chart_pat_engine.detect_chart_patterns(h1_closed, timeframe="H1", live_price=p, max_patterns=3),
+                    "H4": chart_pat_engine.detect_chart_patterns(h4_closed, timeframe="H4", live_price=p, max_patterns=3),
+                    "D1": chart_pat_engine.detect_chart_patterns(d1_closed, timeframe="D1", live_price=p, max_patterns=2),
+                }
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -8973,6 +8987,7 @@ class OrderFlowEngine:
             "news_protection_state": getattr(self, "news_protection_state", {}),
             "adaptive_risk_state": getattr(self, "adaptive_risk_state", {}),
             "swing_engine_state": getattr(self, "swing_engine_state", {}),
+            "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
