@@ -242,16 +242,16 @@ def analyze_m15(m15_closed: List[Dict[str, Any]], live_price: float) -> Dict[str
         if eql is not None:
             break
 
-    # 2. Confirmed Liquidity Sweep in last 6 closed M15 bars
+    # 2. Confirmed Liquidity Sweep in last 12 closed M15 bars (3h institutional memory window)
     # Sell-Side Sweep (lows raided & reclaimed) -> BULLISH liquidity setup
     # Buy-Side Sweep (highs raided & reclaimed) -> BEARISH liquidity setup
     sweep_bull = False
     sweep_bear = False
     sweep_detail = "NONE"
-    prior_highs = [s["price"] for s in sw_h[-5:]] + ([eqh] if eqh else [])
-    prior_lows = [s["price"] for s in sw_l[-5:]] + ([eql] if eql else [])
+    prior_highs = [s["price"] for s in sw_h[-6:]] + ([eqh] if eqh else [])
+    prior_lows = [s["price"] for s in sw_l[-6:]] + ([eql] if eql else [])
 
-    for b in recent[-6:]:
+    for b in recent[-12:]:
         bh = float(b["high"])
         bl = float(b["low"])
         bc = float(b["close"])
@@ -686,14 +686,24 @@ def evaluate_precision_setup(
         elif bm_state != opp_abs:
             rejected.append(f"Bookmap {bm_state} / DOM {dom_p} weak ({s_bm}/10)")
 
-        # 8. Market Conditions (0..10)
+        # 8. Market Conditions (0..10) + Anti-Overextension Filter (prevents chasing extended XAUUSD spikes!)
         s_mkt = 0
         spread_ok = (0.0 <= float(spread or 0.50) <= 0.85)
         news_blocked = bool(ns.get("is_blocked", False) or ns.get("active", False))
         l2_fresh = is_backtest or (float(bm.get("l2_age_s", 999.0)) <= 20.0)
         trades_fresh = is_backtest or (float(bm.get("trades_age_s", 999.0)) <= 25.0)
-        atr_ok = (0.50 <= float(h1.get("atr14", 0.0) or 0.0) <= 45.0)
+        h1_atr = float(h1.get("atr14", 0.0) or 0.0)
+        h1_e13 = float(h1.get("ema13", p) or p)
+        h1_e48 = float(h1.get("ema48", p) or p)
+        atr_ok = (0.50 <= h1_atr <= 45.0)
         basis_ok = abs(float(basis_drift or 0.0)) <= 3.50
+
+        # Anti-Overextension Guard: On Gold, buying far above H1 EMA13 (or selling far below) chases spikes into pullbacks!
+        ext_buy = (is_buy and h1_atr > 0.5 and (p - h1_e13) > (h1_atr * 0.65))
+        ext_sell = ((not is_buy) and h1_atr > 0.5 and (h1_e13 - p) > (h1_atr * 0.85))
+        # Extra Bullish Trend Alignment Guard: BUY requires H1 EMA13 >= EMA48 (prevents catching falling knives on counter-bounces)
+        weak_bull_ema = (is_buy and h1_e13 < h1_e48)
+        is_overextended = ext_buy or ext_sell
 
         if spread_ok: s_mkt += 3
         else:
@@ -707,48 +717,74 @@ def evaluate_precision_setup(
         else:
             critical_blocks.append("L2/Trade feed stale or basis drift exceeded")
             rejected.append(f"Data freshness issue (L2={bm.get('l2_age_s')}s, Trades={bm.get('trades_age_s')}s)")
-        if atr_ok: s_mkt += 2
+        if atr_ok and (not is_overextended) and (not weak_bull_ema):
+            s_mkt += 2
         else:
-            rejected.append(f"Abnormal H1 ATR (${h1.get('atr14', 0.0):.2f})")
+            if is_overextended:
+                critical_blocks.append("Price overextended from H1 EMA13 — wait for pullback")
+                rejected.append(f"Anti-Chase: Price overextended from H1 EMA13 (${h1_e13:.2f}, ATR ${h1_atr:.2f})")
+            if weak_bull_ema:
+                critical_blocks.append("H1 EMA13 below EMA48 (bearish momentum)")
+                rejected.append("BUY blocked: H1 EMA13 < EMA48")
+            if not atr_ok:
+                rejected.append(f"Abnormal H1 ATR (${h1_atr:.2f})")
 
         if s_mkt >= 8:
-            accepted.append(f"Market conditions clean (Spread ${spread:.2f}, News Clear) [{s_mkt}/10]")
+            accepted.append(f"Market conditions clean & not overextended (Spread ${spread:.2f}) [{s_mkt}/10]")
 
         total_score = int(s_h1 + s_liq + s_sd + s_mss + s_fvg + s_fp + s_bm + s_mkt)
 
-        # Structural SL & Minimum 1:2.0 R:R Targets (TP1=1.5R, TP2=2.0R, TP3=3.0R)
+        # Pullback Limit Entry Anchor (FVG / OB edge instead of chasing displacement close!) + Minimum 1:2.0 R:R
         atr5 = max(0.80, float(m5.get("atr5", 1.50) or 1.50))
-        min_sl_usd = max(2.50, round(atr5 * 1.15, 2))
-        max_sl_usd = min(8.50, max(5.50, round(atr5 * 2.8, 2)))
+        entry_target = p
+        entry_mode = "MARKET"
         if is_buy:
-            struct_sl = float(m5.get("swing_low", p - min_sl_usd)) - round(atr5 * 0.25, 2)
-            sl_dist = max(min_sl_usd, min(max_sl_usd, p - struct_sl))
-            sl_price = round(p - sl_dist, 2)
-            tp1 = round(p + sl_dist * 1.5, 2)
-            tp2 = round(p + sl_dist * 2.0, 2)
-            tp3 = round(p + sl_dist * 3.0, 2)
+            fvg_b = m5.get("bull_fvg") or m15.get("bull_fvg")
+            if fvg_b and fvg_b["high"] < p and (p - fvg_b["high"]) <= atr5 * 2.2:
+                entry_target = round((fvg_b["high"] + fvg_b["low"]) * 0.5, 2)
+                entry_mode = "PULLBACK_LIMIT"
+            elif (p - float(m5.get("swing_low", p))) > atr5 * 1.4:
+                entry_target = round(p - atr5 * 0.40, 2)
+                entry_mode = "PULLBACK_LIMIT"
         else:
-            struct_sl = float(m5.get("swing_high", p + min_sl_usd)) + round(atr5 * 0.25, 2)
-            sl_dist = max(min_sl_usd, min(max_sl_usd, struct_sl - p))
-            sl_price = round(p + sl_dist, 2)
-            tp1 = round(p - sl_dist * 1.5, 2)
-            tp2 = round(p - sl_dist * 2.0, 2)
-            tp3 = round(p - sl_dist * 3.0, 2)
+            fvg_s = m5.get("bear_fvg") or m15.get("bear_fvg")
+            if fvg_s and fvg_s["low"] > p and (fvg_s["low"] - p) <= atr5 * 2.2:
+                entry_target = round((fvg_s["high"] + fvg_s["low"]) * 0.5, 2)
+                entry_mode = "PULLBACK_LIMIT"
+            elif (float(m5.get("swing_high", p)) - p) > atr5 * 1.4:
+                entry_target = round(p + atr5 * 0.40, 2)
+                entry_mode = "PULLBACK_LIMIT"
 
-        rr_main = round(abs(tp2 - p) / max(0.01, sl_dist), 2)
+        min_sl_usd = max(3.50, round(atr5 * 1.35, 2))
+        max_sl_usd = min(8.50, max(6.00, round(atr5 * 2.8, 2)))
+        if is_buy:
+            struct_sl = float(m5.get("swing_low", entry_target - min_sl_usd)) - round(atr5 * 0.35, 2)
+            sl_dist = max(min_sl_usd, min(max_sl_usd, entry_target - struct_sl))
+            sl_price = round(entry_target - sl_dist, 2)
+            tp1 = round(entry_target + sl_dist * 1.5, 2)
+            tp2 = round(entry_target + sl_dist * 2.0, 2)
+            tp3 = round(entry_target + sl_dist * 3.0, 2)
+        else:
+            struct_sl = float(m5.get("swing_high", entry_target + min_sl_usd)) + round(atr5 * 0.35, 2)
+            sl_dist = max(min_sl_usd, min(max_sl_usd, struct_sl - entry_target))
+            sl_price = round(entry_target + sl_dist, 2)
+            tp1 = round(entry_target - sl_dist * 1.5, 2)
+            tp2 = round(entry_target - sl_dist * 2.0, 2)
+            tp3 = round(entry_target - sl_dist * 3.0, 2)
+
+        rr_main = round(abs(tp2 - entry_target) / max(0.01, sl_dist), 2)
         if rr_main < 2.0:
             critical_blocks.append(f"R:R {rr_main:.2f} below minimum 1:2.0")
 
-        # Grading with strict Critical Entry Gates for A+
+        # Grading with strict Critical Entry Gates (anti-overextension & trend gate apply to BOTH A+ and A!)
         if total_score >= 90 and len(critical_blocks) == 0:
             grade = "A+"
             action = direction
         elif total_score >= 90 and len(critical_blocks) > 0:
-            # Missing critical data MUST block A+!
-            grade = "A" if (len(critical_blocks) == 1 and not news_blocked and h1_aligned and mss_ok) else "WATCHLIST"
+            grade = "A" if (len(critical_blocks) == 1 and not news_blocked and not is_overextended and not weak_bull_ema and h1_aligned and mss_ok) else "WATCHLIST"
             action = direction if grade == "A" else "WAIT"
             rejected.append(f"A+ BLOCKED: {'; '.join(critical_blocks)}")
-        elif total_score >= 80 and h1_aligned and mss_ok and not news_blocked and spread_ok:
+        elif total_score >= 80 and h1_aligned and mss_ok and not news_blocked and spread_ok and not is_overextended and not weak_bull_ema:
             grade = "A"
             action = direction
         elif total_score >= 70:
@@ -763,6 +799,7 @@ def evaluate_precision_setup(
             "action": action,
             "grade": grade,
             "confidence": total_score,
+            "entry_mode": entry_mode,
             "breakdown": {
                 "h1_trend": s_h1,
                 "m15_liquidity": s_liq,
@@ -773,7 +810,7 @@ def evaluate_precision_setup(
                 "bookmap": s_bm,
                 "market_conditions": s_mkt,
             },
-            "entry": p,
+            "entry": entry_target,
             "stop_loss": sl_price,
             "sl_pips": round(sl_dist * 10.0, 1),
             "tp1": tp1,
@@ -803,6 +840,7 @@ def evaluate_precision_setup(
         "signal": lead["action"],
         "grade": lead["grade"],
         "confidence": lead["confidence"],
+        "entry_mode": lead.get("entry_mode", "MARKET"),
         "confidence_disclaimer": "Confluence score (0-100), NOT actual win probability.",
         "entry": lead["entry"],
         "stop_loss": lead["stop_loss"],
