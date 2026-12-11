@@ -535,26 +535,31 @@ def evaluate_precision_setup(
     vwap_pullback: Optional[Dict[str, Any]] = None,
     structural_breakout: Optional[Dict[str, Any]] = None,
     liquidity_absorption: Optional[Dict[str, Any]] = None,
+    sweep_reversion: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    risk_guard: Optional[Dict[str, Any]] = None,
     utc_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
-    Phase 5 Unified Precision Engine (100-Point Exact Scoring):
-      H1 trend:          15
-      M15 liquidity:     15
-      Supply/Demand:     10
-      M5 MSS:            15
-      FVG displacement:  10
-      Footprint Delta:   15
-      Bookmap:           10
-      Market conditions: 10
-      ---------------------
-      TOTAL:            100
+    ENGINE 8 — Unified 100-Point Regime-Adaptive Signal Engine (ZERO Double-Counting)
+    & ENGINE 9 — 21-Field Institutional Signal Generation Contract:
 
-    Grades:
-      90-100 = A+ (MUST ALSO pass ALL critical entry conditions; missing critical data blocks A+!)
-      80-89  = A
-      70-79  = WATCHLIST
-      < 70   = NO TRADE
+      1. Market Regime & H1 Trend:   15
+      2. Structural Breakout / MSS:  15
+      3. VWAP & EMA Alignment:       10
+      4. Order Flow Imbalance (OFI): 15  (strictly resting book + BBO OFI; separated from Footprint!)
+      5. Footprint Delta / CVD:      15  (strictly executed taker volume delta & CVD!)
+      6. Bookmap Absorption:         15  (passive defense + L2 replenishment + Engine 5)
+      7. Liquidity Sweep / Retest:   10  (Engine 6 sweep/reclaim, Engine 4 retest, M15 sweep)
+      8. News / Spread / Volatility:  5  (Engine 7 execution safety)
+      ----------------------------------
+      TOTAL:                        100
+
+    Classification:
+      90-100 = A+ Premium (ALL critical gates + live data + Engine 7 & 10 safe required)
+      80-89  = A High Quality (critical gates + Engine 7 & 10 safe required)
+      70-79  = Watchlist (WAIT)
+      < 70   = NO TRADE (WAIT)
     """
     p = round(float(live_price or 0.0), 2)
     h1 = analyze_h1(h1_closed, p, live_vwap=live_vwap)
@@ -564,8 +569,14 @@ def evaluate_precision_setup(
     bm = bookmap_intel or {}
     fp = footprint_intel or {}
     ns = news_shield or {}
+    ofi = ofi_state or {}
+    vpb = vwap_pullback or {}
+    bo = structural_breakout or {}
+    la = liquidity_absorption or {}
+    swr = sweep_reversion or {}
+    np7 = news_protection or {}
+    rg10 = risk_guard or {}
 
-    # v141.0 ENGINE 1 — Market Regime Detection (7 Regimes + Strategy Router)
     regime_obj = market_regime if isinstance(market_regime, dict) and market_regime.get("regime_code") else regime_engine.classify_market_regime(
         h1_closed=h1_closed,
         m15_closed=m15_closed,
@@ -578,265 +589,374 @@ def evaluate_precision_setup(
         utc_ts=utc_ts,
         is_backtest=is_backtest,
     )
+    reg_code = str(regime_obj.get("regime_code", "SIDEWAYS") or "SIDEWAYS")
+    reg_label = str(regime_obj.get("regime", "SIDEWAYS / RANGING") or "SIDEWAYS / RANGING")
 
-    # Optional M1 precision check (micro rejection candle in last 2 closed M1 bars)
-    m1_bull_rej = False
-    m1_bear_rej = False
-    if m1_closed and len(m1_closed) >= 2:
-        lb = m1_closed[-1]
-        lo_m, hi_m, op_m, cl_m = float(lb["low"]), float(lb["high"]), float(lb["open"]), float(lb["close"])
-        r_m = max(0.05, hi_m - lo_m)
-        if cl_m > op_m and ((min(op_m, cl_m) - lo_m) / r_m) >= 0.35:
-            m1_bull_rej = True
-        if cl_m < op_m and ((hi_m - max(op_m, cl_m)) / r_m) >= 0.35:
-            m1_bear_rej = True
+    # Data Availability Audit (strictly mark DATA UNAVAILABLE if a live feed is missing!)
+    bm_real = is_backtest or bool(bm.get("data_real", False))
+    fp_real = is_backtest or bool(fp.get("data_real", False))
+    ofi_real = is_backtest or bool(ofi.get("data_real", False))
+    missing_sources: List[str] = []
+    if not is_backtest:
+        if not h1.get("data_ok", False):
+            missing_sources.append("H1_OHLC")
+        if not bm_real:
+            missing_sources.append("BOOKMAP_L2")
+        if not fp_real:
+            missing_sources.append("FOOTPRINT_TAPE")
+        if not ofi_real:
+            missing_sources.append("OFI_L2_EVENTS")
+
+    if len(missing_sources) == 0:
+        data_quality = "LIVE VERIFIED (100% REAL)" if not is_backtest else "BACKTEST VERIFIED (REAL KLINES)"
+    elif len(missing_sources) <= 2:
+        data_quality = f"PARTIAL ({', '.join(missing_sources)} UNAVAILABLE)"
+    else:
+        data_quality = f"DATA UNAVAILABLE ({', '.join(missing_sources)})"
 
     def _score_direction(direction: str) -> Dict[str, Any]:
         is_buy = (direction == "BUY")
         accepted: List[str] = []
         rejected: List[str] = []
         critical_blocks: List[str] = []
+        invalidation_notes: List[str] = []
 
-        # 1. H1 Trend (0..15)
-        s_h1 = h1["score_bull"] if is_buy else h1["score_bear"]
+        # Determine Active Strategy for this direction & regime (no double-counting!)
+        active_strategy = "HYBRID PRECISION CONFLUENCE"
+        strategy_entry = 0.0
+        strategy_sl = 0.0
+        strategy_tp1 = 0.0
+        strategy_tp2 = 0.0
+        strategy_tp3 = 0.0
+        strategy_zone = ""
+        strategy_inv = ""
+
+        if reg_code == "SIDEWAYS" and swr.get("signal") == direction:
+            active_strategy = "ENGINE 6 — LIQUIDITY SWEEP MEAN REVERSION"
+            strategy_entry, strategy_sl = float(swr.get("entry", 0.0)), float(swr.get("sl", 0.0))
+            strategy_tp1, strategy_tp2, strategy_tp3 = float(swr.get("tp1", 0.0)), float(swr.get("tp2", 0.0)), float(swr.get("tp3", 0.0))
+            strategy_zone = str(swr.get("entry_zone", "") or "")
+            strategy_inv = str(swr.get("invalidation_rule", "") or "")
+        elif la.get("signal") == direction:
+            active_strategy = "ENGINE 5 — LIQUIDITY ABSORPTION REVERSAL"
+            strategy_entry, strategy_sl = float(la.get("entry", 0.0)), float(la.get("sl", 0.0))
+            strategy_tp1, strategy_tp2, strategy_tp3 = float(la.get("tp1", 0.0)), float(la.get("tp2", 0.0)), float(la.get("tp3", 0.0))
+            strategy_inv = f"Batal jika tutup melepasi zon serapan {la.get('sr_zone_name', 'S/R')} (${float(la.get('sr_zone_price', 0.0)):.2f})"
+        elif bo.get("signal") == direction:
+            active_strategy = "ENGINE 4 — STRUCTURAL BREAKOUT & RETEST"
+            strategy_entry, strategy_sl = float(bo.get("entry", 0.0)), float(bo.get("sl", 0.0))
+            strategy_tp1, strategy_tp2, strategy_tp3 = float(bo.get("tp1", 0.0)), float(bo.get("tp2", 0.0)), float(bo.get("tp3", 0.0))
+            strategy_inv = f"Batal jika tutup masuk semula dalam julat {bo.get('active_level_name', 'Struktur')} (${float(bo.get('active_level_price', 0.0)):.2f})"
+        elif vpb.get("signal") == direction:
+            active_strategy = "ENGINE 3 — VWAP INSTITUTIONAL TREND PULLBACK"
+            strategy_entry, strategy_sl = float(vpb.get("entry", 0.0)), float(vpb.get("sl", 0.0))
+            strategy_tp1, strategy_tp2, strategy_tp3 = float(vpb.get("tp1", 0.0)), float(vpb.get("tp2", 0.0)), float(vpb.get("tp3", 0.0))
+            strategy_inv = str(vpb.get("invalidation_rule", "") or "")
+
+        is_reversal_or_range_strat = active_strategy.startswith("ENGINE 5") or active_strategy.startswith("ENGINE 6")
+
+        # ── FACTOR 1: Market Regime & H1 Trend (0..15) ──────────────────────
+        raw_h1 = h1["score_bull"] if is_buy else h1["score_bear"]
         h1_aligned = (h1["bias"] == ("BULLISH" if is_buy else "BEARISH"))
-        if h1_aligned:
-            accepted.append(f"H1 Bias {h1['bias']} ({s_h1}/15): {h1['detail']}")
+        if reg_code == "SIDEWAYS" and is_reversal_or_range_strat:
+            # Regime-specific scoring: In confirmed SIDEWAYS, mean-reversion/absorption gets regime fit points
+            s_reg_h1 = 13 if (swr.get("signal") == direction or la.get("signal") == direction) else 8
+            accepted.append(f"Regime SIDEWAYS sesuai untuk {active_strategy} ({s_reg_h1}/15)")
         else:
-            rejected.append(f"H1 Bias is {h1['bias']} (not {'BULLISH' if is_buy else 'BEARISH'}) [{s_h1}/15]")
-            critical_blocks.append("H1 directional bias not aligned")
+            s_reg_h1 = min(15, raw_h1)
+            if h1_aligned and reg_code in ("TRENDING_BULLISH", "TRENDING_BEARISH", "BREAKOUT"):
+                s_reg_h1 = min(15, max(s_reg_h1, 13))
+            if h1_aligned:
+                accepted.append(f"Regime {reg_label} + H1 Bias {h1['bias']} ({s_reg_h1}/15)")
+            else:
+                rejected.append(f"H1 Bias {h1['bias']} tidak selari dengan {direction} ({s_reg_h1}/15)")
+                if not is_reversal_or_range_strat:
+                    critical_blocks.append("H1 directional bias not aligned")
 
-        # 2. M15 Liquidity (0..15)
-        s_liq = m15["liq_bull"] if is_buy else m15["liq_bear"]
-        liq_swept = m15["sweep_bull"] if is_buy else m15["sweep_bear"]
-        if liq_swept:
-            accepted.append(f"M15 Liquidity Sweep confirmed ({s_liq}/15): {m15['detail']}")
-        elif s_liq >= 6:
-            accepted.append(f"M15 Liquidity pool nearby ({s_liq}/15)")
-        else:
-            rejected.append(f"No M15 {'sell-side' if is_buy else 'buy-side'} liquidity sweep ({s_liq}/15)")
-
-        # 3. Supply/Demand & Order Block (0..10)
-        s_sd = m15["sd_bull"] if is_buy else m15["sd_bear"]
-        if s_sd >= 7:
-            accepted.append(f"Active M15 {'Demand/Bull OB' if is_buy else 'Supply/Bear OB'} zone ({s_sd}/10)")
-        elif s_sd >= 3:
-            accepted.append(f"Near M15 S/D or FVG zone ({s_sd}/10)")
-        else:
-            rejected.append(f"Not inside M15 {'Demand/OB' if is_buy else 'Supply/OB'} zone ({s_sd}/10)")
-
-        # 4. M5 MSS (0..15)
+        # ── FACTOR 2: Structural Breakout / MSS (0..15) ─────────────────────
         s_mss = m5["mss_bull"] if is_buy else m5["mss_bear"]
         mss_ok = (m5["mss_dir"] == direction)
-        if mss_ok:
-            accepted.append(f"M5 {m5['structure']} confirmed ({s_mss}/15)")
-        else:
-            rejected.append(f"No M5 {'BULLISH' if is_buy else 'BEARISH'} MSS ({s_mss}/15)")
-            critical_blocks.append("M5 Market Structure Shift (MSS) missing")
+        bo_aligned = (bo.get("signal") == direction)
+        la_struct_ok = (la.get("signal") == direction and bool(la.get("structure_confirmed", False)))
+        swr_conf_ok = (swr.get("signal") == direction and bool(swr.get("price_confirmed", False)))
+        vpb_rej_ok = (vpb.get("signal") == direction and bool(vpb.get("rejection_confirmed", False)))
 
-        # 5. FVG & Displacement (0..10)
-        s_fvg = m5["fvg_bull"] if is_buy else m5["fvg_bear"]
-        if (is_buy and m1_bull_rej) or ((not is_buy) and m1_bear_rej):
-            s_fvg = min(10, s_fvg + 2)
-        if s_fvg >= 7:
-            accepted.append(f"M5 Displacement + FVG Retest aligned ({s_fvg}/10)")
-        elif s_fvg >= 4:
-            accepted.append(f"M5 Displacement/FVG partial ({s_fvg}/10)")
+        if bo_aligned:
+            s_bo_mss = 15
+            accepted.append(f"Engine 4 Structural Breakout Retest ({bo.get('active_level_name')}) [15/15]")
+        elif mss_ok:
+            s_bo_mss = min(15, max(12, s_mss))
+            accepted.append(f"M5 {m5['structure']} confirmed ({s_bo_mss}/15)")
+        elif la_struct_ok or swr_conf_ok or vpb_rej_ok:
+            s_bo_mss = 12
+            accepted.append(f"Struktur lilin tutup disahkan oleh {active_strategy} (12/15)")
         else:
-            rejected.append(f"No M5 FVG displacement retest ({s_fvg}/10)")
+            s_bo_mss = min(8, s_mss)
+            rejected.append(f"Tiada Breakout Retest atau M5 {direction} MSS ({s_bo_mss}/15)")
+            critical_blocks.append("Structural Breakout / M5 MSS confirmation missing")
 
-        # 6. Footprint Delta & Orderflow (0..15)
+        # ── FACTOR 3: VWAP & EMA Alignment (0..10) ──────────────────────────
+        s_vwap = 0
+        vpb_trend = str(vpb.get("trend", "NEUTRAL") or "NEUTRAL")
+        want_trend = "BULLISH" if is_buy else "BEARISH"
+        vwap_val = float(vpb.get("vwap", 0.0) or h1.get("vwap", 0.0) or live_vwap or 0.0)
+        if vpb.get("signal") == direction:
+            s_vwap = 10
+            accepted.append(f"Engine 3 VWAP + EMA50/200 Pullback Sah (10/10)")
+        elif vpb_trend == want_trend:
+            s_vwap = 7 if vpb.get("pullback_detected") else 5
+            accepted.append(f"VWAP (${vwap_val:.2f}) & EMA50/200 selari {want_trend} ({s_vwap}/10)")
+        elif reg_code == "SIDEWAYS" and is_reversal_or_range_strat:
+            # In ranging mean-reversion, being stretched away from VWAP is normal — award neutral context
+            s_vwap = 6
+        else:
+            if vwap_val > 100.0 and ((is_buy and p > vwap_val) or ((not is_buy) and p < vwap_val)):
+                s_vwap = 4
+            rejected.append(f"VWAP/EMA50/200 belum selari penuh ({s_vwap}/10)")
+
+        # ── FACTOR 4: Order Flow Imbalance — Engine 2 Resting Book (0..15) ──
+        # ANTI DOUBLE-COUNTING: Scores strictly Resting Book OFI + OBI + Multi-Window OFI
+        # (NEVER double-counts Footprint Executed Delta!)
+        s_ofi = 0
+        ofi_st = str(ofi.get("status", "DATA UNAVAILABLE" if not ofi_real else "OFI NEUTRAL")).upper()
+        ofi_div = str(ofi.get("divergence", "NONE")).upper()
+        ofi_str = int(ofi.get("strength", 0) or 0)
+        want_ofi = "OFI BUY PRESSURE" if is_buy else "OFI SELL PRESSURE"
+        want_div = "BULLISH_DIVERGENCE" if is_buy else "BEARISH_DIVERGENCE"
+        opp_div = "BEARISH_DIVERGENCE" if is_buy else "BULLISH_DIVERGENCE"
+        resting_60 = float(ofi.get("resting_ofi_60s", 0.0) or 0.0)
+        obi_val = float((ofi.get("depth") or {}).get("order_book_imbalance", 0.0) or 0.0)
+
+        if not ofi_real and not is_backtest:
+            s_ofi = 0
+            critical_blocks.append("ENGINE 2 OFI DATA UNAVAILABLE")
+            rejected.append("Order Flow Imbalance: DATA UNAVAILABLE (0/15)")
+        elif is_backtest:
+            # Pure OHLC backtest proxy strictly from structural pressure (no double-counting footprint delta)
+            s_ofi = 11 if (bo_aligned or swr_conf_ok or la_struct_ok or vpb_rej_ok) else 7
+        else:
+            if ofi_div == opp_div:
+                s_ofi = 0
+                critical_blocks.append(f"ENGINE 2 VETO: Opposing OFI {opp_div}")
+                rejected.append(f"ENGINE 2 VETO: Opposing OFI {opp_div} (0/15)")
+            else:
+                if ofi_st == want_ofi:
+                    s_ofi += 9 if ofi_str >= 35 else 7
+                elif ofi_div == want_div:
+                    s_ofi += 9
+                if (is_buy and resting_60 > 0) or ((not is_buy) and resting_60 < 0):
+                    s_ofi += 3
+                if (is_buy and obi_val > 0.10) or ((not is_buy) and obi_val < -0.10):
+                    s_ofi += 3
+                s_ofi = min(15, s_ofi)
+                if s_ofi >= 9:
+                    accepted.append(f"Engine 2 OFI {ofi_st} ({ofi_str}%) [Resting Book {s_ofi}/15]")
+                else:
+                    rejected.append(f"Engine 2 OFI lemah ({ofi_st} {ofi_str}%) [{s_ofi}/15]")
+
+        # ── FACTOR 5: Footprint Delta / CVD — Executed Volume Only (0..15) ──
         s_fp = 0
-        fp_real = bool(fp.get("data_real", False))
         fp_delta = float(fp.get("delta", 0.0) or 0.0)
-        fp_cvd = str(fp.get("cvd_trend", "FLAT")).upper()
-        fp_abs = str(fp.get("absorption", "NONE")).upper()
+        fp_cvd = str(fp.get("cvd_trend", "DATA UNAVAILABLE" if not fp_real else "FLAT")).upper()
         fp_div = str(fp.get("delta_divergence", "NONE")).upper()
+        fp_exh = str(fp.get("exhaustion", "NONE")).upper()
         fp_stk = int(fp.get("stacked_buy" if is_buy else "stacked_sell", 0) or 0)
         fp_diag = int(fp.get("diag_buy_imbalances" if is_buy else "diag_sell_imbalances", 0) or 0)
 
-        if is_buy:
-            if fp_delta > 0.3: s_fp += 6
-            if fp_cvd == "RISING": s_fp += 3
-            if fp_abs == "BUY_ABSORPTION": s_fp += 4
-            if fp_div == "BULLISH_DIVERGENCE": s_fp += 3
-            if fp_stk >= 1 or fp_diag >= 2: s_fp += 3
-        else:
-            if fp_delta < -0.3: s_fp += 6
-            if fp_cvd == "FALLING": s_fp += 3
-            if fp_abs == "SELL_ABSORPTION": s_fp += 4
-            if fp_div == "BEARISH_DIVERGENCE": s_fp += 3
-            if fp_stk >= 1 or fp_diag >= 2: s_fp += 3
-        s_fp = min(15, s_fp)
         if not fp_real and not is_backtest:
-            s_fp = min(s_fp, 5)
-            critical_blocks.append("Real Footprint executed trade stream unavailable")
-            rejected.append("Footprint real trade aggregation missing (capped)")
-        elif s_fp >= 9:
-            accepted.append(f"Footprint {fp.get('state', 'OK')} | CVD {fp_cvd} ({s_fp}/15)")
+            s_fp = 0
+            critical_blocks.append("FOOTPRINT REAL TAPE DATA UNAVAILABLE")
+            rejected.append("Footprint Delta / CVD: DATA UNAVAILABLE (0/15)")
         else:
-            rejected.append(f"Weak Footprint alignment ({fp.get('state', 'NEUTRAL')}, CVD {fp_cvd}) [{s_fp}/15]")
+            if is_buy:
+                if fp_delta > 0.3: s_fp += 6
+                if fp_cvd == "RISING": s_fp += 4
+                if fp_div == "BULLISH_DIVERGENCE": s_fp += 3
+                if fp_exh == "SELL_EXHAUSTION": s_fp += 2
+                if fp_stk >= 1 or fp_diag >= 2: s_fp += 3
+            else:
+                if fp_delta < -0.3: s_fp += 6
+                if fp_cvd == "FALLING": s_fp += 4
+                if fp_div == "BEARISH_DIVERGENCE": s_fp += 3
+                if fp_exh == "BUY_EXHAUSTION": s_fp += 2
+                if fp_stk >= 1 or fp_diag >= 2: s_fp += 3
+            s_fp = min(15, s_fp)
+            if s_fp >= 9:
+                accepted.append(f"Footprint {fp.get('state', 'OK')} | CVD {fp_cvd} ({s_fp}/15)")
+            else:
+                rejected.append(f"Footprint Delta/CVD lemah ({fp.get('state', 'NEUTRAL')}, CVD {fp_cvd}) [{s_fp}/15]")
 
-        # 7. Bookmap Absorption / Liquidity & DOM (0..10)
+        # ── FACTOR 6: Bookmap Absorption — Engine 5 Passive Defense (0..15) ─
         s_bm = 0
-        bm_real = bool(bm.get("data_real", False))
-        bm_state = str(bm.get("state", "NONE")).upper()
+        bm_state = str(bm.get("state", "DATA UNAVAILABLE" if not bm_real else "NONE")).upper()
         bm_bias = str(bm.get("bias", "NEUTRAL")).upper()
-        dom_p = str(bm.get("dom_pressure", "BALANCED")).upper()
+        dom_p = str(bm.get("dom_pressure", "DATA UNAVAILABLE" if not bm_real else "BALANCED")).upper()
         want_bias = "BULLISH" if is_buy else "BEARISH"
         want_dom = "BID PRESSURE" if is_buy else "ASK PRESSURE"
         want_abs = "BUY ABSORPTION" if is_buy else "SELL ABSORPTION"
         opp_abs = "SELL ABSORPTION" if is_buy else "BUY ABSORPTION"
+        la_rep = str((la.get("metrics") or {}).get("replenishment", "NONE") or "NONE").upper()
+        la_pull = str((la.get("metrics") or {}).get("liquidity_pulling", "NONE") or "NONE").upper()
 
-        if bm_state == want_abs:
-            s_bm += 7
-        elif bm_bias == want_bias:
-            s_bm += 4
-        if dom_p == want_dom:
-            s_bm += 3
-        if bm_state == opp_abs:
-            s_bm = 0
-            critical_blocks.append(f"Opposing Bookmap {opp_abs} detected")
-            rejected.append(f"Blocked by opposing Bookmap {opp_abs}")
-
-        # v142.0 ENGINE 2 (OFI) Quantitative Order Book Confirmation & Divergence Veto
-        ofi = ofi_state or {}
-        if ofi.get("data_real"):
-            ofi_st = str(ofi.get("status", "OFI NEUTRAL")).upper()
-            ofi_div = str(ofi.get("divergence", "NONE")).upper()
-            ofi_str = int(ofi.get("strength", 0) or 0)
-            want_ofi = "OFI BUY PRESSURE" if is_buy else "OFI SELL PRESSURE"
-            opp_div = "BEARISH_DIVERGENCE" if is_buy else "BULLISH_DIVERGENCE"
-            if ofi_div == opp_div:
-                critical_blocks.append(f"ENGINE 2 VETO: Opposing OFI {opp_div}")
-                rejected.append(f"ENGINE 2 VETO: Opposing OFI DIVERGENCE ({opp_div})")
-            elif ofi_st == want_ofi and ofi_str >= 22:
-                s_bm = min(10, s_bm + 2)
-                accepted.append(f"ENGINE 2 OFI: {ofi_st} ({ofi_str}%) confirmed")
-        s_bm = min(10, s_bm)
         if not bm_real and not is_backtest:
-            s_bm = min(s_bm, 3)
-            critical_blocks.append("Live Bookmap L2 / Trade feed unavailable")
-            rejected.append("Live Bookmap L2/Trade data missing")
-        elif s_bm >= 6:
-            accepted.append(f"Bookmap {bm_state} + DOM {dom_p} ({s_bm}/10)")
-        elif bm_state != opp_abs:
-            rejected.append(f"Bookmap {bm_state} / DOM {dom_p} weak ({s_bm}/10)")
+            s_bm = 0
+            critical_blocks.append("BOOKMAP L2 DATA UNAVAILABLE")
+            rejected.append("Bookmap Absorption: DATA UNAVAILABLE (0/15)")
+        else:
+            if bm_state == opp_abs:
+                s_bm = 0
+                critical_blocks.append(f"Opposing Bookmap {opp_abs} detected")
+                rejected.append(f"Disekat oleh Bookmap {opp_abs} songsang (0/15)")
+            elif (is_buy and la_pull == "BID_PULL_SPOOF") or ((not is_buy) and la_pull == "ASK_PULL_SPOOF"):
+                s_bm = 0
+                critical_blocks.append(f"ENGINE 5 ANTI-SPOOF: {la_pull}")
+                rejected.append(f"Disekat oleh Spoof Pulling {la_pull} (0/15)")
+            else:
+                if la.get("signal") == direction:
+                    s_bm += 12
+                elif bm_state == want_abs:
+                    s_bm += 10
+                elif bm_bias == want_bias:
+                    s_bm += 5
+                if (is_buy and la_rep == "BID_REPLENISHMENT") or ((not is_buy) and la_rep == "ASK_REPLENISHMENT"):
+                    s_bm += 3
+                if dom_p == want_dom:
+                    s_bm += 2
+                s_bm = min(15, s_bm)
+                if s_bm >= 8:
+                    accepted.append(f"Bookmap {bm_state} / Engine 5 Absorption ({s_bm}/15)")
+                else:
+                    rejected.append(f"Bookmap Absorption lemah ({bm_state}) [{s_bm}/15]")
 
-        # 8. Market Conditions (0..10) + Anti-Overextension Filter (prevents chasing extended XAUUSD spikes!)
-        s_mkt = 0
-        spread_ok = (0.0 <= float(spread or 0.50) <= 0.85)
+        # ── FACTOR 7: Liquidity Sweep / Retest (0..10) ──────────────────────
+        s_swp = 0
+        liq_swept = bool(m15.get("sweep_bull", False) if is_buy else m15.get("sweep_bear", False))
+        if swr.get("signal") == direction:
+            s_swp = 10
+            accepted.append(f"Engine 6 Sweep & Reclaim Sah ({swr.get('sweep_type')}) [10/10]")
+        elif bo_aligned:
+            s_swp = 10
+            accepted.append(f"Engine 4 Breakout Retest Hold Sah [10/10]")
+        elif liq_swept:
+            s_swp = 8
+            accepted.append(f"M15 Liquidity Sweep disahkan (8/10)")
+        elif (m15["liq_bull"] if is_buy else m15["liq_bear"]) >= 6:
+            s_swp = 5
+            accepted.append("Berhampiran zon kecairan M15 (5/10)")
+        else:
+            rejected.append("Tiada Liquidity Sweep / Retest aktif (0/10)")
+
+        # ── FACTOR 8: News / Spread / Volatility — Engine 7 (0..5) ──────────
         news_blocked = bool(ns.get("is_blocked", False) or ns.get("active", False))
-        l2_fresh = is_backtest or (float(bm.get("l2_age_s", 999.0)) <= 20.0)
-        trades_fresh = is_backtest or (float(bm.get("trades_age_s", 999.0)) <= 25.0)
-        h1_atr = float(h1.get("atr14", 0.0) or 0.0)
-        h1_e13 = float(h1.get("ema13", p) or p)
-        h1_e48 = float(h1.get("ema48", p) or p)
-        atr_ok = (0.50 <= h1_atr <= 45.0)
-        basis_ok = abs(float(basis_drift or 0.0)) <= 3.50
-
-        # Anti-Overextension Guard: On Gold, buying far above H1 EMA13 (or selling far below) chases spikes into pullbacks!
-        ext_buy = (is_buy and h1_atr > 0.5 and (p - h1_e13) > (h1_atr * 0.65))
-        ext_sell = ((not is_buy) and h1_atr > 0.5 and (h1_e13 - p) > (h1_atr * 0.85))
-        # Extra Bullish Trend Alignment Guard: BUY requires H1 EMA13 >= EMA48 (prevents catching falling knives on counter-bounces)
-        weak_bull_ema = (is_buy and h1_e13 < h1_e48)
-        is_overextended = ext_buy or ext_sell
-
-        if spread_ok: s_mkt += 3
+        if np7:
+            exec_safe = bool(np7.get("execution_safe", True))
+            s_nsv = int(np7.get("score_5", 5 if exec_safe else 0))
+            if not exec_safe:
+                for b_txt in (np7.get("blocks") or ["Engine 7 Execution Unsafe"]):
+                    critical_blocks.append(b_txt)
+                    rejected.append(b_txt)
+            else:
+                accepted.append(f"Engine 7 Selamat (Spread ${spread:.2f}, ATR {np7.get('atr_expansion', 1.0)}×) [{s_nsv}/5]")
         else:
-            critical_blocks.append(f"Spread too wide (${spread:.2f})")
-            rejected.append(f"Spread too wide (${spread:.2f} > $0.85)")
-        if not news_blocked: s_mkt += 3
-        else:
-            critical_blocks.append("High-Impact News Shield active")
-            rejected.append("Blocked by High-Impact News Shield")
-        if l2_fresh and trades_fresh and basis_ok: s_mkt += 2
-        else:
-            critical_blocks.append("L2/Trade feed stale or basis drift exceeded")
-            rejected.append(f"Data freshness issue (L2={bm.get('l2_age_s')}s, Trades={bm.get('trades_age_s')}s)")
-        if atr_ok and (not is_overextended) and (not weak_bull_ema):
-            s_mkt += 2
-        else:
-            if is_overextended:
-                critical_blocks.append("Price overextended from H1 EMA13 — wait for pullback")
-                rejected.append(f"Anti-Chase: Price overextended from H1 EMA13 (${h1_e13:.2f}, ATR ${h1_atr:.2f})")
-            if weak_bull_ema:
-                critical_blocks.append("H1 EMA13 below EMA48 (bearish momentum)")
-                rejected.append("BUY blocked: H1 EMA13 < EMA48")
-            if not atr_ok:
-                rejected.append(f"Abnormal H1 ATR (${h1_atr:.2f})")
+            spread_ok = (0.0 <= float(spread or 0.50) <= 0.85)
+            exec_safe = (not news_blocked) and spread_ok
+            s_nsv = 5 if exec_safe else 0
+            if news_blocked:
+                critical_blocks.append("High-Impact News Shield active")
+                rejected.append("Blocked by High-Impact News Shield")
+            if not spread_ok:
+                critical_blocks.append(f"Spread too wide (${spread:.2f})")
+                rejected.append(f"Spread too wide (${spread:.2f} > $0.85)")
 
-        if s_mkt >= 8:
-            accepted.append(f"Market conditions clean & not overextended (Spread ${spread:.2f}) [{s_mkt}/10]")
+        # Engine 10 Adaptive Risk Gate
+        if rg10 and not bool(rg10.get("can_trade", True)):
+            for rb in (rg10.get("blocks") or ["Engine 10 Risk Lockout"]):
+                critical_blocks.append(rb)
+                rejected.append(rb)
 
-        total_score = int(s_h1 + s_liq + s_sd + s_mss + s_fvg + s_fp + s_bm + s_mkt)
+        total_score = int(s_reg_h1 + s_bo_mss + s_vwap + s_ofi + s_fp + s_bm + s_swp + s_nsv)
 
-        # Pullback Limit Entry Anchor (FVG / OB edge instead of chasing displacement close!) + Minimum 1:2.0 R:R
+        # Adaptive ATR + Structural Entry / SL / TP1 / TP2 / TP3 (min 1:2.0 R:R default)
         atr5 = max(0.80, float(m5.get("atr5", 1.50) or 1.50))
-        entry_target = p
-        entry_mode = "MARKET"
-        if is_buy:
-            fvg_b = m5.get("bull_fvg") or m15.get("bull_fvg")
-            if fvg_b and fvg_b["high"] < p and (p - fvg_b["high"]) <= atr5 * 2.2:
-                entry_target = round((fvg_b["high"] + fvg_b["low"]) * 0.5, 2)
-                entry_mode = "PULLBACK_LIMIT"
-            elif (p - float(m5.get("swing_low", p))) > atr5 * 1.4:
-                entry_target = round(p - atr5 * 0.40, 2)
-                entry_mode = "PULLBACK_LIMIT"
+        if strategy_entry > 100.0 and strategy_sl > 100.0:
+            entry_target = round(strategy_entry, 2)
+            sl_price = round(strategy_sl, 2)
+            sl_dist = max(0.50, abs(entry_target - sl_price))
+            tp1 = round(strategy_tp1, 2) if strategy_tp1 > 100.0 else round(entry_target + (sl_dist * 1.5 if is_buy else -sl_dist * 1.5), 2)
+            tp2 = round(strategy_tp2, 2) if strategy_tp2 > 100.0 else round(entry_target + (sl_dist * 2.1 if is_buy else -sl_dist * 2.1), 2)
+            tp3 = round(strategy_tp3, 2) if strategy_tp3 > 100.0 else round(entry_target + (sl_dist * 3.0 if is_buy else -sl_dist * 3.0), 2)
+            entry_mode = "STRATEGY_ANCHORED"
         else:
-            fvg_s = m5.get("bear_fvg") or m15.get("bear_fvg")
-            if fvg_s and fvg_s["low"] > p and (fvg_s["low"] - p) <= atr5 * 2.2:
-                entry_target = round((fvg_s["high"] + fvg_s["low"]) * 0.5, 2)
-                entry_mode = "PULLBACK_LIMIT"
-            elif (float(m5.get("swing_high", p)) - p) > atr5 * 1.4:
-                entry_target = round(p + atr5 * 0.40, 2)
-                entry_mode = "PULLBACK_LIMIT"
+            entry_target = p
+            entry_mode = "MARKET"
+            if is_buy:
+                fvg_b = m5.get("bull_fvg") or m15.get("bull_fvg")
+                if fvg_b and fvg_b["high"] < p and (p - fvg_b["high"]) <= atr5 * 2.2:
+                    entry_target = round((fvg_b["high"] + fvg_b["low"]) * 0.5, 2)
+                    entry_mode = "PULLBACK_LIMIT"
+            else:
+                fvg_s = m5.get("bear_fvg") or m15.get("bear_fvg")
+                if fvg_s and fvg_s["low"] > p and (fvg_s["low"] - p) <= atr5 * 2.2:
+                    entry_target = round((fvg_s["high"] + fvg_s["low"]) * 0.5, 2)
+                    entry_mode = "PULLBACK_LIMIT"
 
-        min_sl_usd = max(3.50, round(atr5 * 1.35, 2))
-        max_sl_usd = min(8.50, max(6.00, round(atr5 * 2.8, 2)))
-        if is_buy:
-            struct_sl = float(m5.get("swing_low", entry_target - min_sl_usd)) - round(atr5 * 0.35, 2)
-            sl_dist = max(min_sl_usd, min(max_sl_usd, entry_target - struct_sl))
-            sl_price = round(entry_target - sl_dist, 2)
-            tp1 = round(entry_target + sl_dist * 1.5, 2)
-            tp2 = round(entry_target + sl_dist * 2.0, 2)
-            tp3 = round(entry_target + sl_dist * 3.0, 2)
-        else:
-            struct_sl = float(m5.get("swing_high", entry_target + min_sl_usd)) + round(atr5 * 0.35, 2)
-            sl_dist = max(min_sl_usd, min(max_sl_usd, struct_sl - entry_target))
-            sl_price = round(entry_target + sl_dist, 2)
-            tp1 = round(entry_target - sl_dist * 1.5, 2)
-            tp2 = round(entry_target - sl_dist * 2.0, 2)
-            tp3 = round(entry_target - sl_dist * 3.0, 2)
+            min_sl_usd = max(1.40, round(atr5 * 1.25, 2))
+            max_sl_usd = min(8.50, max(3.50, round(atr5 * 2.50, 2)))
+            if is_buy:
+                struct_sl = float(m5.get("swing_low", entry_target - min_sl_usd)) - round(atr5 * 0.35, 2)
+                sl_dist = max(min_sl_usd, min(max_sl_usd, entry_target - struct_sl))
+                sl_price = round(entry_target - sl_dist, 2)
+                tp1 = round(entry_target + sl_dist * 1.5, 2)
+                tp2 = round(entry_target + sl_dist * 2.1, 2)
+                tp3 = round(entry_target + sl_dist * 3.1, 2)
+            else:
+                struct_sl = float(m5.get("swing_high", entry_target + min_sl_usd)) + round(atr5 * 0.35, 2)
+                sl_dist = max(min_sl_usd, min(max_sl_usd, struct_sl - entry_target))
+                sl_price = round(entry_target + sl_dist, 2)
+                tp1 = round(entry_target - sl_dist * 1.5, 2)
+                tp2 = round(entry_target - sl_dist * 2.1, 2)
+                tp3 = round(entry_target - sl_dist * 3.1, 2)
 
+        entry_zone = strategy_zone or (
+            f"${round(entry_target - atr5 * 0.25, 2):.2f} - ${round(entry_target + atr5 * 0.25, 2):.2f}"
+        )
         rr_main = round(abs(tp2 - entry_target) / max(0.01, sl_dist), 2)
         if rr_main < 2.0:
-            critical_blocks.append(f"R:R {rr_main:.2f} below minimum 1:2.0")
+            critical_blocks.append(f"R:R 1:{rr_main:.2f} below minimum 1:2.0")
 
-        # Grading with strict Critical Entry Gates + v141.0 ENGINE 1 Market Regime Strategy Activation Gate!
-        regime_allowed, regime_msg = regime_engine.is_strategy_allowed_for_regime(regime_obj, direction, strategy_kind="PRECISION")
-        if regime_allowed:
-            accepted.insert(0, f"ENGINE 1 Regime: {regime_obj['regime']} ✓ ({regime_msg})")
+        # Invalidation conditions (explicit Engine 9 field)
+        if strategy_inv:
+            invalidation_notes.append(strategy_inv)
         else:
+            invalidation_notes.append(
+                f"Struktur batal jika lilin M5 tutup {'di bawah' if is_buy else 'di atas'} ${sl_price:.2f} atau OFI bertukar {opp_div}"
+            )
+
+        # Engine 1 Regime Gate check (skip only when Engine 5/6 explicitly owns SIDEWAYS/HIGH_VOL)
+        regime_allowed, regime_msg = regime_engine.is_strategy_allowed_for_regime(regime_obj, direction, strategy_kind="PRECISION")
+        if is_reversal_or_range_strat and reg_code in ("SIDEWAYS", "HIGH_VOLATILITY"):
+            regime_allowed = True
+            regime_msg = f"{active_strategy} dibenarkan dalam rejim {reg_label}"
+        if not regime_allowed:
             critical_blocks.insert(0, regime_msg)
             rejected.insert(0, regime_msg)
 
-        if not regime_allowed:
-            grade = "WATCHLIST" if (total_score >= 80 and regime_obj.get("regime_code") not in ("NEWS_EVENT", "LOW_LIQUIDITY")) else "NO TRADE"
+        # Strict Classification (Critical confirmations NEVER bypassed by high score!)
+        has_critical = len(critical_blocks) > 0
+        if not regime_allowed or not exec_safe or (rg10 and not bool(rg10.get("can_trade", True))):
+            grade = "WATCHLIST" if (total_score >= 70 and reg_code not in ("NEWS_EVENT", "LOW_LIQUIDITY")) else "NO TRADE"
             action = "WAIT"
-        elif total_score >= 90 and len(critical_blocks) == 0:
-            grade = "A+"
+        elif total_score >= 90 and not has_critical and len(missing_sources) == 0:
+            grade = "A+ Premium"
             action = direction
-        elif total_score >= 90 and len(critical_blocks) > 0:
-            grade = "A" if (len(critical_blocks) == 1 and not news_blocked and not is_overextended and not weak_bull_ema and h1_aligned and mss_ok) else "WATCHLIST"
-            action = direction if grade == "A" else "WAIT"
-            rejected.append(f"A+ BLOCKED: {'; '.join(critical_blocks)}")
-        elif total_score >= 80 and h1_aligned and mss_ok and not news_blocked and spread_ok and not is_overextended and not weak_bull_ema:
-            grade = "A"
+        elif total_score >= 80 and not has_critical:
+            grade = "A High Quality"
             action = direction
         elif total_score >= 70:
-            grade = "WATCHLIST"
+            grade = "Watchlist"
             action = "WAIT"
+            if has_critical:
+                rejected.append(f"Kritikal Sekat Entry: {'; '.join(critical_blocks[:2])}")
         else:
             grade = "NO TRADE"
             action = "WAIT"
@@ -846,16 +966,19 @@ def evaluate_precision_setup(
             "action": action,
             "grade": grade,
             "confidence": total_score,
+            "active_strategy_name": active_strategy,
             "entry_mode": entry_mode,
+            "entry_zone": entry_zone,
+            "invalidation_conditions": " | ".join(invalidation_notes),
             "breakdown": {
-                "h1_trend": s_h1,
-                "m15_liquidity": s_liq,
-                "supply_demand": s_sd,
-                "m5_mss": s_mss,
-                "fvg_displacement": s_fvg,
-                "footprint_delta": s_fp,
-                "bookmap": s_bm,
-                "market_conditions": s_mkt,
+                "regime_h1_trend": s_reg_h1,
+                "breakout_mss": s_bo_mss,
+                "vwap_ema": s_vwap,
+                "ofi": s_ofi,
+                "footprint_cvd": s_fp,
+                "bookmap_absorption": s_bm,
+                "sweep_retest": s_swp,
+                "news_spread_vol": s_nsv,
             },
             "entry": entry_target,
             "stop_loss": sl_price,
@@ -878,23 +1001,23 @@ def evaluate_precision_setup(
         "updated_utc_ms": int(time.time() * 1000),
         "live_price": p,
         "market_regime": regime_obj,
-        "ofi_state": ofi_state or {},
-        "vwap_pullback": vwap_pullback or {},
-        "structural_breakout": structural_breakout or {},
-        "liquidity_absorption": liquidity_absorption or {},
-        "h1_bias": h1["bias"],
-        "m15_liquidity": m15["liquidity_state"],
-        "m5_structure": m5["structure"],
-        "bookmap": str(bm.get("state", "NONE")),
-        "footprint": str(fp.get("state", "NEUTRAL DELTA")),
-        "cvd": str(fp.get("cvd_trend", "FLAT")),
-        "dom": str(bm.get("dom_pressure", "BALANCED")),
+        "market_regime_label": reg_label,
+        "ofi_state": ofi,
+        "vwap_pullback": vpb,
+        "structural_breakout": bo,
+        "liquidity_absorption": la,
+        "sweep_reversion": swr,
+        "news_protection": np7,
+        "risk_guard": rg10,
+        # Complete 21-Field ENGINE 9 Signal Contract:
         "signal": lead["action"],
+        "active_strategy_name": lead["active_strategy_name"],
         "grade": lead["grade"],
         "confidence": lead["confidence"],
-        "entry_mode": lead.get("entry_mode", "MARKET"),
-        "confidence_disclaimer": "Confluence score (0-100), NOT actual win probability.",
+        "data_quality": data_quality,
         "entry": lead["entry"],
+        "entry_zone": lead["entry_zone"],
+        "entry_mode": lead.get("entry_mode", "MARKET"),
         "stop_loss": lead["stop_loss"],
         "sl_pips": lead["sl_pips"],
         "tp1": lead["tp1"],
@@ -902,6 +1025,18 @@ def evaluate_precision_setup(
         "tp3": lead["tp3"],
         "risk_reward": lead["risk_reward"],
         "rr_ratio": lead["rr_ratio"],
+        "h1_bias": h1["bias"] if h1.get("data_ok", False) else "DATA UNAVAILABLE",
+        "m15_liquidity": m15["liquidity_state"] if m15.get("data_ok", False) else "DATA UNAVAILABLE",
+        "m15_structure": m15["detail"] if m15.get("data_ok", False) else "DATA UNAVAILABLE",
+        "m5_structure": m5["structure"],
+        "m5_confirmation": m5["detail"],
+        "ofi_status": str(ofi.get("status", "DATA UNAVAILABLE")) if ofi_real else "DATA UNAVAILABLE",
+        "footprint": str(fp.get("state", "DATA UNAVAILABLE")) if fp_real else "DATA UNAVAILABLE",
+        "cvd": str(fp.get("cvd_trend", "DATA UNAVAILABLE")) if fp_real else "DATA UNAVAILABLE",
+        "bookmap": str(bm.get("state", "DATA UNAVAILABLE")) if bm_real else "DATA UNAVAILABLE",
+        "dom": str(bm.get("dom_pressure", "DATA UNAVAILABLE")) if bm_real else "DATA UNAVAILABLE",
+        "invalidation_conditions": lead["invalidation_conditions"],
+        "confidence_disclaimer": "Regime-adaptive confluence score (0-100), NOT win probability. Zero daily signal quota.",
         "breakdown": lead["breakdown"],
         "accepted_reasons": lead["accepted_reasons"],
         "rejected_reasons": lead["rejected_reasons"],
