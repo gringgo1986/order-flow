@@ -152,6 +152,7 @@ class OrderFlowEngine:
         self._last_xaut_trade_id: str = ""
         self._last_precision_eval_ts: float = 0.0
         self._last_precision_signal_ts: float = 0.0
+        self._last_swing_signal_ts: float = 0.0
         self.bookmap_intel: Dict[str, Any] = {}
         self.footprint_intel: Dict[str, Any] = {}
         self.market_regime: Dict[str, Any] = {
@@ -7523,6 +7524,65 @@ class OrderFlowEngine:
                 is_backtest=False,
                 now_ts=now,
             )
+            # v152.0: Emit confirmed Swing signal directly to Rekod Signal, Chart Drawings & Toast/Audio Alerts (4h cooldown)
+            sw_st = self.swing_engine_state or {}
+            sw_act = str(sw_st.get("signal", "WAIT") or "WAIT").upper()
+            sw_entry = round(float(sw_st.get("entry", p) or p), 2)
+            sw_sl = round(float(sw_st.get("sl", 0.0) or 0.0), 2)
+            sw_tp1 = round(float(sw_st.get("tp1", 0.0) or 0.0), 2)
+            sw_tp2 = round(float(sw_st.get("tp2", 0.0) or 0.0), 2)
+            sw_tp3 = round(float(sw_st.get("tp3", 0.0) or 0.0), 2)
+            last_sw_ts = float(getattr(self, "_last_swing_signal_ts", 0.0) or 0.0)
+            if sw_act in ("BUY", "SELL") and sw_sl > 100.0 and sw_tp2 > 100.0 and (now - last_sw_ts >= 14400.0):
+                has_open_swing_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and s.get("direction") == sw_act
+                    and (s.get("is_swing") or str(s.get("id", "")).startswith("swg_") or str(s.get("module_tier", "")).upper() == "SWING_H4_H1")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_swing_same:
+                    self._last_swing_signal_ts = now
+                    sw_risk = max(2.0, abs(sw_entry - sw_sl))
+                    sw_sl_pips = round(float(sw_st.get("sl_pips", sw_risk * 10.0) or (sw_risk * 10.0)), 1)
+                    sw_dir_sign = 1.0 if sw_act == "BUY" else -1.0
+                    sw_score = int(sw_st.get("score", 75) or 75)
+                    sw_rr = float(sw_st.get("rr", 2.5) or 2.5)
+                    sw_pat = str(sw_st.get("candle_pattern", "H1 REJECTION") or "H1 REJECTION")
+                    sw_zone = str(sw_st.get("value_zone", "H4 VALUE ZONE") or "H4 VALUE ZONE")
+                    sw_d1 = str(sw_st.get("d1_bias", "NEUTRAL") or "NEUTRAL")
+                    sw_h4 = str(sw_st.get("h4_bias", "NEUTRAL") or "NEUTRAL")
+                    swing_sig = {
+                        "id": f"swg_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🦅 [SWING H4→H1] {sw_pat} ({sw_score}/100)",
+                        "trigger": f"SWING D1/H4→H1 • {sw_zone} • R:R 1:{sw_rr:.1f} • SL {int(sw_sl_pips)}p",
+                        "direction": sw_act,
+                        "price": sw_entry,
+                        "sl": sw_sl,
+                        "initial_sl": sw_sl,
+                        "sl_pips": sw_sl_pips,
+                        "tp1": sw_tp1,
+                        "tp2": sw_tp2,
+                        "tp3": sw_tp3,
+                        "tp4": round(sw_entry + sw_dir_sign * sw_risk * 5.0, 2),
+                        "tp5": round(sw_entry + sw_dir_sign * sw_risk * 6.0, 2),
+                        "zone": f"SWING D1:{sw_d1}/H4:{sw_h4} | {sw_zone}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sw_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🦅 [SWING {sw_act}] {sw_score}/100",
+                        "module_tier": "SWING_H4_H1",
+                        "confidence": sw_score,
+                        "rr_ratio": sw_rr,
+                        "active_strategy_name": f"SWING D1/H4→H1 — {sw_pat}",
+                        "entry_zone": str(sw_st.get("entry_zone", "") or ""),
+                        "invalidation_conditions": str(sw_st.get("invalidation_rule", "") or ""),
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(swing_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
         except Exception:
             pass
 
@@ -7719,6 +7779,7 @@ class OrderFlowEngine:
                 s_dir = s.get("direction")
                 if any(
                     d.get("direction") == s_dir
+                    and bool(d.get("is_swing") or str(d.get("id", "")).startswith("swg_")) == bool(s.get("is_swing") or str(s.get("id", "")).startswith("swg_"))
                     and abs(float(d.get("timestamp") or 0) - s_ts) < 120.0
                     and abs(float(d.get("price") or 0) - s_p) <= 3.00
                     for d in deduped
