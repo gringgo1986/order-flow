@@ -399,8 +399,8 @@ class OrderFlowEngine:
         except Exception:
             pass
 
-        # Dynamic large-bubble marker (>= P95 or >= 3.0 oz real executed gold trade)
-        is_large = (v >= 3.0)
+        # v155.0: Dynamic large-bubble marker calibrated for genuine PAXG/XAUT spot gold executed trades (>= 1.0 oz)
+        is_large = (v >= 1.0)
         self.recent_trades.append({
             "id": trade_id,
             "timestamp": ts_ms,
@@ -6645,9 +6645,10 @@ class OrderFlowEngine:
                 for idx_r in range(len(cl_rows) - 1):
                     _, bid_low, _ = cl_rows[idx_r]
                     _, _, ask_up = cl_rows[idx_r + 1]
-                    if (bid_low == 0 and ask_up >= 4.0) or (bid_low > 0 and (ask_up / bid_low) >= 2.8 and ask_up >= 5.0):
+                    # v155.0: Calibrated for genuine PAXG/XAUT spot gold oz trade sizes (replaces old pre-v140 5.0L fake scale!)
+                    if (bid_low == 0 and ask_up >= 0.50) or (bid_low > 0 and (ask_up / bid_low) >= 2.8 and ask_up >= 0.60):
                         buy_imb_cnt += 1
-                    if (ask_up == 0 and bid_low >= 4.0) or (ask_up > 0 and (bid_low / ask_up) >= 2.8 and bid_low >= 5.0):
+                    if (ask_up == 0 and bid_low >= 0.50) or (ask_up > 0 and (bid_low / ask_up) >= 2.8 and bid_low >= 0.60):
                         sell_imb_cnt += 1
 
         big_buy_max = 0.0
@@ -6852,36 +6853,40 @@ class OrderFlowEngine:
                 c_rng = max(0.15, c_h - c_l)
                 close_pos = (c_cl - c_l) / c_rng  # 0=bottom, 1=top
 
+                c_tot = max(0.01, float(cur_c.get("volume", 0.0) or 0.0))
+                d_ratio = c_delta / c_tot
                 if is_buy:
-                    falling_knife = (c_delta <= -15.0 and close_pos <= 0.25)
-                    # v130.0: Require stronger real Delta >= 10L for POC UP (eliminates weak 1m chop!)
-                    poc_up = (c_poc >= p_poc and c_delta >= 10.0)
-                    delta_absorb = (min_d <= -8.0 and (c_cl >= c_o or close_pos >= 0.48))
+                    # v155.0: Calibrated for 100% genuine PAXG/XAUT spot oz volume (replaces old pre-v140 10L-15L fake scale!)
+                    falling_knife = ((c_delta <= -3.5 or (c_delta <= -1.2 and d_ratio <= -0.55)) and close_pos <= 0.25)
+                    poc_up = (c_poc >= p_poc and (c_delta >= 1.2 or (c_delta >= 0.45 and d_ratio >= 0.35)))
+                    delta_absorb = (min_d <= -0.8 and (c_cl >= c_o or close_pos >= 0.48))
                     if falling_knife:
                         vetoes.append("VETO_CLUSTER_FALLING_KNIFE")
-                        m3_detail = f"Delta {c_delta:.0f} Pisau Jatuh"
+                        m3_detail = f"Delta {c_delta:.1f}oz Pisau Jatuh"
                     elif poc_up or delta_absorb:
                         m3_pass = True
-                        m3_detail = "Delta Absorption Low" if delta_absorb else "POC UP + Delta+"
+                        m3_detail = "Delta Absorption Low" if delta_absorb else f"POC UP +Δ{c_delta:.1f}oz"
                     else:
-                        m3_detail = f"Delta {c_delta:+.0f}"
+                        m3_detail = f"Delta {c_delta:+.1f}oz"
                 else:
-                    runaway_up = (c_delta >= 15.0 and close_pos >= 0.75)
-                    poc_dn = (c_poc <= p_poc and c_delta <= -10.0)
-                    delta_absorb = (max_d >= 8.0 and (c_cl <= c_o or close_pos <= 0.52))
+                    runaway_up = ((c_delta >= 3.5 or (c_delta >= 1.2 and d_ratio >= 0.55)) and close_pos >= 0.75)
+                    poc_dn = (c_poc <= p_poc and (c_delta <= -1.2 or (c_delta <= -0.45 and d_ratio <= -0.35)))
+                    delta_absorb = (max_d >= 0.8 and (c_cl <= c_o or close_pos <= 0.52))
                     if runaway_up:
                         vetoes.append("VETO_CLUSTER_RUNAWAY")
-                        m3_detail = f"Delta +{c_delta:.0f} Pecut Naik"
+                        m3_detail = f"Delta +{c_delta:.1f}oz Pecut Naik"
                     elif poc_dn or delta_absorb:
                         m3_pass = True
-                        m3_detail = "Delta Absorption High" if delta_absorb else "POC DN + Delta-"
+                        m3_detail = "Delta Absorption High" if delta_absorb else f"POC DN Δ{c_delta:.1f}oz"
                     else:
-                        m3_detail = f"Delta {c_delta:+.0f}"
+                        m3_detail = f"Delta {c_delta:+.1f}oz"
             mods["cluster"] = {"pass": m3_pass, "detail": m3_detail}
 
             # ── MODUL 4: FOOTPRINT [3] (Diagonal Imbalance / Trapped / Iceberg / Big Print + Opposing Stack Veto) ──
             m4_pass = False
             m4_tag = ""
+            # v155.0: Adaptive real spot-gold Big Print threshold from Bookmap P95 (floor 1.2 oz, replaces old 20L fake scale!)
+            big_print_req = max(1.2, float((self.bookmap_intel or {}).get("large_bubble_threshold_oz", 1.2) or 1.2))
             if is_buy:
                 opp_stacked = (sell_imb_cnt >= 3) or (cur_c and len(cur_c.get("stacked_sell", [])) >= 1)
                 has_buy_imb = (buy_imb_cnt >= 2) or (cur_c and len(cur_c.get("stacked_buy", [])) >= 1)
@@ -6896,10 +6901,10 @@ class OrderFlowEngine:
                     m4_pass = True
                     m4_tag = "TRAPPED/ICEBERG"
                     m4_detail = "Trapped/Iceberg Buy"
-                elif big_buy_max >= 20.0:
+                elif big_buy_max >= big_print_req:
                     m4_pass = True
-                    m4_tag = f"BIG {big_buy_max:.0f}L"
-                    m4_detail = f"Big Print {big_buy_max:.0f}L"
+                    m4_tag = f"BIG {big_buy_max:.1f}oz"
+                    m4_detail = f"Big Print {big_buy_max:.1f}oz"
                 else:
                     m4_detail = "Tiada Imbalance/Big"
             else:
@@ -6916,10 +6921,10 @@ class OrderFlowEngine:
                     m4_pass = True
                     m4_tag = "TRAPPED/ICEBERG"
                     m4_detail = "Trapped/Iceberg Sell"
-                elif big_sell_max >= 20.0:
+                elif big_sell_max >= big_print_req:
                     m4_pass = True
-                    m4_tag = f"BIG {big_sell_max:.0f}L"
-                    m4_detail = f"Big Print {big_sell_max:.0f}L"
+                    m4_tag = f"BIG {big_sell_max:.1f}oz"
+                    m4_detail = f"Big Print {big_sell_max:.1f}oz"
                 else:
                     m4_detail = "Tiada Imbalance/Big"
             mods["footprint"] = {"pass": m4_pass, "detail": m4_detail, "tag": m4_tag}
@@ -7062,9 +7067,12 @@ class OrderFlowEngine:
                 fp_trapped = mods["footprint"]["pass"] and ("TRAPPED" in (m4_tag or "") or "ICEBERG" in (m4_tag or ""))
                 fp_extreme = mods["footprint"]["pass"] and (fp_imb >= 4) and mods["dom"]["pass"]
                 cl_absorb = mods["cluster"]["pass"] and ("Absorption" in (m3_detail or ""))
+                cur_d_abs = abs(float(cur_c.get("delta", 0.0) or 0.0)) if cur_c is not None else 0.0
+                cur_v_tot = max(0.01, float(cur_c.get("volume", 0.0) or 0.0)) if cur_c is not None else 1.0
                 cl_strong = mods["cluster"]["pass"] and (
                     cl_absorb
-                    or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 16.0)
+                    or cur_d_abs >= 2.0
+                    or (cur_d_abs >= 0.8 and (cur_d_abs / cur_v_tot) >= 0.45)
                 )
 
                 # v140.5 Fix #3: ALL Tier 4 modules (LILIN_SNR, FOOTPRINT, CLUSTER) MUST align with Macro Trend (H1+H4)!
@@ -7093,7 +7101,7 @@ class OrderFlowEngine:
                     and mods["footprint"]["pass"]
                     and mods["dom"]["pass"]
                     and mods["bookmap"]["pass"]
-                    and (fp_imb >= 3 or fp_big >= 55.0)
+                    and (fp_imb >= 2 or fp_big >= max(2.0, big_print_req * 1.5))
                 )
 
                 if lilin_sniper_ok and not fp_extreme:
