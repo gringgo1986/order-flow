@@ -1,59 +1,59 @@
 {
-  "generated_at_utc": "2026-12-11T01:32:24Z",
+  "generated_at_utc": "2026-12-11T01:48:39Z",
   "bars_tested": {
     "m5": 95000,
     "m15": 31667,
-    "h1": 7918
+    "h1": 7917
   },
   "friction_pips_per_trade": 7.7,
   "integrity_checks": {
     "zero_repaint_closed_bars_only": true,
-    "zero_lookahead_checks_passed": 84724,
+    "zero_lookahead_checks_passed": 88902,
     "sl_tp_side_violations": 0,
     "rr_below_2_violations": 0
   },
-  "total_trades": 398,
-  "meets_300_trade_minimum": true,
-  "wins": 130,
-  "losses": 268,
-  "win_rate_pct": 32.7,
-  "profit_factor": 1.01,
-  "expectancy_r": -0.037,
-  "expectancy_pips": 0.3,
-  "net_pips": 108.4,
-  "max_drawdown_pips": 3126.3,
+  "total_trades": 134,
+  "meets_300_trade_minimum": false,
+  "wins": 58,
+  "losses": 76,
+  "win_rate_pct": 43.3,
+  "profit_factor": 0.95,
+  "expectancy_r": -0.057,
+  "expectancy_pips": -2.0,
+  "net_pips": -271.5,
+  "max_drawdown_pips": 1021.7,
   "by_grade": {
     "A+": {
-      "count": 1,
+      "count": 2,
       "win_rate_pct": 0.0,
       "profit_factor": 0.0,
-      "net_pips": -6.7
+      "net_pips": -105.1
     },
     "A": {
-      "count": 397,
-      "win_rate_pct": 32.7,
-      "profit_factor": 1.01,
-      "net_pips": 115.1
+      "count": 132,
+      "win_rate_pct": 43.9,
+      "profit_factor": 0.97,
+      "net_pips": -166.4
     }
   },
   "by_direction": {
     "BUY": {
-      "count": 186,
-      "win_rate_pct": 27.4,
-      "profit_factor": 0.76,
-      "net_pips": -2317.8
+      "count": 56,
+      "win_rate_pct": 33.9,
+      "profit_factor": 0.81,
+      "net_pips": -483.9
     },
     "SELL": {
-      "count": 212,
-      "win_rate_pct": 37.3,
-      "profit_factor": 1.28,
-      "net_pips": 2426.2
+      "count": 78,
+      "win_rate_pct": 50.0,
+      "profit_factor": 1.07,
+      "net_pips": 212.4
     }
   },
   "by_outcome": {
-    "TP2_HIT": 126,
-    "BE_HIT": 42,
-    "SL_HIT": 220,
-    "EXPIRED_12H": 10
+    "TP2_HIT": 40,
+    "BE_HIT": 14,
+    "SL_HIT": 74,
+    "EXPIRED_12H": 6
   }
 }
