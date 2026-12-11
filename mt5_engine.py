@@ -25,6 +25,7 @@ import sniper_precision_engine as sp_engine
 import market_regime_engine as regime_engine
 from ofi_engine import OrderFlowImbalanceEngine
 import vwap_pullback_engine as vwap_pb_engine
+import structural_breakout_engine as bo_engine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -165,6 +166,17 @@ class OrderFlowEngine:
             "score": 0, "entry": 0.0, "sl": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0, "rr": 0.0,
             "invalidation_level": 0.0, "invalidation_rule": "",
             "trailing_plan": {}, "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.structural_breakout_state: Dict[str, Any] = {
+            "engine": "ENGINE 4 — STRUCTURAL BREAKOUT",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "regime_gate": "INITIALIZING", "active_level_name": "NONE", "active_level_price": 0.0,
+            "displacement_ok": False, "activity_ratio": 0.0, "activity_ok": False,
+            "retest_status": "NONE", "false_breakout_rejected": False,
+            "ofi_confirmed": False, "footprint_confirmed": False,
+            "orderflow_detail": "Memuatkan data struktur UTC...", "score": 0,
+            "entry": 0.0, "sl": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0, "rr": 0.0, "atr14": 0.0,
+            "levels": {}, "reasons_accepted": [], "reasons_blocked": [],
         }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
@@ -2287,19 +2299,20 @@ class OrderFlowEngine:
 
     def _init_session_levels(self, base_price: float):
         """Initialize Asian, London, NY session High/Low, PDH, PDL, Daily Open, H1 & H4 SNR levels & seed Composite SVP"""
-        ah = round(base_price + 2.40, 2)
-        al = round(base_price - 2.10, 2)
-        lh = round(base_price + 3.60, 2)
-        ll = round(base_price - 3.20, 2)
-        nh = round(base_price + 1.80, 2)
-        nl = round(base_price - 1.60, 2)
+        # v144.0: ZERO hardcoded fake session/weekly offsets — initialized to 0.0 until genuine UTC OHLC bars populate them!
+        ah = 0.0
+        al = 0.0
+        lh = 0.0
+        ll = 0.0
+        nh = 0.0
+        nl = 0.0
         pdh = 0.0
         pdl = 0.0
-        pwh = round(base_price + 9.60, 2)
-        pwl = round(base_price - 9.20, 2)
-        eqh = round(base_price + 3.10, 2)
-        eql = round(base_price - 2.90, 2)
-        daily_open = round(base_price - 0.90, 2)
+        pwh = 0.0
+        pwl = 0.0
+        eqh = 0.0
+        eql = 0.0
+        daily_open = 0.0
 
         # v121.0: ZERO fake hardcoded H1/H4/H8/D1 offsets — initialized to 0.0 until REAL OHLC candles load!
         m15_high = 0.0
@@ -7318,10 +7331,12 @@ class OrderFlowEngine:
 
         # 3. Closed multi-TF candles strictly from RAM cache (zero blocking network calls on tick path!)
         tf_cache = getattr(self, "_tf_candles_cache", None) or {}
+        d1_raw = (tf_cache.get("D1") or {}).get("candles") or []
         h1_raw = (tf_cache.get("H1") or {}).get("candles") or []
         m15_raw = (tf_cache.get("M15") or {}).get("candles") or []
         m5_raw = (tf_cache.get("M5") or {}).get("candles") or []
         # Strictly exclude the currently forming bar ([:-1]) to guarantee ZERO repainting & ZERO look-ahead bias!
+        d1_closed = d1_raw[:-1] if len(d1_raw) >= 2 else []
         h1_closed = h1_raw[:-1] if len(h1_raw) >= 2 else []
         m15_closed = m15_raw[:-1] if len(m15_raw) >= 2 else []
         m5_closed = m5_raw[:-1] if len(m5_raw) >= 2 else []
@@ -7358,6 +7373,31 @@ class OrderFlowEngine:
         except Exception as _e3_err:
             pass
 
+        # 4c. ENGINE 4: Structural Breakout & Retest (strictly on genuine UTC OHLC boundaries + Engine 1 & 2)
+        try:
+            self.structural_breakout_state = bo_engine.evaluate_structural_breakout(
+                m5_closed=m5_closed,
+                m15_closed=m15_closed,
+                h1_closed=h1_closed,
+                d1_closed=d1_closed,
+                live_price=p,
+                regime_state=self.market_regime,
+                ofi_state=getattr(self, "ofi_state", None),
+                fp_intel=self.footprint_intel,
+                bm_intel=self.bookmap_intel,
+                spread=float(self.spread or 0.50),
+                is_backtest=False,
+                now_ts=now,
+            )
+            # v144.0: Populate sessions_data with 100% genuine UTC session & HTF boundaries (zero fake offsets!)
+            lv = (self.structural_breakout_state or {}).get("levels") or {}
+            if isinstance(getattr(self, "sessions_data", None), dict):
+                for sk in ("asian_high", "asian_low", "london_high", "london_low", "pdh", "pdl", "pwh", "pwl"):
+                    if float(lv.get(sk, 0.0) or 0.0) > 100.0:
+                        self.sessions_data[sk] = float(lv[sk])
+        except Exception as _e4_err:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -7374,6 +7414,7 @@ class OrderFlowEngine:
             market_regime=self.market_regime,
             ofi_state=getattr(self, "ofi_state", None),
             vwap_pullback=getattr(self, "vwap_pullback_state", None),
+            structural_breakout=getattr(self, "structural_breakout_state", None),
             utc_ts=now,
         )
 
@@ -8736,6 +8777,7 @@ class OrderFlowEngine:
             "market_regime": getattr(self, "market_regime", {}),
             "ofi_state": getattr(self, "ofi_state", {}),
             "vwap_pullback_state": getattr(self, "vwap_pullback_state", {}),
+            "structural_breakout_state": getattr(self, "structural_breakout_state", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
