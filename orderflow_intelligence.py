@@ -54,9 +54,10 @@ def analyze_bookmap_intelligence(
     ]
 
     vols = sorted(float(t.get("volume", 0.0)) for t in real_trades_5m)
-    p90 = _percentile(vols, 90.0) if len(vols) >= 10 else 1.5
-    p95 = _percentile(vols, 95.0) if len(vols) >= 10 else 2.5
-    large_thresh = max(1.0, round(p95, 2))
+    # v155.0: Use P90 (top 10% of genuine executed PAXG/XAUT trades, floor 0.65 oz) so sparse 5m spot prints are captured accurately
+    p90 = _percentile(vols, 90.0) if len(vols) >= 10 else 0.75
+    p95 = _percentile(vols, 95.0) if len(vols) >= 10 else 1.25
+    large_thresh = max(0.65, round(p90, 2))
 
     # Aggressive buying vs selling in last 60s (real executed oz)
     recent_60s = [t for t in real_trades_5m if int(t.get("timestamp", 0) or 0) >= window_60s_ms]
@@ -177,19 +178,19 @@ def analyze_bookmap_intelligence(
     bias = "NEUTRAL"
     reason = "No dominant absorption or resting wall imbalance"
 
-    if buy_absorption_score >= max(3.0, sell_absorption_score * 1.35) and (max_bid_wall[1] >= 5.0 or iceberg_buy or dom_bid_pct >= 52.0):
+    if buy_absorption_score >= max(1.5, sell_absorption_score * 1.35) and (max_bid_wall[1] >= 5.0 or iceberg_buy or dom_bid_pct >= 52.0):
         state = "BUY ABSORPTION"
         bias = "BULLISH"
         reason = f"Aggressive sells absorbed ({buy_absorption_score:.1f}oz) with Bid support @ ${max_bid_wall[0]:.2f} ({max_bid_wall[1]:.1f}oz)"
-    elif sell_absorption_score >= max(3.0, buy_absorption_score * 1.35) and (max_ask_wall[1] >= 5.0 or iceberg_sell or dom_ask_pct >= 52.0):
+    elif sell_absorption_score >= max(1.5, buy_absorption_score * 1.35) and (max_ask_wall[1] >= 5.0 or iceberg_sell or dom_ask_pct >= 52.0):
         state = "SELL ABSORPTION"
         bias = "BEARISH"
         reason = f"Aggressive buys absorbed ({sell_absorption_score:.1f}oz) with Ask cap @ ${max_ask_wall[0]:.2f} ({max_ask_wall[1]:.1f}oz)"
-    elif buy_initiation_score >= max(4.0, sell_initiation_score * 1.4) and (ask_pull > 0 or dom_bid_pct >= 55.0):
+    elif buy_initiation_score >= max(2.0, sell_initiation_score * 1.4) and (ask_pull > 0 or dom_bid_pct >= 55.0):
         state = "BUY INITIATION"
         bias = "BULLISH"
         reason = f"Aggressive buy prints ({buy_initiation_score:.1f}oz) displaced price higher"
-    elif sell_initiation_score >= max(4.0, buy_initiation_score * 1.4) and (bid_pull > 0 or dom_ask_pct >= 55.0):
+    elif sell_initiation_score >= max(2.0, buy_initiation_score * 1.4) and (bid_pull > 0 or dom_ask_pct >= 55.0):
         state = "SELL INITIATION"
         bias = "BEARISH"
         reason = f"Aggressive sell prints ({sell_initiation_score:.1f}oz) displaced price lower"
