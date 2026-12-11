@@ -8079,10 +8079,12 @@ class OrderFlowEngine:
             return trimmed
 
         b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "H8": "8h", "D1": "1d"}
+        tf_sec_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
         ttl_map = {"M1": 25.0, "M5": 45.0, "M15": 90.0, "M30": 120.0, "H1": 300.0, "H4": 600.0, "H8": 600.0, "D1": 900.0}
         b_int = b_map.get(tf_u)
         if not b_int:
             return self.get_historical_candles(limit=eff_lim)
+        tf_sec = tf_sec_map.get(tf_u, 3600)
 
         cache = getattr(self, "_tf_candles_cache", None)
         if cache is None:
@@ -8095,36 +8097,47 @@ class OrderFlowEngine:
 
         now_t = time.time()
         ttl = ttl_map.get(tf_u, 120.0)
+        current_bucket_ts = int(now_t // tf_sec) * tf_sec
         entry = cache.get(tf_u)
         if entry and entry.get("candles"):
-            # Stale-While-Revalidate: trigger background refresh if TTL expired, NEVER make user wait!
-            if (now_t - float(entry.get("ts", 0.0))) >= ttl and tf_u not in refreshing:
-                refreshing.add(tf_u)
-                def _bg_refresh(_tf=tf_u, _bi=b_int):
-                    try:
-                        fresh = self._fetch_and_build_tf_candles(_tf, _bi, fetch_lim=180)
-                        if fresh:
-                            cache[_tf] = {"ts": time.time(), "candles": fresh}
-                    finally:
-                        refreshing.discard(_tf)
-                threading.Thread(target=_bg_refresh, daemon=True).start()
+            last_bar_ts = int(entry["candles"][-1].get("time", 0) or 0)
+            cache_age = now_t - float(entry.get("ts", 0.0))
+            # v138.1 CRITICAL FIX: NEVER serve stale SWR candles from a previous candle period (e.g. 5:00 PM yesterday when it's 8:25 AM today!)
+            # If a new candle period has started (last_bar_ts < current_bucket_ts) or cache is > 2x TTL old, force a fast sync refresh (~150ms)!
+            is_period_behind = (last_bar_ts < current_bucket_ts)
+            is_severely_stale = (cache_age >= max(ttl * 2.0, 180.0))
+            if not is_period_behind and not is_severely_stale:
+                # Same live candle period -> instant SWR hit; trigger background refresh if TTL expired
+                if cache_age >= ttl and tf_u not in refreshing:
+                    refreshing.add(tf_u)
+                    def _bg_refresh(_tf=tf_u, _bi=b_int):
+                        try:
+                            fresh = self._fetch_and_build_tf_candles(_tf, _bi, fetch_lim=180)
+                            if fresh:
+                                cache[_tf] = {"ts": time.time(), "candles": fresh}
+                        finally:
+                            refreshing.discard(_tf)
+                    threading.Thread(target=_bg_refresh, daemon=True).start()
 
-            out = list(entry["candles"][-eff_lim:])
-            live_p = float(self.last_price or 0.0)
-            if out and live_p > 100.0:
-                last_b = dict(out[-1])
-                last_b["close"] = round(live_p, 2)
-                last_b["high"] = round(max(float(last_b.get("high", live_p)), live_p), 2)
-                last_b["low"] = round(min(float(last_b.get("low", live_p)), live_p), 2)
-                out[-1] = last_b
-            return out
+                out = list(entry["candles"][-eff_lim:])
+                live_p = float(self.last_price or 0.0)
+                if out and live_p > 100.0 and int(out[-1].get("time", 0) or 0) >= current_bucket_ts:
+                    last_b = dict(out[-1])
+                    last_b["close"] = round(live_p, 2)
+                    last_b["high"] = round(max(float(last_b.get("high", live_p)), live_p), 2)
+                    last_b["low"] = round(min(float(last_b.get("low", live_p)), live_p), 2)
+                    out[-1] = last_b
+                return out
 
-        # Cold cache miss (only if pre-warmer hasn't finished yet)
+        # Cold cache miss OR stale period behind -> fast synchronous refresh so chart NEVER has missing hour gaps or giant fake jump candles!
         built = self._fetch_and_build_tf_candles(tf_u, b_int, fetch_lim=min(180, eff_lim))
         if built:
             cache[tf_u] = {"ts": now_t, "candles": built}
             return built
 
+        # Graceful fallback ONLY if upstream exchange is temporarily unreachable (do NOT stretch stale candle with today's price!)
+        if entry and entry.get("candles"):
+            return list(entry["candles"][-eff_lim:])
         return self.get_historical_candles(limit=eff_lim)
 
     def get_full_snapshot(self, initial: bool = False) -> Dict[str, Any]:
