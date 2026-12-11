@@ -30,6 +30,7 @@ from liquidity_absorption_engine import LiquidityAbsorptionEngine
 import sweep_mean_reversion_engine as sweep_rev_engine
 from news_volatility_protection import NewsVolatilityProtectionEngine
 from adaptive_risk_engine import AdaptiveRiskEngine
+import swing_institutional_engine as swing_engine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -194,6 +195,13 @@ class OrderFlowEngine:
         self.news_protection_state: Dict[str, Any] = {}
         self.adaptive_risk_engine = AdaptiveRiskEngine()
         self.adaptive_risk_state: Dict[str, Any] = self.adaptive_risk_engine.evaluate_risk_gate(dev_autotrade_locked=DEV_DISABLE_LIVE_AUTOTRADE)
+        self.swing_engine_state: Dict[str, Any] = {
+            "engine": "SWING ENGINE — D1/H4 → H1 INSTITUTIONAL",
+            "signal": "WAIT", "stage": "SCANNING", "d1_bias": "NEUTRAL", "h4_bias": "NEUTRAL",
+            "h4_structure": "NONE", "value_zone": "NONE", "candle_pattern": "NONE",
+            "score": 0, "entry": 0.0, "sl": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0, "rr": 0.0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7359,11 +7367,13 @@ class OrderFlowEngine:
         # 3. Closed multi-TF candles strictly from RAM cache (zero blocking network calls on tick path!)
         tf_cache = getattr(self, "_tf_candles_cache", None) or {}
         d1_raw = (tf_cache.get("D1") or {}).get("candles") or []
+        h4_raw = (tf_cache.get("H4") or {}).get("candles") or []
         h1_raw = (tf_cache.get("H1") or {}).get("candles") or []
         m15_raw = (tf_cache.get("M15") or {}).get("candles") or []
         m5_raw = (tf_cache.get("M5") or {}).get("candles") or []
         # Strictly exclude the currently forming bar ([:-1]) to guarantee ZERO repainting & ZERO look-ahead bias!
         d1_closed = d1_raw[:-1] if len(d1_raw) >= 2 else []
+        h4_closed = h4_raw[:-1] if len(h4_raw) >= 2 else []
         h1_closed = h1_raw[:-1] if len(h1_raw) >= 2 else []
         m15_closed = m15_raw[:-1] if len(m15_raw) >= 2 else []
         m5_closed = m5_raw[:-1] if len(m5_raw) >= 2 else []
@@ -7497,6 +7507,21 @@ class OrderFlowEngine:
                 now_ts=now,
             )
         except Exception as _e10_err:
+            pass
+
+        # 4h. SWING INSTITUTIONAL ENGINE (D1 / H4 -> H1 Multi-Day Pullback + Japanese Candlesticks)
+        try:
+            self.swing_engine_state = swing_engine.evaluate_swing_setup(
+                d1_closed=d1_closed,
+                h4_closed=h4_closed,
+                h1_closed=h1_closed,
+                live_price=p,
+                news_protection=getattr(self, "news_protection_state", None),
+                structural_levels=(getattr(self, "structural_breakout_state", None) or {}).get("levels") or {},
+                is_backtest=False,
+                now_ts=now,
+            )
+        except Exception:
             pass
 
         self.precision_panel = sp_engine.evaluate_precision_setup(
@@ -8947,6 +8972,7 @@ class OrderFlowEngine:
             "sweep_reversion_state": getattr(self, "sweep_reversion_state", {}),
             "news_protection_state": getattr(self, "news_protection_state", {}),
             "adaptive_risk_state": getattr(self, "adaptive_risk_state", {}),
+            "swing_engine_state": getattr(self, "swing_engine_state", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
