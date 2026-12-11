@@ -1188,6 +1188,7 @@ class App {
       { id: 'btnCsToggleLiq', prop: 'csShowSweeps',      label: 'Liquidity Pools & Sweeps' },
       { id: 'btnCsToggleTl',  prop: 'showAutoTrendline', label: 'Auto Trendline Halus' },
       { id: 'btnCsTogglePat', prop: 'csShowPatterns',    label: 'Corak Lilin HTF (H1/H4/H8/D1)' },
+      { id: 'btnCsToggleChartPat', prop: 'csShowChartPatterns', label: 'Corak Struktur M / W / QM / H&S (H1/H4/D1)' },
     ];
     let savedLilinLayers = {};
     try { savedLilinLayers = JSON.parse(localStorage.getItem('gringgo_lilin_layers') || '{}') || {}; } catch (e) {}
