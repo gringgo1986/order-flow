@@ -2868,16 +2868,64 @@ class App {
       }
     }
 
+    // v146.0: Update ENGINE 6 (Sweep Mean Reversion), ENGINE 7 (News/Vol Shield), ENGINE 10 (Adaptive Risk) & ENGINE 8/9 Fields
+    const swr = s.sweep_reversion_state || pp.sweep_reversion;
+    if (swr && swr.stage) {
+      const s6 = String(swr.signal || 'WAIT').toUpperCase();
+      const c6 = s6 === 'BUY' ? '#10b981' : (s6 === 'SELL' ? '#f43f5e' : (swr.stage === 'REGIME_BLOCKED' ? '#64748b' : '#f59e0b'));
+      const b6 = document.getElementById('precSweepBadge');
+      if (b6) { b6.textContent = s6 !== 'WAIT' ? `${s6} SWEEP` : (swr.stage === 'REGIME_BLOCKED' ? 'LOCKED' : 'WAIT'); b6.style.color = c6; b6.style.background = `${c6}24`; }
+      setEl('precSweepRange', `Range: $${Number(swr.range_low || 0).toFixed(1)}..$${Number(swr.range_high || 0).toFixed(1)} | EQH/L: $${Number(swr.eqh || 0).toFixed(1)}/$${Number(swr.eql || 0).toFixed(1)}`);
+      const d6 = (swr.reasons_blocked && swr.reasons_blocked.length) ? swr.reasons_blocked[0] : ((swr.reasons_accepted || []).join(' • ') || swr.regime_gate);
+      setEl('precSweepDetail', d6, s6 !== 'WAIT' ? '#34d399' : '#94a3b8');
+    }
+
+    const np7 = s.news_protection_state || pp.news_protection;
+    if (np7 && np7.status) {
+      const safe7 = Boolean(np7.execution_safe);
+      const c7 = safe7 ? '#10b981' : '#ef4444';
+      const b7 = document.getElementById('precNewsProtBadge');
+      if (b7) { b7.textContent = safe7 ? `SAFE (${np7.score_5 || 5}/5)` : 'BLOCKED'; b7.style.color = c7; b7.style.background = `${c7}24`; }
+      const card7 = document.getElementById('precNewsProtCard');
+      if (card7) card7.style.borderColor = `${c7}66`;
+      setEl('precNewsProtMetrics', `Spread: $${Number(np7.spread || 0).toFixed(2)} | ATR Exp: ${Number(np7.atr_expansion || 1).toFixed(2)}× | L2: ${Number(np7.l2_depth_oz || 0).toFixed(1)}oz`);
+      const d7 = (np7.blocks && np7.blocks.length) ? `🚫 ${np7.blocks.join(' • ')}` : `✓ ${np7.next_event || 'Tiada berita USD berdekatan'}`;
+      setEl('precNewsProtDetail', d7, safe7 ? '#94a3b8' : '#fca5a5');
+    }
+
+    const rg10 = s.adaptive_risk_state || pp.risk_guard;
+    if (rg10 && rg10.status) {
+      const ok10 = Boolean(rg10.can_trade);
+      const c10 = ok10 ? '#10b981' : '#ef4444';
+      const b10 = document.getElementById('precRiskBadge');
+      if (b10) { b10.textContent = ok10 ? 'PERMITTED' : 'LOCKED'; b10.style.color = c10; b10.style.background = `${c10}24`; }
+      setEl('precRiskMetrics', `Risk: ${Number(rg10.risk_per_trade_pct || 0.5).toFixed(2)}% (${Number(rg10.recommended_lots || 0.01).toFixed(2)}L) | Trade: ${rg10.trades_today || 0}/${rg10.max_daily_trades || 3} | Daily: ${Number(rg10.daily_pnl_pct || 0).toFixed(2)}%/-${rg10.max_daily_loss_pct || 1.5}% | Streak: ${rg10.consecutive_losses || 0}/${rg10.max_consecutive_losses || 2}`);
+      const d10 = (rg10.blocks && rg10.blocks.length)
+        ? `🚫 ${rg10.blocks.join(' • ')}`
+        : '🔒 Auto-Execution Live DISEKAT sehingga pengesahan Engine 11 & forward-test selesai';
+      setEl('precRiskDetail', d10, ok10 ? '#facc15' : '#fca5a5');
+    }
+
+    // Engine 9 additional explicit fields
+    setEl('precActiveStratTxt', `Strategi Aktif: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
+    const dq = String(pp.data_quality || 'LIVE VERIFIED');
+    setEl('precDataQualTxt', `Kualiti Data: ${dq}`, dq.includes('UNAVAILABLE') ? '#f87171' : '#34d399');
+    setEl('precEntryZoneVal', pp.entry_zone || '--');
+    setEl('precInvCondVal', pp.invalidation_conditions || '--');
+    const ofiIn = String(pp.ofi_status || 'DATA UNAVAILABLE');
+    setEl('precOfiInline', ofiIn, ofiIn.includes('BUY') ? '#34d399' : (ofiIn.includes('SELL') ? '#f87171' : (ofiIn.includes('UNAVAILABLE') ? '#f59e0b' : '#cbd5e1')));
+
+    // ENGINE 8 Exact 100-Point Scoring Breakdown (15+15+10+15+15+15+10+5 = 100)
     const bd = pp.breakdown || {};
     const scoreItems = [
-      ['H1 Trend', bd.h1_trend || 0, 15],
-      ['M15 Liquidity', bd.m15_liquidity || 0, 15],
-      ['Supply/Demand', bd.supply_demand || 0, 10],
-      ['M5 MSS', bd.m5_mss || 0, 15],
-      ['FVG Displace', bd.fvg_displacement || 0, 10],
-      ['Footprint Delta', bd.footprint_delta || 0, 15],
-      ['Bookmap', bd.bookmap || 0, 10],
-      ['Market Cond', bd.market_conditions || 0, 10],
+      ['Regime & H1', bd.regime_h1_trend ?? bd.h1_trend ?? 0, 15],
+      ['Breakout / MSS', bd.breakout_mss ?? bd.m5_mss ?? 0, 15],
+      ['VWAP & EMA', bd.vwap_ema ?? 0, 10],
+      ['OFI (Book)', bd.ofi ?? 0, 15],
+      ['Footprint/CVD', bd.footprint_cvd ?? bd.footprint_delta ?? 0, 15],
+      ['Bookmap Abs', bd.bookmap_absorption ?? bd.bookmap ?? 0, 15],
+      ['Sweep / Retest', bd.sweep_retest ?? bd.m15_liquidity ?? 0, 10],
+      ['News/Spread', bd.news_spread_vol ?? bd.market_conditions ?? 0, 5],
     ];
     const gridEl = document.getElementById('precScoreGrid');
     if (gridEl) {
