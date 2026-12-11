@@ -3601,8 +3601,8 @@ class FootprintRenderer {
       let pocCellVol = -1;
 
       const pushCell = (r, p, cellVol, cellBid, cellAsk, cellDelta) => {
-        sumV += cellVol;
-        sumD += cellDelta;
+        sumV = Math.round((sumV + cellVol) * 10) / 10;
+        sumD = Math.round((sumD + cellDelta) * 10) / 10;
         if (cellVol > pocCellVol) {
           pocCellVol = cellVol;
           pocRow = r;
@@ -3612,8 +3612,8 @@ class FootprintRenderer {
         allAbsDeltas.push(Math.abs(cellDelta));
         const rKey = String(r);
         if (!compositeByPrice[rKey]) compositeByPrice[rKey] = { total: 0, delta: 0 };
-        compositeByPrice[rKey].total += cellVol;
-        compositeByPrice[rKey].delta += cellDelta;
+        compositeByPrice[rKey].total = Math.round((compositeByPrice[rKey].total + cellVol) * 10) / 10;
+        compositeByPrice[rKey].delta = Math.round((compositeByPrice[rKey].delta + cellDelta) * 10) / 10;
         cells.push({
           r, p,
           vol: cellVol, bid: cellBid, ask: cellAsk, delta: cellDelta,
@@ -3884,11 +3884,16 @@ class FootprintRenderer {
     // Draw Columns: Header Rows 1, 2, 4 + 4-Mode Official ClusterDelta Bricks
     const liveRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - lastPrice) / step)));
     const timeSkip = Math.max(1, Math.ceil(36 / Math.max(4, colW)));
-    const fmtCompact = (val) => {
-      const a = Math.abs(val);
-      if (colW < 28 && a >= 1000) return (val / 1000).toFixed(1) + 'k';
-      return String(val);
+    const fmtCleanNum = (val, forceInt = false) => {
+      const n = Number(val || 0);
+      if (!isFinite(n)) return '0';
+      const a = Math.abs(n);
+      if (a >= 1000) return (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
+      if (forceInt || a >= 100) return String(Math.round(n));
+      const r1 = Math.round(n * 10) / 10;
+      return r1 === 0 ? '0' : r1.toFixed(1).replace(/\.0$/, '');
     };
+    const fmtCompact = (val) => fmtCleanNum(val, colW < 26 && Math.abs(Number(val || 0)) >= 10);
 
     for (let i = 0; i < processed.length; i++) {
       const pBar = processed[i];
@@ -4070,11 +4075,11 @@ class FootprintRenderer {
 
             ctx.font = `${cell.isSellImb || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
             ctx.fillStyle = isLiveCell || cell.isSellImb ? '#ffffff' : '#7f1d1d';
-            ctx.fillText(String(cell.bid), x + halfW - 2, cy + ch / 2 + 0.5);
+            ctx.fillText(fmtCleanNum(cell.bid), x + halfW - 2, cy + ch / 2 + 0.5);
 
             ctx.font = `${cell.isBuyImb || isPocCell ? 'bold ' : '600 '}${fSize.toFixed(1)}px "Inter", sans-serif`;
             ctx.fillStyle = isLiveCell ? '#ffffff' : (cell.isBuyImb ? '#052e16' : '#14532d');
-            ctx.fillText(String(cell.ask), x + w - 2.5, cy + ch / 2 + 0.5);
+            ctx.fillText(fmtCleanNum(cell.ask), x + w - 2.5, cy + ch / 2 + 0.5);
           }
 
         } else if (cdMode === 'delta') {
@@ -4095,7 +4100,7 @@ class FootprintRenderer {
             ctx.fillStyle = dc.txt;
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            ctx.fillText(String(cell.delta), x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
+            ctx.fillText(fmtCleanNum(cell.delta), x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
           }
 
         } else {
@@ -4110,7 +4115,7 @@ class FootprintRenderer {
             ctx.fillStyle = vc.txt;
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            ctx.fillText(String(cell.vol), x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
+            ctx.fillText(fmtCleanNum(cell.vol), x + w - (w < 24 ? 2 : 4), cy + ch / 2 + 0.5);
           }
         }
 
@@ -4534,7 +4539,7 @@ class FootprintRenderer {
         ctx.fillStyle = isHvnClimax ? '#0f172a' : '#0f172a';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(cp.total), deltaColX - 4, cy + ch / 2 + 0.5);
+        ctx.fillText(fmtCleanNum(cp.total), deltaColX - 4, cy + ch / 2 + 0.5);
       }
 
       // ── Column 2: Net Delta Profile ──
@@ -4557,7 +4562,7 @@ class FootprintRenderer {
         ctx.fillStyle = '#111827';
         ctx.textAlign = 'right';
         ctx.textBaseline = 'middle';
-        ctx.fillText(String(cp.delta), priceColX - 4, cy + ch / 2 + 0.5);
+        ctx.fillText(fmtCleanNum(cp.delta), priceColX - 4, cy + ch / 2 + 0.5);
       }
 
       // ── Column 3: Price Axis ──
