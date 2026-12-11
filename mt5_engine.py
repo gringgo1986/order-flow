@@ -23,6 +23,7 @@ from typing import List, Dict, Any, Optional
 import orderflow_intelligence as of_intel
 import sniper_precision_engine as sp_engine
 import market_regime_engine as regime_engine
+from ofi_engine import OrderFlowImbalanceEngine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -150,6 +151,8 @@ class OrderFlowEngine:
             "color": "#94a3b8", "reason": "Memuatkan data H1/M15/M5...",
             "allowed_directions": [], "allowed_strategies": [], "blocked_strategies": [], "metrics": {},
         }
+        self.ofi_engine = OrderFlowImbalanceEngine()
+        self.ofi_state: Dict[str, Any] = self.ofi_engine.get_snapshot()
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -312,6 +315,12 @@ class OrderFlowEngine:
         # Update true CVD
         delta = v if is_buy else -v
         self.cvd = round(self.cvd + delta, 3)
+        # v142.0 ENGINE 2 (OFI): Record genuine executed trade separately from resting L2 liquidity!
+        try:
+            if hasattr(self, "ofi_engine") and self.ofi_engine is not None:
+                self.ofi_engine.record_execution(p, v, is_buy, ts_ms / 1000.0)
+        except Exception:
+            pass
         self.cvd_history.append({
             "timestamp": ts_ms,
             "price": p,
@@ -597,6 +606,19 @@ class OrderFlowEngine:
             self._live_l2_asks = l2_asks
             self._l2_fail_count = 0
             self._last_l2_ok_ts = time.time()
+            # v142.0 ENGINE 2 (OFI): Compute quantitative order-book event diff & multi-window normalized OFI
+            try:
+                if hasattr(self, "ofi_engine") and self.ofi_engine is not None:
+                    self.ofi_state = self.ofi_engine.update_orderbook(
+                        l2_bids=l2_bids,
+                        l2_asks=l2_asks,
+                        best_bid=float(self.current_bid or 0.0),
+                        best_ask=float(self.current_ask or 0.0),
+                        mid_price=ref_mid,
+                        now_ts=self._last_l2_ok_ts,
+                    )
+            except Exception:
+                pass
         else:
             self._l2_fail_count = getattr(self, "_l2_fail_count", 0) + 1
 
@@ -7320,6 +7342,7 @@ class OrderFlowEngine:
             basis_drift=0.0,
             is_backtest=False,
             market_regime=self.market_regime,
+            ofi_state=getattr(self, "ofi_state", None),
             utc_ts=now,
         )
 
@@ -8680,6 +8703,7 @@ class OrderFlowEngine:
             "bookmap_intel": getattr(self, "bookmap_intel", {}),
             "footprint_intel": getattr(self, "footprint_intel", {}),
             "market_regime": getattr(self, "market_regime", {}),
+            "ofi_state": getattr(self, "ofi_state", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
