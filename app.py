@@ -1633,6 +1633,7 @@ def precision_endpoint():
         "sweep_reversion_state": getattr(engine, "sweep_reversion_state", {}),
         "news_protection_state": getattr(engine, "news_protection_state", {}),
         "adaptive_risk_state": getattr(engine, "adaptive_risk_state", {}),
+        "swing_engine_state": getattr(engine, "swing_engine_state", {}),
         "precision_panel": getattr(engine, "precision_panel", {}),
         "bookmap_intel": getattr(engine, "bookmap_intel", {}),
         "footprint_intel": getattr(engine, "footprint_intel", {}),
@@ -1689,6 +1690,23 @@ async def news_protection_config_endpoint(req: Request):
 def risk_guard_endpoint():
     """v146.0: ENGINE 10 — Adaptive Risk Management Status"""
     return {"status": "success", "adaptive_risk_state": getattr(engine, "adaptive_risk_state", {})}
+
+@app.get("/api/swing")
+def swing_endpoint():
+    """v150.0: SWING INSTITUTIONAL ENGINE (D1/H4 -> H1) + 2-Year Historical Backtest Report"""
+    rpt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backtest_swing_2yr_report.json")
+    bt_rpt = None
+    if os.path.exists(rpt_path):
+        try:
+            with open(rpt_path, "r", encoding="utf-8") as f:
+                bt_rpt = json.load(f)
+        except Exception:
+            bt_rpt = None
+    return {
+        "status": "success",
+        "swing_engine_state": getattr(engine, "swing_engine_state", {}),
+        "backtest_2yr": bt_rpt,
+    }
 
 @app.get("/api/validation_report")
 def validation_report_endpoint():
