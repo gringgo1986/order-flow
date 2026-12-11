@@ -12,6 +12,7 @@ import urllib.request
 from pathlib import Path
 from typing import List, Dict, Any
 import sniper_precision_engine as sp_engine
+import market_regime_engine as regime_engine
 
 
 def fetch_paginated_5m_klines(target_bars: int = 36000) -> List[Dict[str, Any]]:
@@ -130,6 +131,8 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
 
     # Walk forward bar by bar strictly on closed candles (starts after 200 H1 bars warmup)
     start_idx = 2500
+    cached_reg_m15_ptr = -1
+    cached_reg_obj = None
     for i in range(start_idx, len(m5_bars) - 24):
         if i <= in_trade_until_idx:
             continue
@@ -190,6 +193,21 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
 
         bm_bt = {"state": bm_state, "bias": bm_bias, "dom_pressure": dom_p, "data_real": True, "l2_age_s": 0.0, "trades_age_s": 0.0}
 
+        if m15_ptr != cached_reg_m15_ptr:
+            cached_reg_m15_ptr = m15_ptr
+            cached_reg_obj = regime_engine.classify_market_regime(
+                h1_closed=h1_win,
+                m15_closed=m15_win,
+                m5_closed=m5_win,
+                live_price=cur_m5["close"],
+                spread=SPREAD_USD,
+                live_vwap=0.0,
+                news_shield={"is_blocked": False},
+                bookmap_intel=bm_bt,
+                utc_ts=bar_close_ts,
+                is_backtest=True,
+            )
+
         res = sp_engine.evaluate_precision_setup(
             h1_closed=h1_win,
             m15_closed=m15_win,
@@ -203,6 +221,8 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
             news_shield={"is_blocked": False},
             basis_drift=0.0,
             is_backtest=True,
+            market_regime=cached_reg_obj,
+            utc_ts=bar_close_ts,
         )
 
         sig = res["signal"]
@@ -312,6 +332,7 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
             "time": m5_bars[fill_idx]["time"],
             "direction": sig,
             "grade": grade,
+            "regime": (res.get("market_regime") or {}).get("regime", "UNKNOWN"),
             "confidence": res["confidence"],
             "entry": fill_price,
             "sl": sl,
@@ -393,6 +414,10 @@ def run_backtest(target_bars: int = 42000) -> Dict[str, Any]:
         "by_outcome": {
             k: len([t for t in trades if t["outcome"] == k])
             for k in ("TP2_HIT", "BE_HIT", "SL_HIT", "EXPIRED_12H")
+        },
+        "by_regime": {
+            reg: _subset_stats([t for t in trades if t.get("regime") == reg])
+            for reg in sorted(set(t.get("regime", "UNKNOWN") for t in trades))
         },
     }
     out_p = Path(__file__).parent / "backtest_precision_report.json"
