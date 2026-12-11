@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=145.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=146.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -51,7 +51,7 @@
         <span>🌏</span>
         <span id="txtActiveSession">ASIA</span>
       </div>
-      <!-- v145.0: ENGINE 1 — Live Market Regime Detection Pill (Click to open AI Precision Tab) -->
+      <!-- v146.0: ENGINE 1 — Live Market Regime Detection Pill (Click to open AI Precision Tab) -->
       <div id="topRegimePill" onclick="window.app && window.app.switchDockTab && window.app.switchDockTab('precision', true)" title="ENGINE 1 — Market Regime Detection (EMA50/200 • ADX • ATR Expansion • VWAP • Volume). Klik untuk lihat strategi aktif." style="display:inline-flex; align-items:center; gap:4px; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.4); border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.8px; color:#e2e8f0; font-weight:800; cursor:pointer; white-space:nowrap;">
         <span>🧭</span>
         <span id="txtTopRegime">REGIME: --</span>
@@ -783,7 +783,7 @@
           </div>
         </div>
 
-        <!-- Tab 4: v145.0 Phase 7 Institutional AI Precision Confirmation Dashboard -->
+        <!-- Tab 4: v146.0 Phase 7 Institutional AI Precision Confirmation Dashboard -->
         <div id="tabPanePrecision" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
           <div style="display:flex; flex-direction:column; gap:9px;">
             <!-- Header & Safety Lock Strip -->
@@ -798,7 +798,7 @@
               </div>
             </div>
 
-            <!-- v145.0 ENGINE 1 — MARKET REGIME DETECTION & STRATEGY ROUTER CARD -->
+            <!-- v146.0 ENGINE 1 — MARKET REGIME DETECTION & STRATEGY ROUTER CARD -->
             <div id="precRegimeCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -816,7 +816,7 @@
               </div>
             </div>
 
-            <!-- v145.0 ENGINE 2 — QUANTITATIVE ORDER FLOW IMBALANCE (OFI) CARD -->
+            <!-- v146.0 ENGINE 2 — QUANTITATIVE ORDER FLOW IMBALANCE (OFI) CARD -->
             <div id="precOfiCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -838,7 +838,7 @@
               </div>
             </div>
 
-            <!-- v145.0 ENGINE 3 — VWAP INSTITUTIONAL TREND PULLBACK CARD -->
+            <!-- v146.0 ENGINE 3 — VWAP INSTITUTIONAL TREND PULLBACK CARD -->
             <div id="precVwapPbCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -861,7 +861,7 @@
               </div>
             </div>
 
-            <!-- v145.0 ENGINE 4 — STRUCTURAL BREAKOUT & RETEST CARD -->
+            <!-- v146.0 ENGINE 4 — STRUCTURAL BREAKOUT & RETEST CARD -->
             <div id="precBreakoutCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -884,7 +884,7 @@
               </div>
             </div>
 
-            <!-- v145.0 ENGINE 5 — LIQUIDITY ABSORPTION REVERSAL CARD -->
+            <!-- v146.0 ENGINE 5 — LIQUIDITY ABSORPTION REVERSAL CARD -->
             <div id="precAbsorptionCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
@@ -907,40 +907,76 @@
               </div>
             </div>
 
-            <!-- Top Signal & Trade Plan Banner -->
+            <!-- v146.0 ENGINE 6 (SWEEP MEAN REVERSION) + ENGINE 7 (NEWS/VOL SHIELD) + ENGINE 10 (ADAPTIVE RISK) -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px;">
+              <!-- ENGINE 6 -->
+              <div id="precSweepCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:8px 11px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:9.5px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="color:#94a3b8; font-weight:900;">🔁 ENGINE 6 — SWEEP REVERSION</span>
+                  <span id="precSweepBadge" style="padding:1px 7px; border-radius:4px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
+                </div>
+                <div id="precSweepRange" style="color:#cbd5e1;">Range: -- | EQH/L: --</div>
+                <div id="precSweepDetail" style="color:#94a3b8; font-size:9.1px;">Aktif hanya semasa rejim SIDEWAYS/RANGING...</div>
+              </div>
+              <!-- ENGINE 7 -->
+              <div id="precNewsProtCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:8px 11px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:9.5px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="color:#94a3b8; font-weight:900;">🛡️ ENGINE 7 — NEWS &amp; VOL SHIELD</span>
+                  <span id="precNewsProtBadge" style="padding:1px 7px; border-radius:4px; font-weight:900; background:rgba(16,185,129,0.2); color:#34d399;">SAFE</span>
+                </div>
+                <div id="precNewsProtMetrics" style="color:#cbd5e1;">Spread: -- | ATR Exp: -- | L2 Depth: --</div>
+                <div id="precNewsProtDetail" style="color:#94a3b8; font-size:9.1px;">FOMC / CPI / PCE / NFP / GDP / Treasury dipantau...</div>
+              </div>
+              <!-- ENGINE 10 -->
+              <div id="precRiskCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:8px 11px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:9.5px;">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                  <span style="color:#94a3b8; font-weight:900;">⚖️ ENGINE 10 — ADAPTIVE RISK</span>
+                  <span id="precRiskBadge" style="padding:1px 7px; border-radius:4px; font-weight:900; background:rgba(16,185,129,0.2); color:#34d399;">PERMITTED</span>
+                </div>
+                <div id="precRiskMetrics" style="color:#cbd5e1;">Risk: 0.5% | Trade: 0/3 | Daily: 0.0%/-1.5% | Loss Streak: 0/2</div>
+                <div id="precRiskDetail" style="color:#facc15; font-size:9.1px;">🔒 Auto-Execution Live DISEKAT sehingga pengesahan Engine 11 siap</div>
+              </div>
+            </div>
+
+            <!-- ENGINE 8 & ENGINE 9: Unified 21-Field Institutional Signal Banner -->
             <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
-              <!-- Left: Signal & Confidence -->
+              <!-- Left: Signal, Strategy, Data Quality & Confidence -->
               <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <span style="font-size:10px; color:#94a3b8; font-weight:800; letter-spacing:0.5px;">SIGNAL &amp; CONFIDENCE</span>
+                  <span style="font-size:10px; color:#94a3b8; font-weight:800; letter-spacing:0.5px;">ENGINE 8/9 SIGNAL</span>
                   <span id="precGradeBadge" style="padding:2px 8px; border-radius:4px; font-family:var(--font-mono); font-size:10px; font-weight:900; background:rgba(148,163,184,0.18); color:#cbd5e1;">NO TRADE</span>
                 </div>
                 <div style="display:flex; align-items:baseline; gap:10px;">
                   <span id="precSignalText" style="font-size:22px; font-weight:900; font-family:var(--font-mono); color:#94a3b8;">WAIT</span>
                   <span id="precConfidenceText" style="font-size:15px; font-weight:900; font-family:var(--font-mono); color:#e2e8f0;">0/100</span>
                 </div>
-                <div style="font-size:9.2px; color:#64748b; line-height:1.3;">Score measures multi-factor confluence (0–100), NOT actual win probability. Missing critical data blocks A+.</div>
+                <div id="precActiveStratTxt" style="font-family:var(--font-mono); font-size:9.5px; color:#38bdf8; font-weight:800;">Strategi Aktif: --</div>
+                <div id="precDataQualTxt" style="font-family:var(--font-mono); font-size:9.2px; color:#94a3b8;">Kualiti Data: --</div>
               </div>
 
-              <!-- Middle: Execution Levels (Entry / SL / TP1 / TP2 / TP3 / RR) -->
-              <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:10px 12px; font-family:var(--font-mono); font-size:10.5px; display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
-                <div><div style="color:#64748b; font-size:9px;">ENTRY</div><div id="precEntryVal" style="color:#f8fafc; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:9px;">STOP LOSS</div><div id="precSlVal" style="color:#f87171; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:9px;">RISK REWARD</div><div id="precRrVal" style="color:#38bdf8; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:9px;">TP1 (1.5R)</div><div id="precTp1Val" style="color:#34d399; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:9px;">TP2 (2.0R)</div><div id="precTp2Val" style="color:#22c55e; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:9px;">TP3 (3.0R)</div><div id="precTp3Val" style="color:#00e676; font-weight:900;">--</div></div>
+              <!-- Middle: Execution Levels (Entry / Entry Zone / SL / TP1 / TP2 / TP3 / RR / Invalidation) -->
+              <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:10px 12px; font-family:var(--font-mono); font-size:10px; display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
+                <div><div style="color:#64748b; font-size:8.8px;">ENTRY</div><div id="precEntryVal" style="color:#f8fafc; font-weight:900;">--</div></div>
+                <div><div style="color:#64748b; font-size:8.8px;">STOP LOSS</div><div id="precSlVal" style="color:#f87171; font-weight:900;">--</div></div>
+                <div><div style="color:#64748b; font-size:8.8px;">RISK REWARD</div><div id="precRrVal" style="color:#38bdf8; font-weight:900;">--</div></div>
+                <div><div style="color:#64748b; font-size:8.8px;">TP1 (1.5R)</div><div id="precTp1Val" style="color:#34d399; font-weight:900;">--</div></div>
+                <div><div style="color:#64748b; font-size:8.8px;">TP2 (2.1R)</div><div id="precTp2Val" style="color:#22c55e; font-weight:900;">--</div></div>
+                <div><div style="color:#64748b; font-size:8.8px;">TP3 (3.1R)</div><div id="precTp3Val" style="color:#00e676; font-weight:900;">--</div></div>
+                <div style="grid-column:span 3; border-top:1px dashed rgba(51,65,85,0.5); padding-top:4px; font-size:9.1px; color:#cbd5e1;">
+                  <span style="color:#facc15; font-weight:800;">Zon Entry:</span> <span id="precEntryZoneVal">--</span> • <span style="color:#fb7185; font-weight:800;">Invalidation:</span> <span id="precInvCondVal">--</span>
+                </div>
               </div>
 
-              <!-- Right: 7-Pillar Institutional Telemetry Grid -->
-              <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:9px 11px; font-family:var(--font-mono); font-size:10px; display:grid; grid-template-columns:1fr 1fr; gap:4px 10px;">
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">H1 BIAS:</span><strong id="precH1Bias" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">M15 LIQUIDITY:</span><strong id="precM15Liq" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">M5 STRUCTURE:</span><strong id="precM5Struct" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">BOOKMAP:</span><strong id="precBookmap" style="color:#cbd5e1;">--</strong></div>
+              <!-- Right: 8-Pillar Engine 9 Telemetry Grid -->
+              <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:9px 11px; font-family:var(--font-mono); font-size:9.8px; display:grid; grid-template-columns:1fr 1fr; gap:4px 10px;">
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">H1 TREND:</span><strong id="precH1Bias" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">M15 STRUCT:</span><strong id="precM15Liq" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">M5 CONFIRM:</span><strong id="precM5Struct" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">OFI STATUS:</span><strong id="precOfiInline" style="color:#cbd5e1;">--</strong></div>
                 <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">FOOTPRINT:</span><strong id="precFootprint" style="color:#cbd5e1;">--</strong></div>
                 <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">CVD:</span><strong id="precCvd" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between; grid-column:span 2;"><span style="color:#64748b;">DOM:</span><strong id="precDom" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">BOOKMAP:</span><strong id="precBookmap" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">DOM:</span><strong id="precDom" style="color:#cbd5e1;">--</strong></div>
               </div>
             </div>
 
@@ -1017,16 +1053,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=145.0"></script>
-  <script src="/static/js/footprint.js?v=145.0"></script>
-  <script src="/static/js/dom.js?v=145.0"></script>
-  <script src="/static/js/app.js?v=145.0"></script>
+  <script src="/static/js/bookmap.js?v=146.0"></script>
+  <script src="/static/js/footprint.js?v=146.0"></script>
+  <script src="/static/js/dom.js?v=146.0"></script>
+  <script src="/static/js/app.js?v=146.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=145.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=146.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
