@@ -13,6 +13,7 @@ Design Principles:
 import math
 import time
 from typing import Dict, Any, List, Optional, Tuple
+import market_regime_engine as regime_engine
 
 
 # ─── Core Math & Non-Repainting Indicators ──────────────────────────────────
@@ -528,6 +529,8 @@ def evaluate_precision_setup(
     news_shield: Optional[Dict[str, Any]] = None,
     basis_drift: float = 0.0,
     is_backtest: bool = False,
+    market_regime: Optional[Dict[str, Any]] = None,
+    utc_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Phase 5 Unified Precision Engine (100-Point Exact Scoring):
@@ -556,6 +559,20 @@ def evaluate_precision_setup(
     bm = bookmap_intel or {}
     fp = footprint_intel or {}
     ns = news_shield or {}
+
+    # v141.0 ENGINE 1 — Market Regime Detection (7 Regimes + Strategy Router)
+    regime_obj = market_regime if isinstance(market_regime, dict) and market_regime.get("regime_code") else regime_engine.classify_market_regime(
+        h1_closed=h1_closed,
+        m15_closed=m15_closed,
+        m5_closed=m5_closed,
+        live_price=p,
+        spread=spread,
+        live_vwap=live_vwap,
+        news_shield=ns,
+        bookmap_intel=bm,
+        utc_ts=utc_ts,
+        is_backtest=is_backtest,
+    )
 
     # Optional M1 precision check (micro rejection candle in last 2 closed M1 bars)
     m1_bull_rej = False
@@ -776,8 +793,18 @@ def evaluate_precision_setup(
         if rr_main < 2.0:
             critical_blocks.append(f"R:R {rr_main:.2f} below minimum 1:2.0")
 
-        # Grading with strict Critical Entry Gates (anti-overextension & trend gate apply to BOTH A+ and A!)
-        if total_score >= 90 and len(critical_blocks) == 0:
+        # Grading with strict Critical Entry Gates + v141.0 ENGINE 1 Market Regime Strategy Activation Gate!
+        regime_allowed, regime_msg = regime_engine.is_strategy_allowed_for_regime(regime_obj, direction, strategy_kind="PRECISION")
+        if regime_allowed:
+            accepted.insert(0, f"ENGINE 1 Regime: {regime_obj['regime']} ✓ ({regime_msg})")
+        else:
+            critical_blocks.insert(0, regime_msg)
+            rejected.insert(0, regime_msg)
+
+        if not regime_allowed:
+            grade = "WATCHLIST" if (total_score >= 80 and regime_obj.get("regime_code") not in ("NEWS_EVENT", "LOW_LIQUIDITY")) else "NO TRADE"
+            action = "WAIT"
+        elif total_score >= 90 and len(critical_blocks) == 0:
             grade = "A+"
             action = direction
         elif total_score >= 90 and len(critical_blocks) > 0:
@@ -830,6 +857,7 @@ def evaluate_precision_setup(
     return {
         "updated_utc_ms": int(time.time() * 1000),
         "live_price": p,
+        "market_regime": regime_obj,
         "h1_bias": h1["bias"],
         "m15_liquidity": m15["liquidity_state"],
         "m5_structure": m5["structure"],
