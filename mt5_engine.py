@@ -27,6 +27,9 @@ from ofi_engine import OrderFlowImbalanceEngine
 import vwap_pullback_engine as vwap_pb_engine
 import structural_breakout_engine as bo_engine
 from liquidity_absorption_engine import LiquidityAbsorptionEngine
+import sweep_mean_reversion_engine as sweep_rev_engine
+from news_volatility_protection import NewsVolatilityProtectionEngine
+from adaptive_risk_engine import AdaptiveRiskEngine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -181,6 +184,16 @@ class OrderFlowEngine:
         }
         self.absorption_engine = LiquidityAbsorptionEngine()
         self.liquidity_absorption_state: Dict[str, Any] = self.absorption_engine.get_snapshot()
+        self.sweep_reversion_state: Dict[str, Any] = {
+            "engine": "ENGINE 6 — LIQUIDITY SWEEP MEAN REVERSION",
+            "signal": "WAIT", "stage": "SCANNING", "regime_gate": "INITIALIZING",
+            "range_high": 0.0, "range_low": 0.0, "eqh": 0.0, "eql": 0.0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.news_protection_engine = NewsVolatilityProtectionEngine()
+        self.news_protection_state: Dict[str, Any] = {}
+        self.adaptive_risk_engine = AdaptiveRiskEngine()
+        self.adaptive_risk_state: Dict[str, Any] = self.adaptive_risk_engine.evaluate_risk_gate(dev_autotrade_locked=DEV_DISABLE_LIVE_AUTOTRADE)
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7429,6 +7442,61 @@ class OrderFlowEngine:
         except Exception as _e5_err:
             pass
 
+        # 4e. ENGINE 6: Liquidity Sweep Mean Reversion (strictly SIDEWAYS / RANGING ONLY)
+        try:
+            self.sweep_reversion_state = sweep_rev_engine.evaluate_sweep_mean_reversion(
+                m5_closed=m5_closed,
+                m15_closed=m15_closed,
+                live_price=p,
+                regime_state=self.market_regime,
+                ofi_state=getattr(self, "ofi_state", None),
+                fp_intel=self.footprint_intel,
+                breakout_state=getattr(self, "structural_breakout_state", None),
+                is_backtest=False,
+                now_ts=now,
+            )
+        except Exception as _e6_err:
+            pass
+
+        # 4f. ENGINE 7: News & Volatility Protection (Configurable Blackout + ATR Expansion + Spread + L2 Liquidity)
+        try:
+            reg_m = (self.market_regime or {}).get("metrics") or {}
+            atr_exp_live = max(
+                float(reg_m.get("atr_expansion_h1", 1.0) or 1.0),
+                float(reg_m.get("atr_expansion_m15", 1.0) or 1.0),
+            )
+            l2_depth_live = float(((getattr(self, "ofi_state", None) or {}).get("depth") or {}).get("market_depth_oz", 0.0) or 0.0)
+            if l2_depth_live <= 0:
+                l2_depth_live = float((self.bookmap_intel or {}).get("dom_bid_oz", 0.0) or 0.0) + float((self.bookmap_intel or {}).get("dom_ask_oz", 0.0) or 0.0)
+            self.news_protection_state = self.news_protection_engine.evaluate(
+                calendar_events=getattr(self, "_ff_calendar_cache", None) or [],
+                legacy_news_shield=ns,
+                spread=float(self.spread or 0.50),
+                atr_expansion_ratio=atr_exp_live,
+                l2_depth_oz=l2_depth_live,
+                l2_age_s=float((self.bookmap_intel or {}).get("l2_age_s", 0.0) or 0.0),
+                trades_age_s=float((self.bookmap_intel or {}).get("trades_age_s", 0.0) or 0.0),
+                is_backtest=False,
+                now_ts=now,
+            )
+        except Exception as _e7_err:
+            pass
+
+        # 4g. ENGINE 10: Adaptive Risk Management Gate (0.5% risk, max 3/day, max 1.5% daily loss, max 2 consec loss, min 1:2 RR)
+        try:
+            atr_ref = float((getattr(self, "vwap_pullback_state", None) or {}).get("atr14", 1.40) or 1.40)
+            self.adaptive_risk_state = self.adaptive_risk_engine.evaluate_risk_gate(
+                rr=2.0,
+                entry=p,
+                sl=0.0,
+                atr=atr_ref,
+                regime_code=str((self.market_regime or {}).get("regime_code", "SIDEWAYS")),
+                dev_autotrade_locked=bool(getattr(self, "dev_disable_live_autotrade", True)),
+                now_ts=now,
+            )
+        except Exception as _e10_err:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -7447,6 +7515,9 @@ class OrderFlowEngine:
             vwap_pullback=getattr(self, "vwap_pullback_state", None),
             structural_breakout=getattr(self, "structural_breakout_state", None),
             liquidity_absorption=getattr(self, "liquidity_absorption_state", None),
+            sweep_reversion=getattr(self, "sweep_reversion_state", None),
+            news_protection=getattr(self, "news_protection_state", None),
+            risk_guard=getattr(self, "adaptive_risk_state", None),
             utc_ts=now,
         )
 
@@ -8811,6 +8882,9 @@ class OrderFlowEngine:
             "vwap_pullback_state": getattr(self, "vwap_pullback_state", {}),
             "structural_breakout_state": getattr(self, "structural_breakout_state", {}),
             "liquidity_absorption_state": getattr(self, "liquidity_absorption_state", {}),
+            "sweep_reversion_state": getattr(self, "sweep_reversion_state", {}),
+            "news_protection_state": getattr(self, "news_protection_state", {}),
+            "adaptive_risk_state": getattr(self, "adaptive_risk_state", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
