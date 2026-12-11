@@ -12,8 +12,20 @@ Design Principles:
 """
 import math
 import time
+from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 import market_regime_engine as regime_engine
+
+
+def _utc_session_label(ts_sec: Optional[float] = None) -> str:
+    hr = datetime.fromtimestamp(float(ts_sec or time.time()), tz=timezone.utc).hour
+    if 0 <= hr < 7:
+        return "ASIA"
+    if 7 <= hr < 13:
+        return "LONDON"
+    if 13 <= hr < 21:
+        return "NEW_YORK"
+    return "POST_NY"
 
 
 # ─── Core Math & Non-Repainting Indicators ──────────────────────────────────
@@ -654,12 +666,17 @@ def evaluate_precision_setup(
             strategy_inv = str(vpb.get("invalidation_rule", "") or "")
 
         is_reversal_or_range_strat = active_strategy.startswith("ENGINE 5") or active_strategy.startswith("ENGINE 6")
+        is_e5_absorption = active_strategy.startswith("ENGINE 5")
+        active_sess = _utc_session_label(utc_ts)
 
         # ── FACTOR 1: Market Regime & H1 Trend (0..15) ──────────────────────
         raw_h1 = h1["score_bull"] if is_buy else h1["score_bear"]
         h1_aligned = (h1["bias"] == ("BULLISH" if is_buy else "BEARISH"))
-        if reg_code == "SIDEWAYS" and is_reversal_or_range_strat:
-            # Regime-specific scoring: In confirmed SIDEWAYS, mean-reversion/absorption gets regime fit points
+        if is_e5_absorption and reg_code in ("HIGH_VOLATILITY", "SIDEWAYS"):
+            # Engine 11 empirical proof: Engine 5 Absorption excels in HIGH_VOLATILITY (+1017p / PF 1.19) & SIDEWAYS (+472p / PF 1.06)!
+            s_reg_h1 = 14
+            accepted.append(f"Regime {reg_label} optimum untuk {active_strategy} (14/15)")
+        elif reg_code == "SIDEWAYS" and is_reversal_or_range_strat:
             s_reg_h1 = 13 if (swr.get("signal") == direction or la.get("signal") == direction) else 8
             accepted.append(f"Regime SIDEWAYS sesuai untuk {active_strategy} ({s_reg_h1}/15)")
         else:
@@ -706,9 +723,13 @@ def evaluate_precision_setup(
         elif vpb_trend == want_trend:
             s_vwap = 7 if vpb.get("pullback_detected") else 5
             accepted.append(f"VWAP (${vwap_val:.2f}) & EMA50/200 selari {want_trend} ({s_vwap}/10)")
+        elif is_e5_absorption and reg_code in ("HIGH_VOLATILITY", "SIDEWAYS"):
+            # In volatility/ranging absorption reversals, price is stretched from VWAP into S/R -> do NOT penalize 0/10!
+            s_vwap = 8
+            accepted.append(f"Konteks Reversal VWAP ({reg_label}) sesuai untuk serapan kecairan (8/10)")
         elif reg_code == "SIDEWAYS" and is_reversal_or_range_strat:
             # In ranging mean-reversion, being stretched away from VWAP is normal — award neutral context
-            s_vwap = 6
+            s_vwap = 7
         else:
             if vwap_val > 100.0 and ((is_buy and p > vwap_val) or ((not is_buy) and p < vwap_val)):
                 s_vwap = 4
@@ -837,6 +858,9 @@ def evaluate_precision_setup(
         elif bo_aligned:
             s_swp = 10
             accepted.append(f"Engine 4 Breakout Retest Hold Sah [10/10]")
+        elif is_e5_absorption and bool(la.get("at_significant_sr", False)):
+            s_swp = 9
+            accepted.append(f"Engine 5 Ujian Kecairan S/R Signifikan ({la.get('sr_zone_name', 'S/R')}) [9/10]")
         elif liq_swept:
             s_swp = 8
             accepted.append(f"M15 Liquidity Sweep disahkan (8/10)")
@@ -941,7 +965,13 @@ def evaluate_precision_setup(
             critical_blocks.insert(0, regime_msg)
             rejected.insert(0, regime_msg)
 
-        # Strict Classification (Critical confirmations NEVER bypassed by high score!)
+        # Strict Classification + v148.0 Empirical Session Quality Filter (Engine 11 proof: NY PF 1.39 / Asia PF 1.11 vs London PF 0.76)
+        min_a_threshold = 88 if active_sess == "LONDON" else 80
+        sess_note = (
+            "Sesi LONDON (07–13 UTC): Penapis ketat ≥ 88/100 aktif (elak fakeout London)"
+            if active_sess == "LONDON"
+            else f"Sesi {active_sess}: Keutamaan institusi penuh (≥ 80/100)"
+        )
         has_critical = len(critical_blocks) > 0
         if not regime_allowed or not exec_safe or (rg10 and not bool(rg10.get("can_trade", True))):
             grade = "WATCHLIST" if (total_score >= 70 and reg_code not in ("NEWS_EVENT", "LOW_LIQUIDITY")) else "NO TRADE"
@@ -949,13 +979,15 @@ def evaluate_precision_setup(
         elif total_score >= 90 and not has_critical and len(missing_sources) == 0:
             grade = "A+ Premium"
             action = direction
-        elif total_score >= 80 and not has_critical:
+        elif total_score >= min_a_threshold and not has_critical:
             grade = "A High Quality"
             action = direction
         elif total_score >= 70:
             grade = "Watchlist"
             action = "WAIT"
-            if has_critical:
+            if active_sess == "LONDON" and total_score >= 80 and not has_critical:
+                rejected.append(f"Penapis Sesi London (07–13 UTC): skor {total_score}/100 < 88 — ditahan sebagai Watchlist")
+            elif has_critical:
                 rejected.append(f"Kritikal Sekat Entry: {'; '.join(critical_blocks[:2])}")
         else:
             grade = "NO TRADE"
@@ -966,6 +998,8 @@ def evaluate_precision_setup(
             "action": action,
             "grade": grade,
             "confidence": total_score,
+            "active_session": active_sess,
+            "session_quality_note": sess_note,
             "active_strategy_name": active_strategy,
             "entry_mode": entry_mode,
             "entry_zone": entry_zone,
@@ -1012,6 +1046,8 @@ def evaluate_precision_setup(
         # Complete 21-Field ENGINE 9 Signal Contract:
         "signal": lead["action"],
         "active_strategy_name": lead["active_strategy_name"],
+        "active_session": lead.get("active_session", _utc_session_label(utc_ts)),
+        "session_quality_note": lead.get("session_quality_note", ""),
         "grade": lead["grade"],
         "confidence": lead["confidence"],
         "data_quality": data_quality,
