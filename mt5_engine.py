@@ -7333,11 +7333,13 @@ class OrderFlowEngine:
             return
         self._last_precision_eval_ts = now
 
-        # 1. Real Bookmap Intelligence (Phase 3)
+        # 1. Real Bookmap Intelligence (Phase 3 + v148.0 cold-boot L2 fallback so BOOKMAP_L2 is live immediately)
+        eff_bids = self.order_book_bids if self.order_book_bids else (getattr(self, "_live_l2_bids", None) or {})
+        eff_asks = self.order_book_asks if self.order_book_asks else (getattr(self, "_live_l2_asks", None) or {})
         self.bookmap_intel = of_intel.analyze_bookmap_intelligence(
             recent_trades=self.recent_trades[-600:],
-            order_book_bids=self.order_book_bids,
-            order_book_asks=self.order_book_asks,
+            order_book_bids=eff_bids,
+            order_book_asks=eff_asks,
             spoof_events=self.spoof_events,
             icebergs=self.iceberg_orders,
             last_price=p,
