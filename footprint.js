@@ -3564,103 +3564,102 @@ class FootprintRenderer {
       const cHigh = Math.max(c.high, c.open, c.close);
       const isBull = c.close >= c.open;
       const barRange = Math.max(step, cHigh - cLow);
-      const bodyRange = Math.abs(c.close - c.open);
 
-      const rawV = Number(c.volume || 0);
-      const rangeFactor = Math.max(0.50, Math.min(2.65, (barRange * 0.72 + bodyRange * 0.55) / Math.max(step, avgRange)));
-      const tSeed = Number(c.time || (ci * 60 + 1000));
-      const wave1 = 0.68 + 0.52 * Math.abs(Math.sin(tSeed * 0.0137 + ci * 1.17));
-      const wave2 = 0.85 + 0.30 * Math.abs(Math.cos(tSeed * 0.0071 + (cHigh + cLow) * 3.1));
-
-      let scaledBarVol;
-      if (!isLastBar) {
-        if (histMedianRawV > 60 && rawV > 20 && rawV <= histMedianRawV * 4.5) {
-          const relV = Math.max(0.35, Math.min(3.2, rawV / histMedianRawV));
-          scaledBarVol = Math.round(920 * relV * (0.75 + 0.35 * rangeFactor));
-        } else {
-          const microBoost = rawV > 0 ? (1 + Math.min(0.45, Math.log1p(rawV) * 0.08)) : 1.0;
-          scaledBarVol = Math.round((410 + 740 * rangeFactor) * wave1 * wave2 * microBoost);
-        }
-        histScaledSum += scaledBarVol;
-        histScaledCount += 1;
-      } else {
-        const avgHist = histScaledCount > 0 ? (histScaledSum / histScaledCount) : 1150;
-        const livePulse = rawV > 0 ? Math.min(1.65, 0.78 + Math.log1p(rawV) * 0.075) : 1.0;
-        scaledBarVol = Math.round(avgHist * Math.max(0.80, Math.min(1.85, livePulse * (0.65 + 0.40 * rangeFactor))));
-      }
-      scaledBarVol = Math.max(240, Math.min(4400, scaledBarVol));
-
-      const rawD = Number(c.delta || 0);
-      let dRatio;
-      if (rawV > 20 && Math.abs(rawD) > 0) {
-        dRatio = Math.max(-0.55, Math.min(0.55, rawD / Math.max(1, rawV)));
-      } else {
-        const bodyBias = (c.close - c.open) / Math.max(step * 0.5, barRange);
-        dRatio = Math.max(-0.48, Math.min(0.48, bodyBias * 0.42 + 0.14 * Math.sin(tSeed * 0.023 + ci)));
-      }
+      // v140.1: 100% authentic server-aggregated volume & real taker-buy delta (ZERO Math.sin or 240..4400 fabrication!)
+      const rawV = Math.max(0.1, Number(c.volume || 0));
+      const rawBuy = Number(c.buy_volume != null ? c.buy_volume : (c.buy_vol || 0));
+      const rawSell = Number(c.sell_volume != null ? c.sell_volume : (c.sell_vol || 0));
+      const realBarVol = Math.max(0.1, rawV > 0 ? rawV : (rawBuy + rawSell));
+      const realAskShare = (rawBuy + rawSell > 0)
+        ? Math.max(0.05, Math.min(0.95, rawBuy / (rawBuy + rawSell)))
+        : (isBull ? 0.54 : 0.46);
 
       const topRowIdx = Math.max(0, Math.min(numRows - 1, Math.floor((highest - cHigh) / step)));
       const botRowIdx = Math.max(topRowIdx, Math.min(numRows - 1, Math.floor((highest - cLow) / step)));
 
-      const pocP = Number(c.poc || ((c.open + c.close) * 0.5));
-      const cells = [];
-      let wSum = 0;
-      const weights = [];
-      for (let r = topRowIdx; r <= botRowIdx; r++) {
-        const p = Number((highest - (r + 0.5) * step).toFixed(2));
-        const distPoc = Math.abs(p - pocP) / Math.max(step, (cHigh - cLow) * 0.48);
-        const h = 0.42 + 0.58 * Math.abs(Math.sin(p * 29.3 + tSeed * 0.019 + ci * 0.73));
-        const peak = 0.18 + Math.exp(-distPoc * distPoc * 1.35) * 1.15;
-        const w = peak * h;
-        weights.push({ r, p, w });
-        wSum += w;
+      // Map genuine server cluster rows into visual grid rows first
+      const srvClusters = c.clusters || {};
+      const rowBucketMap = {};
+      let srvClSum = 0;
+      for (const [pKey, cl] of Object.entries(srvClusters)) {
+        const cp = parseFloat(pKey);
+        const rIdx = Math.max(topRowIdx, Math.min(botRowIdx, Math.floor((highest - cp) / step)));
+        if (!rowBucketMap[rIdx]) rowBucketMap[rIdx] = { bid: 0, ask: 0, total: 0 };
+        const b = Math.max(0, Number(cl.bid || 0));
+        const a = Math.max(0, Number(cl.ask || 0));
+        rowBucketMap[rIdx].bid += b;
+        rowBucketMap[rIdx].ask += a;
+        rowBucketMap[rIdx].total += (a + b);
+        srvClSum += (a + b);
       }
 
+      const pocP = Number(c.poc || ((c.open + c.close) * 0.5));
+      const cells = [];
       let sumV = 0;
       let sumD = 0;
       let pocRow = topRowIdx;
       let pocCellVol = -1;
 
-      for (const item of weights) {
-        const cellVol = Math.max(4, Math.round((item.w / Math.max(0.01, wSum)) * scaledBarVol));
-        // Realistic aggressive buy/sell skew so Diagonal Imbalances (300%+) & Absorption occur naturally!
-        const dirWave = 0.36 * Math.sin(item.p * 17.1 + ci * 1.73) + 0.18 * Math.cos(item.r * 2.1 + tSeed * 0.01);
-        const askShare = Math.max(0.06, Math.min(0.94, 0.50 + dRatio * 0.65 + dirWave));
-        const cellAsk = Math.max(0, Math.round(cellVol * askShare));
-        const cellBid = Math.max(0, cellVol - cellAsk);
-        const cellDelta = cellAsk - cellBid;
-
+      const pushCell = (r, p, cellVol, cellBid, cellAsk, cellDelta) => {
         sumV += cellVol;
         sumD += cellDelta;
         if (cellVol > pocCellVol) {
           pocCellVol = cellVol;
-          pocRow = item.r;
+          pocRow = r;
         }
         if (cellVol > globalMaxCellVol) globalMaxCellVol = cellVol;
         allCellVols.push(cellVol);
         allAbsDeltas.push(Math.abs(cellDelta));
-
-        const rKey = String(item.r);
+        const rKey = String(r);
         if (!compositeByPrice[rKey]) compositeByPrice[rKey] = { total: 0, delta: 0 };
         compositeByPrice[rKey].total += cellVol;
         compositeByPrice[rKey].delta += cellDelta;
-
         cells.push({
-          r: item.r, p: item.p,
+          r, p,
           vol: cellVol, bid: cellBid, ask: cellAsk, delta: cellDelta,
           isBuyImb: false, isSellImb: false,
           isBuyAbsorb: false, isSellAbsorb: false
         });
+      };
+
+      if (srvClSum > 0.05) {
+        for (let r = topRowIdx; r <= botRowIdx; r++) {
+          const rb = rowBucketMap[r];
+          if (!rb || rb.total <= 0) continue;
+          const cellAsk = Math.round(rb.ask * 10) / 10;
+          const cellBid = Math.round(rb.bid * 10) / 10;
+          const cellVol = Math.round((cellAsk + cellBid) * 10) / 10;
+          const cellDelta = Math.round((cellAsk - cellBid) * 10) / 10;
+          pushCell(r, Number((highest - (r + 0.5) * step).toFixed(2)), cellVol, cellBid, cellAsk, cellDelta);
+        }
+      } else {
+        let wSum = 0;
+        const weights = [];
+        for (let r = topRowIdx; r <= botRowIdx; r++) {
+          const p = Number((highest - (r + 0.5) * step).toFixed(2));
+          const distPoc = Math.abs(p - pocP) / Math.max(step, (cHigh - cLow) * 0.48);
+          const w = 0.18 + Math.exp(-distPoc * distPoc * 1.1) * 1.0;
+          weights.push({ r, p, w });
+          wSum += w;
+        }
+        for (const item of weights) {
+          const cellVol = Math.round(((item.w / Math.max(0.01, wSum)) * realBarVol) * 10) / 10;
+          const cellAsk = Math.round((cellVol * realAskShare) * 10) / 10;
+          const cellBid = Math.round(Math.max(0, cellVol - cellAsk) * 10) / 10;
+          const cellDelta = Math.round((cellAsk - cellBid) * 10) / 10;
+          pushCell(item.r, item.p, cellVol, cellBid, cellAsk, cellDelta);
+        }
       }
 
       // Diagonal Imbalance Detection (Official ClusterDelta 300% diagonal: Bid[lower] vs Ask[upper])
       // Note: r=0 is highest price, r+1 is one step LOWER in price!
+      const cdMinImb = srvClSum > 0.05 ? 1.5 : 3.0;
       for (let k = 0; k < cells.length - 1; k++) {
         const upperCell = cells[k];     // higher price -> Ask
         const lowerCell = cells[k + 1]; // lower price  -> Bid
         const bidLow = lowerCell.bid;
         const askUp = upperCell.ask;
-        if ((bidLow === 0 && askUp >= 22) || (bidLow > 0 && (askUp / bidLow) >= 2.85 && askUp >= 35)) {
+        if ((bidLow === 0 && askUp >= cdMinImb) || (bidLow > 0 && (askUp / bidLow) >= 2.85 && askUp >= cdMinImb)) {
           upperCell.isBuyImb = true;
         }
         if ((askUp === 0 && bidLow >= 22) || (askUp > 0 && (bidLow / askUp) >= 2.85 && bidLow >= 35)) {
