@@ -7540,6 +7540,11 @@ class OrderFlowEngine:
                 ft["closed"] = True
                 ft["closed_ts"] = int(now)
                 ft_changed = True
+                try:
+                    if hasattr(self, "adaptive_risk_engine") and self.adaptive_risk_engine is not None:
+                        self.adaptive_risk_engine.record_trade_outcome(-1.0, now_ts=now)
+                except Exception:
+                    pass
             elif hit_tp2:
                 raw_pips = ((tp2_p - ent) * 10.0) if is_buy else ((ent - tp2_p) * 10.0)
                 ft["net_pips"] = round(raw_pips - 2.7, 1)
@@ -7547,6 +7552,11 @@ class OrderFlowEngine:
                 ft["closed"] = True
                 ft["closed_ts"] = int(now)
                 ft_changed = True
+                try:
+                    if hasattr(self, "adaptive_risk_engine") and self.adaptive_risk_engine is not None:
+                        self.adaptive_risk_engine.record_trade_outcome(float(ft.get("rr_ratio", 2.0) or 2.0), now_ts=now)
+                except Exception:
+                    pass
             elif age_s > 14400.0:  # 4h paper timeout
                 raw_pips = ((p - ent) * 10.0) if is_buy else ((ent - p) * 10.0)
                 ft["net_pips"] = round(raw_pips - 2.7, 1)
@@ -7555,34 +7565,84 @@ class OrderFlowEngine:
                 ft["closed_ts"] = int(now)
                 ft_changed = True
 
-        # Log new forward-test trade when Grade A+ or A triggers (cooldown 15 min)
-        sig_act = self.precision_panel.get("signal", "WAIT")
-        sig_grade = self.precision_panel.get("grade", "NO TRADE")
-        if sig_act in ("BUY", "SELL") and sig_grade in ("A+", "A") and (now - self._last_precision_signal_ts >= 900.0):
+        # v147.0: Log forward-test trade AND emit official AI Precision signal to Rekod Signal & Charts (cooldown 15 min)
+        sig_act = str(self.precision_panel.get("signal", "WAIT") or "WAIT").upper()
+        sig_grade = str(self.precision_panel.get("grade", "NO TRADE") or "NO TRADE")
+        is_a_plus = ("A+" in sig_grade)
+        is_a_qual = is_a_plus or (sig_grade == "A") or sig_grade.startswith("A ")
+        if sig_act in ("BUY", "SELL") and is_a_qual and (now - self._last_precision_signal_ts >= 900.0):
             has_open_same = any((not t.get("closed")) and t.get("direction") == sig_act for t in self.forward_test_trades)
             if not has_open_same:
                 self._last_precision_signal_ts = now
                 half_sp = max(0.25, float(self.spread or 0.50) * 0.5)
                 slip = 0.20
                 filled = round(p + half_sp + slip, 2) if sig_act == "BUY" else round(p - half_sp - slip, 2)
+                ent_p = round(float(self.precision_panel.get("entry", p) or p), 2)
+                sl_p_ai = round(float(self.precision_panel.get("stop_loss", 0.0) or 0.0), 2)
+                tp1_ai = round(float(self.precision_panel.get("tp1", 0.0) or 0.0), 2)
+                tp2_ai = round(float(self.precision_panel.get("tp2", 0.0) or 0.0), 2)
+                tp3_ai = round(float(self.precision_panel.get("tp3", 0.0) or 0.0), 2)
+                sl_dist_ai = max(1.0, abs(ent_p - sl_p_ai)) if sl_p_ai > 100.0 else 2.5
+                sl_pips_ai = round(sl_dist_ai * 10.0, 1)
+                tp_dir = 1.0 if sig_act == "BUY" else -1.0
+                conf_ai = int(self.precision_panel.get("confidence", 0) or 0)
+                rr_ai = float(self.precision_panel.get("rr_ratio", 2.0) or 2.0)
+                strat_full = str(self.precision_panel.get("active_strategy_name", "HYBRID PRECISION") or "HYBRID PRECISION")
+                strat_short = strat_full.split("—")[-1].strip() if "—" in strat_full else strat_full
+                grade_tag = "A+" if is_a_plus else "A"
+
                 self.forward_test_trades.append({
                     "id": f"ft_{now_ms}",
                     "opened_ts": int(now),
                     "direction": sig_act,
                     "grade": sig_grade,
-                    "confidence": self.precision_panel.get("confidence", 0),
-                    "entry": p,
+                    "strategy": strat_full,
+                    "confidence": conf_ai,
+                    "entry": ent_p,
                     "entry_filled": filled,
-                    "stop_loss": self.precision_panel.get("stop_loss", 0.0),
-                    "tp1": self.precision_panel.get("tp1", 0.0),
-                    "tp2": self.precision_panel.get("tp2", 0.0),
-                    "tp3": self.precision_panel.get("tp3", 0.0),
-                    "rr_ratio": self.precision_panel.get("rr_ratio", 2.0),
+                    "stop_loss": sl_p_ai,
+                    "tp1": tp1_ai,
+                    "tp2": tp2_ai,
+                    "tp3": tp3_ai,
+                    "rr_ratio": rr_ai,
                     "closed": False,
                     "outcome": "OPEN",
                     "net_pips": 0.0,
                 })
                 ft_changed = True
+
+                # Emit official signal into Rekod Signal, Chart Drawings & Toast/Audio Alerts!
+                if sl_p_ai > 100.0 and tp2_ai > 100.0:
+                    ai_sig = {
+                        "id": f"aip_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🧠 [AI PRECISION {grade_tag}] {strat_short} ({conf_ai}/100)",
+                        "trigger": f"ENGINE 8/9 {sig_grade} • {strat_full} • R:R 1:{rr_ai:.1f} • SL {int(sl_pips_ai)}p",
+                        "direction": sig_act,
+                        "price": ent_p,
+                        "sl": sl_p_ai,
+                        "initial_sl": sl_p_ai,
+                        "sl_pips": sl_pips_ai,
+                        "tp1": tp1_ai,
+                        "tp2": tp2_ai,
+                        "tp3": tp3_ai,
+                        "tp4": round(ent_p + tp_dir * sl_dist_ai * 4.0, 2),
+                        "tp5": round(ent_p + tp_dir * sl_dist_ai * 5.0, 2),
+                        "zone": f"{self.precision_panel.get('market_regime_label', 'PRECISION')} | {self.precision_panel.get('entry_zone', '')}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sig_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🧠 [AI {grade_tag} {sig_act}] {conf_ai}/100",
+                        "module_tier": "AI_PRECISION_A+" if is_a_plus else "AI_PRECISION_A",
+                        "confidence": conf_ai,
+                        "rr_ratio": rr_ai,
+                        "active_strategy_name": strat_full,
+                        "entry_zone": self.precision_panel.get("entry_zone", ""),
+                        "invalidation_conditions": self.precision_panel.get("invalidation_conditions", ""),
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(ai_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
         if ft_changed:
             self._save_forward_test_journal()
 
