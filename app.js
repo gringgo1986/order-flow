@@ -108,8 +108,12 @@ class App {
     if (this.bookmap && this.bookmap.setTimeframe) this.bookmap.setTimeframe(this.currentTimeframe);
     if (this.footprint && this.footprint.setTimeframe) this.footprint.setTimeframe(this.currentTimeframe);
 
-    // Pre-load deep 1,000 historical candles for user's locked timeframe
+    // Pre-load historical candles for user's locked timeframe + v139.1 silent 1-shot all-TF prefetch bundle (<5ms switches!)
     this.loadHistoricalCandles(this.currentTimeframe);
+    setTimeout(() => this._prefetchAllTimeframesBundle(false), 900);
+    setInterval(() => {
+      if (!this.isPageHidden) this._prefetchAllTimeframesBundle(false);
+    }, 210000);
     // Initialize user authentication & admin status
     this.initAuthAndAdmin();
 
@@ -131,6 +135,7 @@ class App {
       this.needsRedraw = true;
       this._hfPollCount = 1; // Triggers initial=true on next HF poll cycle
       this.loadHistoricalCandles(this.currentTimeframe || 'M1');
+      setTimeout(() => this._prefetchAllTimeframesBundle(true), 600);
       if (!window.location.hostname.endsWith('.hf.space') && (!this.ws || this.ws.readyState !== WebSocket.OPEN)) {
         this._connectWebSocket();
       }
@@ -1237,14 +1242,10 @@ class App {
           this.footprint.setTimeframe(tf);
         }
         
-        // v128.0: Load device-isolated candles directly via read-only /api/history?tf=... (zero global server TF tug-of-war!)
+        // v128.0 + v139.1: Load device-isolated candles via Turbo Zero-Wait cache (single render inside applyCandles — zero double-render!)
         try {
           this.showToast(`Timeframe peranti: ${tf}`);
           await this.loadHistoricalCandles(tf);
-          if (this.latestSnapshot) {
-            try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
-            try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
-          }
         } catch (e) {
           console.error('[TF Error]', e);
         }
@@ -1766,6 +1767,12 @@ class App {
           b.classList.toggle('active', b.dataset.step === '0.50');
         });
       }
+      // v139.1: If active TF was pre-fetched in lite OHLC mode, silently hydrate full clusters now!
+      const cdTf = String(this.currentTimeframe || 'M1').toUpperCase();
+      const cdCached = this._tfCandleCache && this._tfCandleCache[cdTf];
+      if (!cdCached || !cdCached.hasClusters) {
+        this.loadHistoricalCandles(cdTf);
+      }
 
     } else if (view === 'footprint') {
       this.bookmapCanvas.style.display = 'none';
@@ -1793,6 +1800,12 @@ class App {
         if (this.latestSnapshot) {
           this.footprint.render(this.latestSnapshot);
         }
+      }
+      // v139.1: If active TF was pre-fetched in lite OHLC mode, silently hydrate full clusters now!
+      const fpTf = String(this.currentTimeframe || 'M1').toUpperCase();
+      const fpCached = this._tfCandleCache && this._tfCandleCache[fpTf];
+      if (!fpCached || !fpCached.hasClusters) {
+        this.loadHistoricalCandles(fpTf);
       }
     } else if (view === 'candlestick') {
       const viewport = document.getElementById('chartViewport');
@@ -3024,12 +3037,47 @@ class App {
     requestAnimationFrame(loop);
   }
 
+  async _prefetchAllTimeframesBundle(force = false) {
+    if (this._tfBundleInFlight) return;
+    const nowMs = Date.now();
+    if (!force && this._lastTfBundleTs && (nowMs - this._lastTfBundleTs) < 90000) return;
+    this._tfBundleInFlight = true;
+    try {
+      const res = await fetch('/api/history_bundle?limit=150');
+      if (!res.ok) return;
+      const data = await res.json();
+      const tfs = data && data.timeframes;
+      if (!tfs || typeof tfs !== 'object') return;
+      if (!this._tfCandleCache) this._tfCandleCache = {};
+      const stamp = Date.now();
+      for (const [tfKey, bars] of Object.entries(tfs)) {
+        if (!Array.isArray(bars) || bars.length === 0) continue;
+        const tfU = String(tfKey).toUpperCase();
+        const existing = this._tfCandleCache[tfU];
+        // Never downgrade a fresh full-cluster cache to lite OHLC if existing is still current!
+        const newLastT = Number(bars[bars.length - 1].time || 0);
+        const oldLastT = (existing && Array.isArray(existing.candles) && existing.candles.length > 0)
+          ? Number(existing.candles[existing.candles.length - 1].time || 0) : 0;
+        if (existing && existing.hasClusters && oldLastT >= newLastT && (stamp - existing.ts) < 120000) {
+          continue;
+        }
+        this._tfCandleCache[tfU] = { ts: stamp, candles: bars, hasClusters: false };
+      }
+      this._lastTfBundleTs = stamp;
+    } catch (e) {
+      // Silent background prefetch — never disturb UI
+    } finally {
+      this._tfBundleInFlight = false;
+    }
+  }
+
   async loadHistoricalCandles(tf) {
     const activeTf = String(tf || this.currentTimeframe || 'M1').toUpperCase();
     const mySeq = ++this._tfSwitchSeq;
-    const ttlMap = { M1: 15000, M5: 30000, M15: 60000, M30: 90000, H1: 180000, H4: 300000, H8: 300000, D1: 450000 };
-    const ttlMs = ttlMap[activeTf] || 60000;
+    const ttlMap = { M1: 20000, M5: 45000, M15: 90000, M30: 120000, H1: 240000, H4: 360000, H8: 360000, D1: 480000 };
+    const ttlMs = ttlMap[activeTf] || 90000;
     const nowMs = Date.now();
+    const needsClusters = (this.currentView === 'footprint' || this.currentView === 'clusterdelta');
 
     const applyCandles = (bars) => {
       if (!Array.isArray(bars) || bars.length === 0) return;
@@ -3048,26 +3096,45 @@ class App {
       }
       if (window.tradingViewChartManager) window.tradingViewChartManager.setHistoricalData(bars);
       this._updateReplayHUD();
+      // v139.1: Render ONLY the currently visible module (eliminates hidden-canvas overhead & double-render!)
       if (this.latestSnapshot) {
-        try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
-        try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
+        const curV = this.currentView;
+        if (this.bookmap && (curV === 'bookmap' || curV === 'split')) {
+          try { this.bookmap.render(this.latestSnapshot); } catch (e) {}
+        }
+        if (this.footprint && curV !== 'bookmap') {
+          try { this.footprint.render(this.latestSnapshot); } catch (e) {}
+        }
       }
     };
 
-    // 1. INSTANT (< 5ms) Browser RAM Cache Hit — v138.1: ONLY if latest cached bar is STILL in current timeframe period!
+    // 1. INSTANT (< 3ms) Browser RAM Cache Hit + Smart 1-Bar Rollover (still 100% blocks overnight >=2-bar stale gaps!)
     const tfSecMapJS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
     const tfSecNow = tfSecMapJS[activeTf] || 3600;
     const curBucketSec = Math.floor(Date.now() / 1000 / tfSecNow) * tfSecNow;
     const cached = this._tfCandleCache && this._tfCandleCache[activeTf];
     if (cached && Array.isArray(cached.candles) && cached.candles.length > 0) {
       const lastCachedTs = Number(cached.candles[cached.candles.length - 1].time || 0);
-      const isPeriodFresh = lastCachedTs >= curBucketSec;
-      if (isPeriodFresh) {
+      const barsBehind = Math.floor((curBucketSec - lastCachedTs) / tfSecNow);
+      if (barsBehind <= 0) {
         applyCandles(cached.candles);
-        if ((nowMs - cached.ts) < ttlMs) {
-          return; // Fresh cache in current period — zero network wait!
+        if ((nowMs - cached.ts) < ttlMs && (!needsClusters || cached.hasClusters)) {
+          return; // 0ms network wait! Instant TradingView-speed TF switch!
+        }
+      } else if (barsBehind === 1) {
+        // Just crossed into the brand-new candle period: immediately roll over a live bar (<3ms) while silently syncing!
+        const liveP = Number((this.latestSnapshot && (this.latestSnapshot.last_price || this.latestSnapshot.bid)) || 0);
+        if (liveP > 100) {
+          const rolled = [...cached.candles, {
+            time: curBucketSec, open: liveP, high: liveP, low: liveP, close: liveP,
+            volume: 10.0, buy_vol: 5.0, sell_vol: 5.0, delta: 0.0, poc: liveP, clusters: {}
+          }];
+          applyCandles(rolled);
+        } else {
+          applyCandles(cached.candles);
         }
       }
+      // If barsBehind >= 2 (e.g. overnight wake from sleep): skip stale paint & fetch clean continuous bars from server!
     }
 
     // 2. Abort any older in-flight TF fetch (prevents rapid-click race conditions!)
@@ -3079,14 +3146,15 @@ class App {
 
     try {
       const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
-      const res = await fetch(`/api/history?limit=180&tf=${activeTf}`, fetchOpts);
+      const liteFlag = needsClusters ? 0 : 1;
+      const res = await fetch(`/api/history?limit=180&tf=${activeTf}&lite=${liteFlag}`, fetchOpts);
       if (!res.ok) return;
       const data = await res.json();
       if (data && Array.isArray(data.candles) && data.candles.length > 0) {
         const newestTs = Number(data.candles[data.candles.length - 1].time || 0);
         if (!this._tfCandleCache) this._tfCandleCache = {};
         if (newestTs >= curBucketSec) {
-          this._tfCandleCache[activeTf] = { ts: Date.now(), candles: data.candles };
+          this._tfCandleCache[activeTf] = { ts: Date.now(), candles: data.candles, hasClusters: !liteFlag };
         }
         // Only paint if user hasn't already switched to another timeframe!
         if (mySeq === this._tfSwitchSeq && String(this.currentTimeframe || 'M1').toUpperCase() === activeTf) {
