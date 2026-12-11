@@ -26,6 +26,7 @@ import market_regime_engine as regime_engine
 from ofi_engine import OrderFlowImbalanceEngine
 import vwap_pullback_engine as vwap_pb_engine
 import structural_breakout_engine as bo_engine
+from liquidity_absorption_engine import LiquidityAbsorptionEngine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -178,6 +179,8 @@ class OrderFlowEngine:
             "entry": 0.0, "sl": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0, "rr": 0.0, "atr14": 0.0,
             "levels": {}, "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.absorption_engine = LiquidityAbsorptionEngine()
+        self.liquidity_absorption_state: Dict[str, Any] = self.absorption_engine.get_snapshot()
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -344,6 +347,8 @@ class OrderFlowEngine:
         try:
             if hasattr(self, "ofi_engine") and self.ofi_engine is not None:
                 self.ofi_engine.record_execution(p, v, is_buy, ts_ms / 1000.0)
+            if hasattr(self, "absorption_engine") and self.absorption_engine is not None:
+                self.absorption_engine.record_execution(p, v, is_buy)
         except Exception:
             pass
         self.cvd_history.append({
@@ -639,6 +644,13 @@ class OrderFlowEngine:
                         l2_asks=l2_asks,
                         best_bid=float(self.current_bid or 0.0),
                         best_ask=float(self.current_ask or 0.0),
+                        mid_price=ref_mid,
+                        now_ts=self._last_l2_ok_ts,
+                    )
+                if hasattr(self, "absorption_engine") and self.absorption_engine is not None:
+                    self.absorption_engine.update_l2_replenishment(
+                        l2_bids=l2_bids,
+                        l2_asks=l2_asks,
                         mid_price=ref_mid,
                         now_ts=self._last_l2_ok_ts,
                     )
@@ -7398,6 +7410,25 @@ class OrderFlowEngine:
         except Exception as _e4_err:
             pass
 
+        # 4d. ENGINE 5: Liquidity Absorption Reversal (Bookmap + Footprint + L2 Replenishment + S/R + Closed Structure)
+        try:
+            if hasattr(self, "absorption_engine") and self.absorption_engine is not None:
+                self.liquidity_absorption_state = self.absorption_engine.evaluate(
+                    m5_closed=m5_closed,
+                    live_price=p,
+                    bookmap_intel=self.bookmap_intel,
+                    footprint_intel=self.footprint_intel,
+                    ofi_state=getattr(self, "ofi_state", None),
+                    regime_state=self.market_regime,
+                    structural_levels=(getattr(self, "structural_breakout_state", None) or {}).get("levels") or {},
+                    snr_zones=getattr(self, "snr_valid_zones", None) or [],
+                    vwap_info={"vwap": float(self.current_vwap or 0.0)},
+                    is_backtest=False,
+                    now_ts=now,
+                )
+        except Exception as _e5_err:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -7415,6 +7446,7 @@ class OrderFlowEngine:
             ofi_state=getattr(self, "ofi_state", None),
             vwap_pullback=getattr(self, "vwap_pullback_state", None),
             structural_breakout=getattr(self, "structural_breakout_state", None),
+            liquidity_absorption=getattr(self, "liquidity_absorption_state", None),
             utc_ts=now,
         )
 
@@ -8778,6 +8810,7 @@ class OrderFlowEngine:
             "ofi_state": getattr(self, "ofi_state", {}),
             "vwap_pullback_state": getattr(self, "vwap_pullback_state", {}),
             "structural_breakout_state": getattr(self, "structural_breakout_state", {}),
+            "liquidity_absorption_state": getattr(self, "liquidity_absorption_state", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
