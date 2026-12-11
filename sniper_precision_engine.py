@@ -534,6 +534,7 @@ def evaluate_precision_setup(
     ofi_state: Optional[Dict[str, Any]] = None,
     vwap_pullback: Optional[Dict[str, Any]] = None,
     structural_breakout: Optional[Dict[str, Any]] = None,
+    liquidity_absorption: Optional[Dict[str, Any]] = None,
     utc_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
@@ -880,6 +881,7 @@ def evaluate_precision_setup(
         "ofi_state": ofi_state or {},
         "vwap_pullback": vwap_pullback or {},
         "structural_breakout": structural_breakout or {},
+        "liquidity_absorption": liquidity_absorption or {},
         "h1_bias": h1["bias"],
         "m15_liquidity": m15["liquidity_state"],
         "m5_structure": m5["structure"],
