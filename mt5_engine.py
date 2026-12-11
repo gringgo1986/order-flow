@@ -5587,19 +5587,22 @@ class OrderFlowEngine:
         if has_same_dir_live_risk:
             return False
 
-        # 2. One Active Signal Per Zone Lockout + Anti-Cluster Price Radius Shield (±$4.00 for 20 minutes)
-        for s in self.bookmap_signals[-30:]:
+        # 2. One Active Signal Per Zone Lockout + Strict 15-Min Anti-Duplicate Zone & ±$4.50 Radius Shield (v140.5)
+        zone_base = str(zone_name or "").split("•")[0].strip().upper()
+        for s in self.bookmap_signals[-40:]:
             s_dir = s.get("direction")
             s_status = s.get("status", "ACTIVE")
             s_ts = float(s.get("timestamp") or 0)
             s_price = float(s.get("price") or 0)
-            s_zone = s.get("zone", "")
+            s_zone = str(s.get("zone", "") or "")
+            s_zone_base = s_zone.split("•")[0].strip().upper()
 
-            if s_zone == zone_name and s_status in ("ACTIVE", "BE_HIT", "TP1_HIT"):
-                return False
+            if s_dir == direction and zone_base and zone_base != "STRUKTUR PASARAN" and s_zone_base == zone_base:
+                if s_status in ("ACTIVE", "BE_HIT", "TP1_HIT") or (now - s_ts < 900.0):
+                    return False
 
-            # Block multiple signals in the same direction within ±$4.00 (40 pips) for 20 minutes (1200s)
-            if s_dir == direction and abs(s_price - price) <= 4.00:
+            # Block multiple signals in the same direction within ±$4.50 (45 pips) for 20 minutes (1200s) regardless of status
+            if s_dir == direction and abs(s_price - price) <= 4.50:
                 if s_status in ("ACTIVE", "BE_HIT") or (now - s_ts < 1200.0):
                     return False
 
@@ -6965,21 +6968,29 @@ class OrderFlowEngine:
                     or (cur_c is not None and abs(float(cur_c.get("delta", 0.0))) >= 16.0)
                 )
 
-                # v136.1 Fix #2: Standalone LILIN SNR strictly requires DOM✓ (100% WR / +600p with DOM✓ vs 0% WR / -160p with DOM✗!)
+                # v140.5 Fix #3: ALL Tier 4 modules (LILIN_SNR, FOOTPRINT, CLUSTER) MUST align with Macro Trend (H1+H4)!
+                # Blocks counter-trend Tier 4 BUY/SELL losses (41.7% WR); only Tier A+/S+/S++ allowed for major reversals.
+                tier4_trend_ok = (not is_counter_macro)
+
+                # v136.1 + v140.5 Fix #3: Standalone LILIN SNR strictly requires DOM✓ + Fresh + WITH Macro Trend!
                 lilin_sniper_ok = (
-                    mods["lilin"]["pass"]
+                    tier4_trend_ok
+                    and mods["lilin"]["pass"]
                     and mods["lilin"].get("is_fresh", False)
                     and (not mods["lilin"].get("counter_trend", False))
                     and mods["dom"]["pass"]
                 )
-                # Rule B: Outside SNR (STRUKTUR PASARAN), CLUSTER & FOOTPRINT MUST align with Macro Trend!
-                no_snr_trend_ok = (not is_counter_macro) or mods["lilin"]["pass"]
 
-                # v136.1 Fix #1: FOOTPRINT strictly requires DOM✓ AND (Trapped/Iceberg [60% WR] OR Big Print/IMB confirmed by Bookmap BM✓!)
-                # Eliminates standalone Big Print BM✗ (27.3% WR, -180p) and Footprint DOM✗ (33.3% WR, -185p).
-                fp_trapped_ok = no_snr_trend_ok and fp_trapped and mods["dom"]["pass"]
+                # v140.5 Fix #1: FOOTPRINT Trapped/Iceberg strictly requires WITH Macro Trend + DOM✓ + (HTF SNR LN✓ OR Bookmap BM✓)!
+                # Eliminates random Trapped/Iceberg in STRUKTUR PASARAN (28.6% WR in 48-trade live audit).
+                fp_trapped_ok = (
+                    tier4_trend_ok
+                    and fp_trapped
+                    and mods["dom"]["pass"]
+                    and (mods["lilin"]["pass"] or mods["bookmap"]["pass"])
+                )
                 fp_bm_confirmed_ok = (
-                    no_snr_trend_ok
+                    tier4_trend_ok
                     and mods["footprint"]["pass"]
                     and mods["dom"]["pass"]
                     and mods["bookmap"]["pass"]
@@ -6992,10 +7003,10 @@ class OrderFlowEngine:
                     mod_tier = "FOOTPRINT"
                 elif fp_bm_confirmed_ok:
                     mod_tier = "FOOTPRINT"
-                elif no_snr_trend_ok and cl_absorb:
-                    # Cluster Delta Absorption
+                elif tier4_trend_ok and cl_absorb and mods["dom"]["pass"]:
+                    # v140.5 Fix #2: CLUSTER Delta Absorption strictly requires DOM✓ + WITH Macro Trend (100% WR on CL DOM✓!)
                     mod_tier = "CLUSTER"
-                elif no_snr_trend_ok and cl_strong and mods["dom"]["pass"]:
+                elif tier4_trend_ok and cl_strong and mods["dom"]["pass"]:
                     mod_tier = "CLUSTER"
                 # Note (v130.0): Standalone DOM IMBALANCE in STRUKTUR PASARAN REMOVED!
                 # DOM stays active as Module #5 confirmation & Veto Shield for all 4 real modules.
