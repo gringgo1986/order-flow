@@ -62,11 +62,11 @@ class App {
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
       if (mode === 'SNIPER') {
-        if (tier) return tier === 'SNIPER_S++';
-        return t.includes('SNIPER S++') || idStr.startsWith('snp_');
+        if (tier) return tier === 'SNIPER_S++' || tier === 'AI_PRECISION_A+';
+        return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
-      if (tier) return ['SNIPER_S++', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -6013,9 +6013,14 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         if (!this.signalsList.some(sig => sig.id === bs.id)) {
           let sigType = bs.type;
           const isSniperId = String(bs.id || '').startsWith('snp_') || String(bs.module_tier || '').toUpperCase() === 'SNIPER_S++';
+          const isAiPrecId = String(bs.id || '').startsWith('aip_') || String(bs.module_tier || '').toUpperCase().startsWith('AI_PRECISION');
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
-          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
+          } else if (isAiPrecId) {
+            if (!sigType || !sigType.includes('AI PRECISION')) {
+              sigType = `🧠 [AI PRECISION] ${bs.active_strategy_name || bs.zone || 'INSTITUTIONAL'}`;
+            }
+          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
             if (bs.zone) {
               sigType = `🎯 [BOOKMAP] ${bs.zone}`;
             } else if (sigType) {
@@ -6023,7 +6028,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             } else {
               sigType = `🎯 [BOOKMAP] DEMAND/SUPPLY`;
             }
-          } else if (!sigType.startsWith('💎') && !sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
+          } else if (!sigType.startsWith('🧠') && !sigType.startsWith('💎') && !sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
             sigType = `🎯 ${sigType}`;
           }
           this.addSignal({
