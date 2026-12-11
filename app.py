@@ -1708,6 +1708,23 @@ def swing_endpoint():
         "backtest_2yr": bt_rpt,
     }
 
+@app.get("/api/chart_patterns")
+def chart_patterns_endpoint():
+    """v151.0: Institutional Chart Patterns (Double Top M / Double Bottom W / Quasimodo QM / H&S) + 2-Year Backtest"""
+    rpt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backtest_chart_patterns_2yr_report.json")
+    bt_rpt = None
+    if os.path.exists(rpt_path):
+        try:
+            with open(rpt_path, "r", encoding="utf-8") as f:
+                bt_rpt = json.load(f)
+        except Exception:
+            bt_rpt = None
+    return {
+        "status": "success",
+        "chart_patterns": getattr(engine, "chart_patterns_by_tf", {}),
+        "backtest_2yr": bt_rpt,
+    }
+
 @app.get("/api/validation_report")
 def validation_report_endpoint():
     """v146.0: ENGINE 11 — Quantitative Validation Report (OOS, Walk-Forward, Monte Carlo, Stress Test)"""
