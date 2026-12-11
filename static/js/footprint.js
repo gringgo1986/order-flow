@@ -75,6 +75,7 @@ class FootprintRenderer {
     this.csShowEqhl = false;
     this.csShowSweeps = true; // v129.5 Pilihan A: Institutional Liquidity Pools (PDH/PDL/Sesi) & Sweeps active in Lilin [4]!
     this.csShowPatterns = true; // v133.4: 6 Institutional HTF Candlestick Patterns strictly on H1, H4, H8 & D1 ONLY!
+    this.csShowChartPatterns = true; // v151.0: Institutional Double Top (M), Double Bottom (W), Quasimodo (QM) & H&S on H1/H4/D1 ONLY!
     this.csVerticalScale = 1.0;
 
     // Deep Historical Buffer (1,000+ bars across timeframes)
@@ -6807,6 +6808,110 @@ class FootprintRenderer {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(pObj.text, bx + tw / 2, by + bh / 2 + 0.5);
+      }
+      ctx.restore();
+    }
+
+    // 9.55. v151.0 INSTITUTIONAL CHART PATTERNS (Double Top M, Double Bottom W, Quasimodo QM, Head & Shoulders — H1/H4/D1 ONLY!)
+    const curTfCp = String(this.timeframe || 'M1').toUpperCase();
+    const cpMap = (snapshot && snapshot.chart_patterns) ? snapshot.chart_patterns : null;
+    const cpList = (cpMap && cpMap[curTfCp] && Array.isArray(cpMap[curTfCp].patterns)) ? cpMap[curTfCp].patterns : [];
+    if ((curTfCp === 'H1' || curTfCp === 'H4' || curTfCp === 'D1') && (this.csShowChartPatterns !== false) && cpList.length > 0 && candles.length >= 10) {
+      const findNearestBarIdx = (tSec) => {
+        let bestI = -1, bestD = Infinity;
+        for (let k = 0; k < candles.length; k++) {
+          let ct = Number(candles[k].time || 0);
+          if (ct > 10000000000) ct = Math.floor(ct / 1000);
+          const d = Math.abs(ct - tSec);
+          if (d < bestD) { bestD = d; bestI = k; }
+        }
+        return bestI;
+      };
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
+      ctx.clip();
+
+      for (const cp of cpList.slice(0, 3)) {
+        const isBuyP = (cp.direction === 'BUY');
+        const colP = isBuyP ? '#38bdf8' : '#f472b6';
+        const pts = (cp.points || []).map(pt => {
+          const bi = findNearestBarIdx(Number(pt.time || 0));
+          return bi >= 0 ? { x: getBarX(bi), y: pToY(Number(pt.price || 0)), tag: pt.tag, price: pt.price } : null;
+        }).filter(Boolean);
+        if (pts.length < 3) continue;
+
+        // 1. Draw crisp connecting structural zigzag (M / W / QM / H&S)
+        ctx.strokeStyle = colP;
+        ctx.globalAlpha = 0.88;
+        ctx.lineWidth = 1.65;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
+        ctx.stroke();
+
+        // Draw pivot dots + micro labels (LS, HEAD, T1, T2, NECK)
+        ctx.font = 'bold 7px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        for (const pt of pts) {
+          ctx.fillStyle = colP;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(pt.tag || '', pt.x, pt.y + (isBuyP ? 10 : -8));
+        }
+
+        // 2. Draw dotted Neckline / CHOCH line extending rightwards
+        const yNeck = Math.round(pToY(Number(cp.neckline || 0))) + 0.5;
+        const xStart = Math.max(2, pts[0].x);
+        const xEnd = Math.min(chartW - 4, getBarX(candles.length - 1) + slotW * 2);
+        if (yNeck > mainChartTop + 2 && yNeck < mainChartBottom - 2 && xEnd > xStart) {
+          ctx.strokeStyle = '#facc15';
+          ctx.globalAlpha = 0.72;
+          ctx.lineWidth = 1.0;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(xStart, yNeck);
+          ctx.lineTo(xEnd, yNeck);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // 3. Draw Retest Entry Zone box (QM Shoulder / Neckline Retest)
+        const zTopY = Math.max(mainChartTop + 2, pToY(Number(cp.zone_high || 0)));
+        const zBotY = Math.min(mainChartBottom - 2, pToY(Number(cp.zone_low || 0)));
+        const boIdx = findNearestBarIdx(Number(cp.break_time || 0));
+        const zxL = Math.max(2, boIdx >= 0 ? getBarX(boIdx) : pts[pts.length - 1].x);
+        const zxW = Math.max(18, xEnd - zxL);
+        if (zBotY > zTopY + 1) {
+          ctx.fillStyle = cp.in_zone_now ? 'rgba(250, 204, 21, 0.20)' : (isBuyP ? 'rgba(56, 189, 248, 0.13)' : 'rgba(244, 114, 182, 0.13)');
+          ctx.globalAlpha = 1.0;
+          ctx.fillRect(zxL, zTopY, zxW, zBotY - zTopY);
+          ctx.strokeStyle = cp.in_zone_now ? '#facc15' : colP;
+          ctx.lineWidth = cp.in_zone_now ? 1.5 : 0.9;
+          ctx.strokeRect(zxL + 0.5, zTopY + 0.5, zxW - 1, Math.max(3, zBotY - zTopY - 1));
+        }
+
+        // 4. Crisp Pattern Badge
+        const badgeTxt = `${cp.label} ${cp.in_zone_now ? '⚡RETEST READY' : (cp.status === 'CONFIRMED_RETEST' ? '✓SAH' : '(RETEST)')}`;
+        ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        const bw = Math.ceil(ctx.measureText(badgeTxt).width) + 12;
+        const bh = 14;
+        const midPt = pts[Math.floor(pts.length / 2)];
+        const bx = Math.max(4, Math.min(chartW - bw - 4, Math.round(midPt.x - bw / 2)));
+        const by = Math.max(mainChartTop + 6, Math.min(mainChartBottom - bh - 6, Math.round(midPt.y + (isBuyP ? 16 : -24))));
+        ctx.globalAlpha = 0.94;
+        ctx.fillStyle = isBuyP ? 'rgba(12, 74, 110, 0.94)' : 'rgba(131, 24, 67, 0.94)';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = cp.in_zone_now ? '#facc15' : colP;
+        ctx.lineWidth = 1.0;
+        ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+        ctx.fillStyle = cp.in_zone_now ? '#fde047' : '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeTxt, bx + bw / 2, by + bh / 2 + 0.5);
       }
       ctx.restore();
     }
