@@ -210,6 +210,7 @@ def analyze_m15(m15_closed: List[Dict[str, Any]], live_price: float) -> Dict[str
         return {
             "liquidity_state": "NONE",
             "sweep_dir": "NONE",
+            "sweep_bull": False, "sweep_bear": False,
             "eqh": None, "eql": None,
             "bull_ob": None, "bear_ob": None,
             "bull_fvg": None, "bear_fvg": None,
@@ -531,6 +532,7 @@ def evaluate_precision_setup(
     is_backtest: bool = False,
     market_regime: Optional[Dict[str, Any]] = None,
     ofi_state: Optional[Dict[str, Any]] = None,
+    vwap_pullback: Optional[Dict[str, Any]] = None,
     utc_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
@@ -875,6 +877,7 @@ def evaluate_precision_setup(
         "live_price": p,
         "market_regime": regime_obj,
         "ofi_state": ofi_state or {},
+        "vwap_pullback": vwap_pullback or {},
         "h1_bias": h1["bias"],
         "m15_liquidity": m15["liquidity_state"],
         "m5_structure": m5["structure"],
