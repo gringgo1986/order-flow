@@ -2696,6 +2696,59 @@ class App {
       }
     }
 
+    // v143.0: Update ENGINE 3 VWAP Institutional Trend Pullback Card
+    const vpb = s.vwap_pullback_state || pp.vwap_pullback;
+    if (vpb && vpb.stage) {
+      const sig3 = String(vpb.signal || 'WAIT').toUpperCase();
+      const tr3 = String(vpb.trend || 'NEUTRAL').toUpperCase();
+      let col3 = '#94a3b8';
+      if (sig3 === 'BUY') col3 = '#10b981';
+      else if (sig3 === 'SELL') col3 = '#f43f5e';
+      else if (vpb.stage === 'PULLBACK_WATCHLIST') col3 = '#f59e0b';
+      else if (vpb.stage === 'REGIME_BLOCKED') col3 = '#ef4444';
+
+      const b3 = document.getElementById('precVwapSignalBadge');
+      if (b3) {
+        b3.textContent = sig3 !== 'WAIT' ? `${sig3} (${tr3})` : `WAIT (${tr3})`;
+        b3.style.color = col3;
+        b3.style.background = `${col3}24`;
+        b3.style.border = `1px solid ${col3}`;
+      }
+      const c3 = document.getElementById('precVwapPbCard');
+      if (c3) c3.style.borderColor = `${col3}66`;
+      setEl('precVwapStageTxt', String(vpb.stage || 'SCANNING').replace(/_/g, ' '), col3);
+      setEl('precVwapScoreTxt', `${Number(vpb.score || 0)}/100`, Number(vpb.score || 0) >= 80 ? '#34d399' : '#facc15');
+      setEl(
+        'precVwapLevelsTxt',
+        `${vpb.session || 'SESS'} VWAP: $${Number(vpb.vwap || 0).toFixed(2)} | EMA50: $${Number(vpb.ema50 || 0).toFixed(2)} | EMA200: $${Number(vpb.ema200 || 0).toFixed(2)} | ATR: $${Number(vpb.atr14 || 0).toFixed(2)}`
+      );
+      const pbTxt = vpb.pullback_detected ? `${vpb.pullback_target} (${vpb.rejection_pattern || 'WAIT CLOSE'})` : 'Tiada Pullback Aktif';
+      setEl('precVwapPbRej', pbTxt, vpb.rejection_confirmed ? '#34d399' : (vpb.pullback_detected ? '#facc15' : '#94a3b8'));
+      setEl(
+        'precVwapOfGate',
+        `${vpb.regime_gate || 'OPEN'} • ${vpb.orderflow_confirmed ? '✓ ' : ''}${vpb.orderflow_detail || '--'}`,
+        vpb.orderflow_confirmed ? '#34d399' : '#cbd5e1'
+      );
+      const trPlan = vpb.trailing_plan || {};
+      const riskTxt = Number(vpb.entry || 0) > 100
+        ? `Ent $${Number(vpb.entry).toFixed(2)} | SL $${Number(vpb.sl).toFixed(2)} | TP2 $${Number(vpb.tp2).toFixed(2)} (1:${Number(vpb.rr || 0).toFixed(1)}) | Inv $${Number(vpb.invalidation_level || 0).toFixed(2)} | BE@ $${Number(trPlan.stage1_be_trigger || 0).toFixed(2)}`
+        : 'Menunggu struktur trend sah untuk kiraan ATR SL & Trailing';
+      setEl('precVwapRiskPlan', riskTxt);
+
+      const rEl3 = document.getElementById('precVwapReasonLine');
+      if (rEl3) {
+        const acc3 = vpb.reasons_accepted || [];
+        const blk3 = vpb.reasons_blocked || [];
+        if (sig3 !== 'WAIT') {
+          rEl3.style.color = '#34d399';
+          rEl3.textContent = `✓ SAH: ${acc3.join(' • ')} | ${vpb.invalidation_rule || ''}`;
+        } else {
+          rEl3.style.color = '#94a3b8';
+          rEl3.textContent = (blk3.length ? `⏳ ${blk3.join(' • ')}` : acc3.join(' • ')) || 'Memantau struktur VWAP + EMA50/200...';
+        }
+      }
+    }
+
     const bd = pp.breakdown || {};
     const scoreItems = [
       ['H1 Trend', bd.h1_trend || 0, 15],
