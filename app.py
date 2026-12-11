@@ -1622,10 +1622,11 @@ def macro_news_endpoint(refresh: int = 0):
 
 @app.get("/api/precision")
 def precision_endpoint():
-    """v140.0 + v141.0: ENGINE 1 Market Regime + Institutional Precision Confirmation Panel + Real Bookmap/Footprint Intel"""
+    """v140.0 + v141.0 + v142.0: ENGINE 1 Market Regime + ENGINE 2 OFI + Precision Confirmation Panel"""
     return {
         "status": "success",
         "market_regime": getattr(engine, "market_regime", {}),
+        "ofi_state": getattr(engine, "ofi_state", {}),
         "precision_panel": getattr(engine, "precision_panel", {}),
         "bookmap_intel": getattr(engine, "bookmap_intel", {}),
         "footprint_intel": getattr(engine, "footprint_intel", {}),
@@ -1639,6 +1640,14 @@ def regime_endpoint():
     return {
         "status": "success",
         "market_regime": getattr(engine, "market_regime", {}),
+    }
+
+@app.get("/api/ofi")
+def ofi_endpoint():
+    """v142.0: ENGINE 2 — Quantitative Order Flow Imbalance (OFI) & Live Price-Impact Study"""
+    return {
+        "status": "success",
+        "ofi_state": getattr(engine, "ofi_state", {}),
     }
 
 @app.get("/health")
