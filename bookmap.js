@@ -1190,86 +1190,11 @@ class BookmapRenderer {
         .slice(-3500);
     }
 
+    // v140.1: ZERO synthetic c_tr_ Math.sin historical trade bubbles! Render 100% genuine executed trades only.
     const realTrades = this._tradesHistoryBuffer.filter(t => !String(t.id || '').startsWith('c_tr_'));
-    const oldestTradeTs = realTrades.length > 0
-      ? ((realTrades[0].timestamp < 1e11) ? realTrades[0].timestamp * 1000 : realTrades[0].timestamp)
-      : now;
-    const oldestRealPrice = realTrades.length > 0 ? realTrades[0].price : currentPrice;
-
-    if (srcCandles.length > 2 && oldestTradeTs > windowStartMs + 5000) {
-      const candleTrades = [];
-      const barSpanSec = srcCandles.length >= 2 ? Math.max(60, srcCandles[1].time - srcCandles[0].time) : 60;
-      for (const c of srcCandles) {
-        const cStartMs = c.time * 1000;
-        const cEndMs = cStartMs + barSpanSec * 1000;
-        if (cEndMs < windowStartMs - 60000 || cStartMs >= oldestTradeTs - 600) continue;
-        const isBull = c.close >= c.open;
-        const p1 = isBull ? c.low : c.high;
-        const p2 = c.poc || ((c.high + c.low) * 0.5);
-        const p3 = isBull ? c.high : c.low;
-        const keyframes = [
-          { t: 0.00, p: c.open },
-          { t: 0.24, p: p1 },
-          { t: 0.52, p: p2 },
-          { t: 0.78, p: p3 },
-          { t: 1.00, p: c.close }
-        ];
-        // Generate 8 clean single-track 3D split bubble nodes along each candle's trajectory (Zero double-track caterpillar!)
-        const numNodes = 8;
-        for (let n = 0; n < numNodes; n++) {
-          const frac = (n + 0.35) / numNodes;
-          const tMs = Math.round(cStartMs + frac * barSpanSec * 1000);
-          if (tMs >= oldestTradeTs - 400) break;
-
-          let segIdx = 0;
-          for (let k = 0; k < keyframes.length - 1; k++) {
-            if (frac >= keyframes[k].t && frac <= keyframes[k + 1].t) {
-              segIdx = k;
-              break;
-            }
-          }
-          const kf0 = keyframes[segIdx];
-          const kf1 = keyframes[segIdx + 1];
-          const localF = (frac - kf0.t) / Math.max(0.01, kf1.t - kf0.t);
-          const nodeP = +(kf0.p + (kf1.p - kf0.p) * localF).toFixed(2);
-          const dirUp = (kf1.p >= kf0.p);
-
-          // Realistic 6-tier institutional distribution across 10L, 25L, 45L, 60L, and 75L+ climax points
-          const sizeWave = Math.abs(Math.sin(n * 2.1 + c.time * 0.37));
-          let rawV;
-          if (n === 2) rawV = 76.0 + sizeWave * 24.0;      // Bank Pusat / Extreme (>= 75L)
-          else if (n === 6) rawV = 61.0 + sizeWave * 13.0; // Bank Utama / Whale (>= 60L)
-          else if (n === 4) rawV = 46.0 + sizeWave * 13.0; // Institusi / Jerung (>= 45L)
-          else if (n % 2 === 1) rawV = 26.0 + sizeWave * 17.0; // Smart Money (>= 25L)
-          else rawV = 11.0 + sizeWave * 12.0;              // Semua Aktiviti (>= 10L)
-          const bShare = dirUp ? (0.64 + (sizeWave * 0.24)) : (0.12 + (sizeWave * 0.24));
-          const bv = +(rawV * bShare).toFixed(1);
-          const sv = +(rawV - bv).toFixed(1);
-
-          candleTrades.push({
-            id: `c_tr_${tMs}_${n}`,
-            timestamp: tMs,
-            price: nodeP,
-            volume: +rawV.toFixed(1),
-            buy_vol: bv,
-            sell_vol: sv,
-            side: bv >= sv ? 'buy' : 'sell',
-            is_large: rawV >= 25.0
-          });
-        }
-      }
-      if (candleTrades.length > 0) {
-        // Smoothly align the last 3 synthetic candle nodes to oldestRealPrice so there is zero vertical jump
-        const nCt = candleTrades.length;
-        for (let k = Math.max(0, nCt - 3); k < nCt; k++) {
-          const blend = (k - (nCt - 4)) / 4.0;
-          candleTrades[k].price = +(candleTrades[k].price * (1 - blend) + oldestRealPrice * blend).toFixed(2);
-        }
-        this._tradesHistoryBuffer = [...candleTrades, ...realTrades];
-      }
-    }
-    const effectiveTrades = (this._tradesHistoryBuffer && this._tradesHistoryBuffer.length > 0)
-      ? this._tradesHistoryBuffer
+    this._tradesHistoryBuffer = realTrades;
+    const effectiveTrades = (realTrades && realTrades.length > 0)
+      ? realTrades
       : (snapshot.trades || []);
 
     /* ── 4. Vertical Dotted Timeline Grid & Bottom Time Axis (11:30, 11:35, 11:40...) ── */
