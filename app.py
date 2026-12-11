@@ -1620,6 +1620,18 @@ def macro_news_endpoint(refresh: int = 0):
         "macro_news": mn,
     }
 
+@app.get("/api/precision")
+def precision_endpoint():
+    """v140.0 Phase 7: Institutional Precision Confirmation Panel + Real Bookmap/Footprint Intel + Forward-Test Summary"""
+    return {
+        "status": "success",
+        "precision_panel": getattr(engine, "precision_panel", {}),
+        "bookmap_intel": getattr(engine, "bookmap_intel", {}),
+        "footprint_intel": getattr(engine, "footprint_intel", {}),
+        "forward_test_summary": engine._get_forward_test_summary(),
+        "dev_autotrade_locked": bool(getattr(engine, "dev_disable_live_autotrade", True)),
+    }
+
 @app.get("/health")
 @app.get("/ping")
 def health_check_endpoint():
