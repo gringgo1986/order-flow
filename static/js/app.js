@@ -2644,6 +2644,58 @@ class App {
       setEl('precRegimeBlocked', (mr.blocked_strategies || []).join(' • ') || 'NONE');
     }
 
+    // v142.0: Update ENGINE 2 Quantitative OFI Card (Resting Events vs Executed Volume + 4 Windows + Live Impact Study)
+    const ofi = s.ofi_state || pp.ofi_state;
+    if (ofi && ofi.status) {
+      const st = String(ofi.status).toUpperCase();
+      const div = String(ofi.divergence || 'NONE').toUpperCase();
+      const str = Number(ofi.strength || 0);
+      let ofiCol = '#94a3b8';
+      if (st === 'OFI DIVERGENCE') ofiCol = '#f59e0b';
+      else if (st === 'OFI BUY PRESSURE') ofiCol = '#10b981';
+      else if (st === 'OFI SELL PRESSURE') ofiCol = '#f43f5e';
+
+      const stEl = document.getElementById('precOfiStatusBadge');
+      if (stEl) {
+        stEl.textContent = div !== 'NONE' ? `${st} (${div.replace('_DIVERGENCE', '')})` : st;
+        stEl.style.color = ofiCol;
+        stEl.style.background = `${ofiCol}24`;
+        stEl.style.border = `1px solid ${ofiCol}`;
+      }
+      const ofiCard = document.getElementById('precOfiCard');
+      if (ofiCard) ofiCard.style.borderColor = `${ofiCol}66`;
+      setEl('precOfiStrengthTxt', `STRENGTH: ${str}%`, ofiCol);
+
+      const wins = ofi.windows || {};
+      const fmtW = (k, v) => {
+        const n = Number(v || 0);
+        const c = n >= 0.18 ? '#34d399' : (n <= -0.18 ? '#f87171' : '#94a3b8');
+        return `<span style="color:${c}; font-weight:800;">${k}: ${n >= 0 ? '+' : ''}${n.toFixed(2)}</span>`;
+      };
+      const wEl = document.getElementById('precOfiWindows');
+      if (wEl) {
+        wEl.innerHTML = fmtW('10s', wins['10s']) + fmtW('30s', wins['30s']) + fmtW('60s', wins['60s']) + fmtW('180s', wins['180s']);
+      }
+
+      const bk = ofi.book_events_60s || {};
+      const ex = ofi.executions_60s || {};
+      const dp = ofi.depth || {};
+      const bbo = ofi.bbo || {};
+      setEl('precOfiBookEvents', `Bid +${Number(bk.bid_additions_oz || 0).toFixed(1)} / -${Number(bk.bid_cancellations_oz || 0).toFixed(1)}oz | Ask +${Number(bk.ask_additions_oz || 0).toFixed(1)} / -${Number(bk.ask_cancellations_oz || 0).toFixed(1)}oz`);
+      setEl('precOfiExecTape', `Buy ${Number(ex.market_buy_oz || 0).toFixed(2)}oz | Sell ${Number(ex.market_sell_oz || 0).toFixed(2)}oz (Δ ${Number(ex.net_exec_delta_oz || 0) >= 0 ? '+' : ''}${Number(ex.net_exec_delta_oz || 0).toFixed(2)}oz)`);
+      setEl('precOfiDepthObi', `Depth ${Number(dp.market_depth_oz || 0).toFixed(1)}oz | OBI ${Number(dp.obi_pct || 50).toFixed(1)}% | BBO Δ ${Number(bbo.best_bid_change || 0) >= 0 ? '+' : ''}${Number(bbo.best_bid_change || 0).toFixed(2)}`);
+
+      const imp = ofi.impact_study || {};
+      const impEl = document.getElementById('precOfiImpactStudy');
+      if (impEl) {
+        if (Number(imp.samples || 0) > 0) {
+          impEl.textContent = `📈 Live OFI → Price Impact (${imp.samples} sampel): Purata 15s ${imp.avg_pips_15s >= 0 ? '+' : ''}${imp.avg_pips_15s}p | 30s ${imp.avg_pips_30s >= 0 ? '+' : ''}${imp.avg_pips_30s}p | 60s ${imp.avg_pips_60s >= 0 ? '+' : ''}${imp.avg_pips_60s}p • Ketepatan Arah 60s: ${imp.hit_rate_60s_pct}%`;
+        } else {
+          impEl.textContent = `📈 Live OFI → Price Impact Study: Mengumpul sampel pasaran sebenar (${imp.pending || 0} sedang dinilai dalam tetingkap 15s/30s/60s)...`;
+        }
+      }
+    }
+
     const bd = pp.breakdown || {};
     const scoreItems = [
       ['H1 Trend', bd.h1_trend || 0, 15],
