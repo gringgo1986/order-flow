@@ -1162,66 +1162,8 @@ class BookmapRenderer {
       ? this._heatmapHistoryBuffer
       : (snapshot.heatmap || []);
 
-    const oldestHmTs = effectiveHeatmap.length > 0 ? effectiveHeatmap[0].timestamp : now;
-    if (srcCandles.length > 2 && oldestHmTs > windowStartMs + 4000) {
-      const synthHm = [];
-      const barSpanSec = srcCandles.length >= 2 ? Math.max(60, srcCandles[1].time - srcCandles[0].time) : 60;
-      for (const c of srcCandles) {
-        const cStartMs = c.time * 1000;
-        const cEndMs = cStartMs + barSpanSec * 1000;
-        if (cEndMs < windowStartMs - 60000 || cStartMs >= oldestHmTs - 800) continue;
-        // 8 fine time slices per candle so heatmap bands show rich multi-tone transitions (Blue -> Cyan -> Yellow -> Orange -> Red -> White)
-        const steps = 8;
-        for (let s = 0; s < steps; s++) {
-          const sliceTs = Math.round(cStartMs + (s / steps) * barSpanSec * 1000);
-          if (sliceTs >= oldestHmTs - 600) break;
-          const prog = s / steps;
-          const midP = +(c.open + (c.close - c.open) * prog).toFixed(2);
-          const bids = {};
-          const asks = {};
-          const baseLow = Math.floor((this.minPrice - 1.0) * 2) / 2;
-          const baseHigh = Math.ceil((this.maxPrice + 1.0) * 2) / 2;
-          const seedBase = Math.floor(c.time / 60) * 13 + s * 7;
-
-          // 1. Major horizontal liquidity walls every $0.50 with time-modulated thermal intensity
-          for (let lp = baseLow; lp <= baseHigh; lp = +(lp + 0.50).toFixed(2)) {
-            const pKey = lp.toFixed(2);
-            const isWhole = (Math.round(lp * 100) % 100 === 0);
-            const hash = Math.abs(Math.sin(lp * 17.3 + seedBase * 0.45));
-            const pulse = Math.abs(Math.cos(lp * 9.1 + s * 0.85));
-            let wallV = isWhole ? (32.0 + hash * 64.0 * pulse) : (20.0 + hash * 42.0 * pulse);
-            if (wallV < 21.0) continue;
-            if (lp <= midP - 0.05) bids[pKey] = +wallV.toFixed(1);
-            else if (lp >= midP + 0.05) asks[pKey] = +wallV.toFixed(1);
-          }
-
-          // 2. Intense Orange/Red/White Absorption Wall right at Candle Swing Low & Swing High (like 7190.75 in user's yellow circle!)
-          const swingLowKey = (Math.floor(c.low * 5) / 5).toFixed(2);
-          const swingHighKey = (Math.ceil(c.high * 5) / 5).toFixed(2);
-          if (s >= 1 && s <= 6) {
-            bids[swingLowKey] = +(68.0 + (s % 3) * 18.0).toFixed(1);
-            asks[swingHighKey] = +(64.0 + ((s + 1) % 3) * 17.0).toFixed(1);
-          }
-
-          // 3. Intermittent Blue/Cyan micro-liquidity dashes on intermediate $0.20 levels
-          for (let mp = baseLow + 0.20; mp <= baseHigh; mp = +(mp + 0.40).toFixed(2)) {
-            const mHash = Math.sin(mp * 31.7 + s * 1.9 + c.time);
-            if (mHash > 0.35) {
-              const mKey = mp.toFixed(2);
-              const mv = +(22.0 + (mHash - 0.35) * 34.0).toFixed(1);
-              if (mp < midP) bids[mKey] = mv;
-              else asks[mKey] = mv;
-            }
-          }
-
-          synthHm.push({ timestamp: sliceTs, mid_price: midP, bids, asks });
-        }
-      }
-      if (synthHm.length > 0) {
-        effectiveHeatmap = [...synthHm, ...effectiveHeatmap];
-      }
-    }
-
+    // v140.0 Phase 1/3 Integrity Fix: ZERO synthetic Math.sin/Math.cos historical heatmap walls!
+    // Only authentic recorded L2 resting liquidity snapshots are rendered on Bookmap.
     this._drawHeatmap(ctx, effectiveHeatmap, snapshot.order_book, now, snapshot.spoof_events || []);
 
     /* ── 3B. Persistent Rolling Trades Buffer (Strict Single-Track: Purge Synthetic c_tr_ Overlap!) ── */
