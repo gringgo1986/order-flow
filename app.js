@@ -590,8 +590,8 @@ class App {
     // Whale Tier Category Selector (Noise, Normal Whale, Major Institutional, Mega Shark)
     const selWhaleCategory = document.getElementById('selWhaleCategory');
     if (selWhaleCategory) {
-      // 1. Restore saved preference or default to 'normal' (🦈 Institusi / Jerung ≥45L)
-      const savedTier = localStorage.getItem('gringgo_whale_category_v96') || 'normal';
+      // 1. Restore saved preference or default to 'noise' (🫧 Semua Aktiviti Real ≥0.05 oz)
+      const savedTier = localStorage.getItem('gringgo_whale_category_v140') || 'noise';
       selWhaleCategory.value = savedTier;
       if (this.bookmap && this.bookmap.setBubbleCategory) {
         this.bookmap.setBubbleCategory(savedTier);
@@ -600,7 +600,7 @@ class App {
       // 2. Change handler with immediate sync and redraw
       selWhaleCategory.addEventListener('change', (e) => {
         const tier = e.target.value;
-        localStorage.setItem('gringgo_whale_category_v96', tier);
+        localStorage.setItem('gringgo_whale_category_v140', tier);
         if (this.bookmap && this.bookmap.setBubbleCategory) {
           this.bookmap.setBubbleCategory(tier);
           this.needsRedraw = true;
@@ -608,11 +608,11 @@ class App {
             this.bookmap.render(this.latestSnapshot);
           }
         }
-        const toastMsg = tier === 'noise' ? '🫧 Aktiviti: Semua Aktiviti (≥10 Lot • Tapis Habuk)'
-          : (tier === 'smart' ? '🐟 Aktiviti: Smart Money / Scalping (≥25 Lot)'
-          : (tier === 'normal' ? '🦈 Aktiviti: Institusi / Jerung (≥45 Lot)'
-          : (tier === 'major' ? '🏦 Aktiviti: Bank Utama / Whale (≥60 Lot)'
-          : (tier === 'mega' ? '👑 Aktiviti: Bank Pusat / Extreme (≥75 Lot)' : '🚫 Buih: Sembunyi Buih (Heatmap Sahaja)'))));
+        const toastMsg = tier === 'noise' ? '🫧 Aktiviti Real: Semua Transaksi (≥0.05 oz)'
+          : (tier === 'smart' ? '🐟 Aktiviti Real: Smart Flow / Scalping (≥0.25 oz)'
+          : (tier === 'normal' ? '🦈 Aktiviti Real: Transaksi Besar (≥1.0 oz)'
+          : (tier === 'major' ? '🏦 Aktiviti Real: Institusi / Whale (≥3.0 oz)'
+          : (tier === 'mega' ? '👑 Aktiviti Real: Mega Print / Extreme (≥8.0 oz)' : '🚫 Buih: Sembunyi Buih (Heatmap Sahaja)'))));
         this.showToast(toastMsg);
       });
     }
