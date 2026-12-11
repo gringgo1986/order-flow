@@ -2810,6 +2810,64 @@ class App {
       }
     }
 
+    // v145.0: Update ENGINE 5 Liquidity Absorption Reversal Card
+    const la = s.liquidity_absorption_state || pp.liquidity_absorption;
+    if (la && la.stage) {
+      const sig5 = String(la.signal || 'WAIT').toUpperCase();
+      const stg5 = String(la.stage || 'SCANNING').toUpperCase();
+      let col5 = '#94a3b8';
+      if (sig5 === 'BUY') col5 = '#10b981';
+      else if (sig5 === 'SELL') col5 = '#f43f5e';
+      else if (stg5 === 'ABSORPTION_FAILED') col5 = '#ef4444';
+      else if (stg5 === 'WAITING_STRUCTURE_CONFIRM') col5 = '#f59e0b';
+
+      const b5 = document.getElementById('precAbsSignalBadge');
+      if (b5) {
+        b5.textContent = sig5 !== 'WAIT' ? `${sig5} REVERSAL` : (stg5 === 'ABSORPTION_FAILED' ? '🚫 FAILED' : 'WAIT');
+        b5.style.color = col5;
+        b5.style.background = `${col5}24`;
+        b5.style.border = `1px solid ${col5}`;
+      }
+      const c5 = document.getElementById('precAbsorptionCard');
+      if (c5) c5.style.borderColor = `${col5}66`;
+      setEl('precAbsStageTxt', stg5.replace(/_/g, ' '), col5);
+      setEl('precAbsScoreTxt', `${Number(la.score || 0)}/100`, Number(la.score || 0) >= 80 ? '#34d399' : '#facc15');
+
+      const srLabel = la.at_significant_sr ? `${la.sr_zone_name} ($${Number(la.sr_zone_price || 0).toFixed(2)})` : 'Tengah Julat (Tiada S/R)';
+      setEl('precAbsSrTxt', `Zon S/R: ${srLabel} | Bukti: ${Number(la.evidence_count || 0)} | Struktur: ${la.structure_confirmed ? '✓ SAH' : '⏳'}`);
+
+      const m5 = la.metrics || {};
+      setEl(
+        'precAbsAggPas',
+        `Agg B/S: ${Number(m5.aggressive_buying_oz || 0).toFixed(1)}/${Number(m5.aggressive_selling_oz || 0).toFixed(1)}oz | Pasif B/A: ${Number(m5.passive_bid_oz || 0).toFixed(1)}/${Number(m5.passive_ask_oz || 0).toFixed(1)}oz | Large Verified: ${Number(m5.large_trades_verified_absorbed || 0)}/${Number(m5.large_trades_total || 0)}`
+      );
+      setEl(
+        'precAbsMicro',
+        `Abs:${m5.absorption || 'NONE'} • Exh:${m5.exhaustion || 'NONE'} • Reload:${m5.replenishment || 'NONE'}(B${m5.replenish_bid_count || 0}/A${m5.replenish_ask_count || 0}) • Pull:${m5.liquidity_pulling || 'NONE'} • Div:${m5.delta_divergence || 'NONE'}`,
+        (m5.liquidity_pulling && m5.liquidity_pulling !== 'NONE') ? '#f87171' : ((m5.absorption && m5.absorption !== 'NONE') ? '#34d399' : '#cbd5e1')
+      );
+      const absPlan = Number(la.entry || 0) > 100
+        ? `Ent $${Number(la.entry).toFixed(2)} | SL $${Number(la.sl).toFixed(2)} | TP2 $${Number(la.tp2).toFixed(2)} (1:${Number(la.rr || 0).toFixed(1)})`
+        : 'Menunggu serapan + struktur sah untuk pelan Reversal';
+      setEl('precAbsPlanTxt', absPlan);
+
+      const rEl5 = document.getElementById('precAbsReasonLine');
+      if (rEl5) {
+        const acc5 = la.reasons_accepted || [];
+        const blk5 = la.reasons_blocked || [];
+        if (sig5 !== 'WAIT') {
+          rEl5.style.color = '#34d399';
+          rEl5.textContent = `✓ SAH: ${acc5.join(' • ')}`;
+        } else if (stg5 === 'ABSORPTION_FAILED') {
+          rEl5.style.color = '#f87171';
+          rEl5.textContent = blk5.join(' • ');
+        } else {
+          rEl5.style.color = '#94a3b8';
+          rEl5.textContent = (blk5.length ? `⏳ ${blk5.join(' • ')}` : acc5.join(' • ')) || 'Memantau serapan kecairan...';
+        }
+      }
+    }
+
     const bd = pp.breakdown || {};
     const scoreItems = [
       ['H1 Trend', bd.h1_trend || 0, 15],
