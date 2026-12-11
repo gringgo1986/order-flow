@@ -4403,8 +4403,11 @@ class OrderFlowEngine:
         else:
             actual_dir = "FLAT"
 
-        # Peak move in actual direction (or larger side)
-        if actual_dir == "BUY":
+        # Peak move in actual direction (always show BOTH sides clearly when a >=100p 2-way news whipsaw occurred!)
+        if up_pips >= 100 and down_pips >= 100:
+            peak_pips = max(up_pips, down_pips)
+            dir_arrow = f"▲+{up_pips}p / ▼-{down_pips}p"
+        elif actual_dir == "BUY":
             peak_pips = up_pips
             dir_arrow = f"▲ +{up_pips} pips"
         elif actual_dir == "SELL":
@@ -4414,11 +4417,14 @@ class OrderFlowEngine:
             peak_pips = max(up_pips, down_pips)
             dir_arrow = f"⚡ ▲+{up_pips}p / ▼-{down_pips}p"
 
-        # Grade prediction accuracy honestly
+        # Grade prediction accuracy honestly (v140.6: >= 200 pips move in predicted direction counts as MENANG SPIKE!)
         if pre_bias == "BUY":
             if actual_dir == "BUY" or (net_pips > 0 and up_pips >= 25 and up_pips >= down_pips * 1.25):
                 verdict = "BETUL"
                 verdict_label = "✅ RAMAL BETUL"
+            elif up_pips >= 200:
+                verdict = "BETUL"
+                verdict_label = f"⚡ MENANG SPIKE (+{up_pips}p)"
             elif actual_dir == "SELL" or (net_pips < 0 and down_pips >= 25 and down_pips >= up_pips * 1.25):
                 verdict = "SALAH"
                 verdict_label = "❌ RAMAL SALAH"
@@ -4429,6 +4435,9 @@ class OrderFlowEngine:
             if actual_dir == "SELL" or (net_pips < 0 and down_pips >= 25 and down_pips >= up_pips * 1.25):
                 verdict = "BETUL"
                 verdict_label = "✅ RAMAL BETUL"
+            elif down_pips >= 200:
+                verdict = "BETUL"
+                verdict_label = f"⚡ MENANG SPIKE (-{down_pips}p)"
             elif actual_dir == "BUY" or (net_pips > 0 and up_pips >= 25 and up_pips >= down_pips * 1.25):
                 verdict = "SALAH"
                 verdict_label = "❌ RAMAL SALAH"
