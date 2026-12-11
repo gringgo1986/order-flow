@@ -1622,11 +1622,12 @@ def macro_news_endpoint(refresh: int = 0):
 
 @app.get("/api/precision")
 def precision_endpoint():
-    """v140.0 + v141.0 + v142.0: ENGINE 1 Market Regime + ENGINE 2 OFI + Precision Confirmation Panel"""
+    """v140.0 + v141.0 + v142.0 + v143.0: ENGINE 1 Regime + ENGINE 2 OFI + ENGINE 3 VWAP Pullback + Precision Panel"""
     return {
         "status": "success",
         "market_regime": getattr(engine, "market_regime", {}),
         "ofi_state": getattr(engine, "ofi_state", {}),
+        "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {}),
         "precision_panel": getattr(engine, "precision_panel", {}),
         "bookmap_intel": getattr(engine, "bookmap_intel", {}),
         "footprint_intel": getattr(engine, "footprint_intel", {}),
@@ -1648,6 +1649,14 @@ def ofi_endpoint():
     return {
         "status": "success",
         "ofi_state": getattr(engine, "ofi_state", {}),
+    }
+
+@app.get("/api/vwap_pullback")
+def vwap_pullback_endpoint():
+    """v143.0: ENGINE 3 — VWAP Institutional Trend Pullback (Session VWAP + EMA50/200 + ATR SL + Dynamic Trailing)"""
+    return {
+        "status": "success",
+        "vwap_pullback_state": getattr(engine, "vwap_pullback_state", {}),
     }
 
 @app.get("/health")
