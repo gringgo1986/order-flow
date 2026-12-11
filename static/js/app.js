@@ -2541,6 +2541,25 @@ class App {
       }
     }
 
+    // v141.0: Always update Top Header ENGINE 1 Market Regime Pill (even when Precision tab is collapsed!)
+    const mr = s.market_regime || pp.market_regime;
+    if (mr && mr.regime) {
+      const topPill = document.getElementById('topRegimePill');
+      const topTxt = document.getElementById('txtTopRegime');
+      const rm = mr.metrics || {};
+      const col = mr.color || '#94a3b8';
+      if (topTxt) {
+        const adxTag = rm.adx_h1 ? ` • ADX ${rm.adx_h1}` : '';
+        topTxt.textContent = `${mr.regime}${adxTag}`;
+      }
+      if (topPill) {
+        topPill.style.color = col;
+        topPill.style.borderColor = col;
+        topPill.style.background = `${col}22`;
+        topPill.title = `ENGINE 1: ${mr.regime}\n${mr.reason || ''}\nAktif: ${(mr.allowed_strategies || []).join(', ')}`;
+      }
+    }
+
     // Only update heavy inner DOM nodes when Precision tab is visible
     const pane = document.getElementById('tabPanePrecision');
     if (!pane || pane.style.display === 'none') return;
@@ -2604,6 +2623,25 @@ class App {
       feedBadge.style.color = isFresh ? '#6ee7b7' : '#fde68a';
       feedBadge.style.borderColor = isFresh ? '#10b981' : '#f59e0b';
       feedBadge.style.background = isFresh ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)';
+    }
+
+    // v141.0: Update ENGINE 1 Market Regime Card inside AI Precision Tab
+    if (mr && mr.regime) {
+      const rm = mr.metrics || {};
+      const col = mr.color || '#94a3b8';
+      const rBadge = document.getElementById('precRegimeBadge');
+      if (rBadge) {
+        rBadge.textContent = mr.regime;
+        rBadge.style.color = col;
+        rBadge.style.background = `${col}26`;
+        rBadge.style.border = `1px solid ${col}`;
+      }
+      const rCard = document.getElementById('precRegimeCard');
+      if (rCard) rCard.style.borderColor = `${col}66`;
+      setEl('precRegimeReason', mr.reason || '--');
+      setEl('precRegimeMetrics', `EMA50: $${Number(rm.ema50 || 0).toFixed(1)} | EMA200: $${Number(rm.ema200 || 0).toFixed(1)} | ADX: ${rm.adx_h1 || 0} (M15:${rm.adx_m15 || 0}) | ATR Exp: ${Number(rm.atr_expansion || 1).toFixed(2)}x | Vol: ${Number(rm.vol_ratio_m15 || 1).toFixed(2)}x`);
+      setEl('precRegimeAllowed', (mr.allowed_strategies || []).join(' • ') || 'NONE');
+      setEl('precRegimeBlocked', (mr.blocked_strategies || []).join(' • ') || 'NONE');
     }
 
     const bd = pp.breakdown || {};
