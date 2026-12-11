@@ -2749,6 +2749,67 @@ class App {
       }
     }
 
+    // v144.0: Update ENGINE 4 Structural Breakout & Retest Card
+    const bo = s.structural_breakout_state || pp.structural_breakout;
+    if (bo && bo.stage) {
+      const sig4 = String(bo.signal || 'WAIT').toUpperCase();
+      const stg4 = String(bo.stage || 'SCANNING').toUpperCase();
+      let col4 = '#94a3b8';
+      if (sig4 === 'BUY') col4 = '#10b981';
+      else if (sig4 === 'SELL') col4 = '#f43f5e';
+      else if (stg4 === 'FALSE_BREAKOUT_REJECTED') col4 = '#ef4444';
+      else if (stg4 === 'WAITING_RETEST') col4 = '#f59e0b';
+
+      const b4 = document.getElementById('precBoSignalBadge');
+      if (b4) {
+        b4.textContent = sig4 !== 'WAIT' ? `${sig4} RETEST` : (stg4 === 'FALSE_BREAKOUT_REJECTED' ? '🚫 FAKEOUT' : 'WAIT');
+        b4.style.color = col4;
+        b4.style.background = `${col4}24`;
+        b4.style.border = `1px solid ${col4}`;
+      }
+      const c4 = document.getElementById('precBreakoutCard');
+      if (c4) c4.style.borderColor = `${col4}66`;
+      setEl('precBoStageTxt', stg4.replace(/_/g, ' '), col4);
+      setEl('precBoScoreTxt', `${Number(bo.score || 0)}/100`, Number(bo.score || 0) >= 80 ? '#34d399' : '#facc15');
+
+      const actTxt = bo.active_level_name && bo.active_level_name !== 'NONE'
+        ? `${bo.active_level_name} ($${Number(bo.active_level_price || 0).toFixed(2)}) | Disp: ${bo.displacement_ok ? '✓' : '✗'} | Vol: ${Number(bo.activity_ratio || 0).toFixed(2)}×`
+        : 'Memantau pecahan paras struktur (lilin tutup sahaja)';
+      setEl('precBoActiveLvlTxt', actTxt);
+
+      const lv = bo.levels || {};
+      const fmtP = (v) => (Number(v || 0) > 100 ? `$${Number(v).toFixed(1)}` : '--');
+      setEl(
+        'precBoLevelsMap',
+        `PDH/L ${fmtP(lv.pdh)}/${fmtP(lv.pdl)} | PWH/L ${fmtP(lv.pwh)}/${fmtP(lv.pwl)} | Asia ${fmtP(lv.asian_high)}/${fmtP(lv.asian_low)} | Lon ${fmtP(lv.london_high)}/${fmtP(lv.london_low)}${lv.consol_active ? ` | Box ${fmtP(lv.consol_high)}/${fmtP(lv.consol_low)}` : ''}`
+      );
+      setEl(
+        'precBoRetestOf',
+        `${String(bo.retest_status || 'NONE').replace(/_/g, ' ')} • OFI:${bo.ofi_confirmed ? '✓' : '✗'} FP:${bo.footprint_confirmed ? '✓' : '✗'} (${bo.orderflow_detail || '--'})`,
+        (bo.ofi_confirmed && bo.footprint_confirmed) ? '#34d399' : (bo.false_breakout_rejected ? '#f87171' : '#cbd5e1')
+      );
+      const boPlan = Number(bo.entry || 0) > 100
+        ? `Ent $${Number(bo.entry).toFixed(2)} | SL $${Number(bo.sl).toFixed(2)} | TP2 $${Number(bo.tp2).toFixed(2)} (1:${Number(bo.rr || 0).toFixed(1)})`
+        : 'Menunggu breakout + retest sah untuk pelan SL/TP';
+      setEl('precBoPlanTxt', boPlan);
+
+      const rEl4 = document.getElementById('precBoReasonLine');
+      if (rEl4) {
+        const acc4 = bo.reasons_accepted || [];
+        const blk4 = bo.reasons_blocked || [];
+        if (sig4 !== 'WAIT') {
+          rEl4.style.color = '#34d399';
+          rEl4.textContent = `✓ SAH: ${acc4.join(' • ')}`;
+        } else if (bo.false_breakout_rejected) {
+          rEl4.style.color = '#f87171';
+          rEl4.textContent = blk4.join(' • ');
+        } else {
+          rEl4.style.color = '#94a3b8';
+          rEl4.textContent = (blk4.length ? `⏳ ${blk4.join(' • ')}` : acc4.join(' • ')) || 'Memantau 7 paras struktur UTC...';
+        }
+      }
+    }
+
     const bd = pp.breakdown || {};
     const scoreItems = [
       ['H1 Trend', bd.h1_trend || 0, 15],
