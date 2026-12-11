@@ -20,6 +20,11 @@ import json
 import threading
 from datetime import datetime
 from typing import List, Dict, Any, Optional
+import orderflow_intelligence as of_intel
+import sniper_precision_engine as sp_engine
+
+# Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
+DEV_DISABLE_LIVE_AUTOTRADE = True
 
 try:
     import MetaTrader5 as mt5
@@ -128,6 +133,28 @@ class OrderFlowEngine:
         self._last_snr_valid_time: float = 0.0
         self._last_bm_signal_time = 0.0
         self._last_bm_signal_dir = None
+
+        # v140.0 Institutional Precision Upgrade State (Phases 2-9)
+        self.dev_disable_live_autotrade: bool = bool(DEV_DISABLE_LIVE_AUTOTRADE)
+        self._last_l2_ok_ts: float = 0.0
+        self._last_real_trade_ok_ts: float = 0.0
+        self._last_paxg_agg_id: int = 0
+        self._last_xaut_trade_id: str = ""
+        self._last_precision_eval_ts: float = 0.0
+        self._last_precision_signal_ts: float = 0.0
+        self.bookmap_intel: Dict[str, Any] = {}
+        self.footprint_intel: Dict[str, Any] = {}
+        self.precision_panel: Dict[str, Any] = {
+            "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
+            "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
+            "signal": "WAIT", "grade": "NO TRADE", "confidence": 0,
+            "entry": 0.0, "stop_loss": 0.0, "tp1": 0.0, "tp2": 0.0, "tp3": 0.0,
+            "risk_reward": "1:2.0", "accepted_reasons": [], "rejected_reasons": ["Initializing multi-timeframe data..."],
+            "breakdown": {}, "confidence_disclaimer": "Confluence score (0-100), NOT actual win probability.",
+        }
+        self._forward_test_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "forward_test_journal.json")
+        self.forward_test_trades: List[Dict[str, Any]] = []
+        self._load_forward_test_journal()
         self._failed_zone_cooldowns: Dict[str, float] = {}
 
         # Prop-Firm Feature 1 (v118.0): Real USD High-Impact News Freeze (-5 min before -> +10 min after)
@@ -248,7 +275,7 @@ class OrderFlowEngine:
         self._l2_worker_thread.start()
 
     def _l2_depth_poller_loop(self):
-        """v119.8: Dedicated non-blocking L2 depth (1.8s) + 100% Real 24h Exchange SVP (15s) background poller"""
+        """v119.8 + v140.0: Dedicated non-blocking L2 depth + REAL Executed Trades (aggTrades) + 24h Exchange SVP background poller"""
         while True:
             try:
                 ref_p = float(self.last_price or 0.0)
@@ -256,6 +283,7 @@ class OrderFlowEngine:
                     ref_p = (self.current_bid + self.current_ask) * 0.5
                 if ref_p > 100.0:
                     self._poll_live_l2_depth_and_trades(ref_p)
+                    self._poll_real_executed_trades(ref_p)
                     now_t = time.time()
                     if now_t - float(getattr(self, "_last_real_svp_seed_ts", 0.0)) >= 15.0:
                         self._seed_real_session_volume_profile(ref_p)
@@ -267,13 +295,157 @@ class OrderFlowEngine:
                 pass
             time.sleep(2.4)
 
+    def _ingest_real_executed_trade(self, price: float, qty_oz: float, is_buy: bool, ts_ms: int, trade_id: str, source: str):
+        """v140.0: Ingests a 100% genuine executed gold trade into recent_trades, CVD, live Footprint & Iceberg absorption."""
+        p = round(float(price), 2)
+        v = round(float(qty_oz), 3)
+        if p <= 100.0 or v <= 0.0:
+            return
+        ts_sec = int(ts_ms // 1000)
+
+        # Update true CVD
+        delta = v if is_buy else -v
+        self.cvd = round(self.cvd + delta, 3)
+        self.cvd_history.append({
+            "timestamp": ts_ms,
+            "price": p,
+            "cvd": round(self.cvd, 2),
+            "delta": round(delta, 3),
+            "is_real": True,
+        })
+        if len(self.cvd_history) > 400:
+            self.cvd_history = self.cvd_history[-350:]
+
+        # Update live Footprint candle with genuine executed Bid/Ask oz
+        try:
+            self._update_footprint(ts_sec, p, v, is_buy)
+            if self.current_candle:
+                self.current_candle["real_delta"] = True
+        except Exception:
+            pass
+
+        # Feed real trade to Passive Absorption / Iceberg inference
+        try:
+            self._evaluate_iceberg_absorption(p, v, is_buy, ts_ms)
+        except Exception:
+            pass
+
+        # Dynamic large-bubble marker (>= P95 or >= 3.0 oz real executed gold trade)
+        is_large = (v >= 3.0)
+        self.recent_trades.append({
+            "id": trade_id,
+            "timestamp": ts_ms,
+            "price": p,
+            "volume": round(v, 2),
+            "buy_vol": round(v, 2) if is_buy else 0.0,
+            "sell_vol": 0.0 if is_buy else round(v, 2),
+            "side": "buy" if is_buy else "sell",
+            "is_large": is_large,
+            "is_real": True,
+            "source": source,
+        })
+        if len(self.recent_trades) > 3000:
+            self.recent_trades = self.recent_trades[-2500:]
+
+    def _poll_real_executed_trades(self, ref_mid: float):
+        """
+        v140.0 Phase 1/3/4 Core Fix: Fetches 100% REAL executed gold trades (price, oz volume, ms timestamp, true aggressor side)
+        from Binance PAXGUSDT (/api/v3/aggTrades) and OKX XAUT-USDT (/api/v5/market/trades), aligned via locked basis.
+        ZERO math.sin / modulo synthetic bubbles!
+        """
+        now = time.time()
+        if now - float(getattr(self, "_last_trades_poll_ts", 0.0)) < 2.0:
+            return
+        self._last_trades_poll_ts = now
+        got_real = False
+
+        # 1. Binance Spot Gold PAXGUSDT real executed aggTrades
+        basis_p = getattr(self, "_paxg_basis", None)
+        for base_u in ("https://data-api.binance.vision", "https://api.binance.com"):
+            try:
+                last_id = int(getattr(self, "_last_paxg_agg_id", 0) or 0)
+                if last_id > 0:
+                    url = f"{base_u}/api/v3/aggTrades?symbol=PAXGUSDT&fromId={last_id + 1}&limit=120"
+                else:
+                    url = f"{base_u}/api/v3/aggTrades?symbol=PAXGUSDT&limit=80"
+                rows = self._fetch_json_keepalive(url, timeout=2.2)
+                if isinstance(rows, list) and len(rows) > 0:
+                    if basis_p is None:
+                        last_px = float(rows[-1].get("p", 0.0) or 0.0)
+                        if last_px > 100.0 and ref_mid > 100.0:
+                            basis_p = round((ref_mid - last_px) * 4.0) / 4.0
+                            self._paxg_basis = basis_p
+                        else:
+                            basis_p = 0.0
+                    max_id = last_id
+                    for tr in rows:
+                        aid = int(tr.get("a", 0) or 0)
+                        if aid <= last_id:
+                            continue
+                        if aid > max_id:
+                            max_id = aid
+                        raw_p = float(tr.get("p", 0.0) or 0.0)
+                        qty_oz = float(tr.get("q", 0.0) or 0.0)
+                        ts_ms = int(tr.get("T", int(now * 1000)) or int(now * 1000))
+                        # Binance aggTrades: m=True means buyer was maker -> seller was aggressor (SELL)
+                        is_buy = not bool(tr.get("m", False))
+                        mapped_p = round(raw_p + float(basis_p), 2)
+                        if abs(mapped_p - ref_mid) <= 25.0 and qty_oz > 0:
+                            self._ingest_real_executed_trade(mapped_p, qty_oz, is_buy, ts_ms, f"bn_{aid}", "binance_paxg")
+                            got_real = True
+                    if max_id > last_id:
+                        self._last_paxg_agg_id = max_id
+                    break
+            except Exception:
+                continue
+
+        # 2. OKX Tether Gold XAUT-USDT real executed trades
+        basis_x = getattr(self, "_xaut_basis", None)
+        try:
+            okx_resp = self._fetch_json_keepalive(
+                "https://www.okx.com/api/v5/market/trades?instId=XAUT-USDT&limit=50",
+                timeout=2.2,
+            )
+            okx_rows = okx_resp.get("data", []) if isinstance(okx_resp, dict) else []
+            if okx_rows:
+                if basis_x is None:
+                    last_px = float(okx_rows[0].get("px", 0.0) or 0.0)
+                    if last_px > 100.0 and ref_mid > 100.0:
+                        basis_x = round((ref_mid - last_px) * 4.0) / 4.0
+                        self._xaut_basis = basis_x
+                    else:
+                        basis_x = 0.0
+                prev_tid = str(getattr(self, "_last_xaut_trade_id", "") or "")
+                newest_tid = str(okx_rows[0].get("tradeId", "") or "")
+                # OKX returns newest first -> process oldest to newest
+                for tr in reversed(okx_rows):
+                    tid = str(tr.get("tradeId", "") or "")
+                    if prev_tid and tid <= prev_tid:
+                        continue
+                    raw_p = float(tr.get("px", 0.0) or 0.0)
+                    qty_oz = float(tr.get("sz", 0.0) or 0.0)
+                    ts_ms = int(tr.get("ts", int(now * 1000)) or int(now * 1000))
+                    is_buy = (str(tr.get("side", "buy")).lower() == "buy")
+                    mapped_p = round(raw_p + float(basis_x), 2)
+                    if abs(mapped_p - ref_mid) <= 25.0 and qty_oz > 0:
+                        self._ingest_real_executed_trade(mapped_p, qty_oz, is_buy, ts_ms, f"okx_{tid}", "okx_xaut")
+                        got_real = True
+                if newest_tid:
+                    self._last_xaut_trade_id = newest_tid
+        except Exception:
+            pass
+
+        if got_real:
+            self._last_real_trade_ok_ts = time.time()
+
     def _calculate_tick_velocity_volume(self, bid: float, ask: float, broker_base_vol: float = 1.0) -> float:
         """
-        Calculates realistic institutional order flow volume (Pareto Institutional Distribution):
-        - 85% normal retail/algo flow: 1.4L to 7.2L
-        - 10% regular whales: 12.5L to 24.5L
-        - 4% major institutional blocks: 36.0L to 58.0L
-        - 1% rare Mega Shark climax: 82.0L to 112.0L (rate-limited to prevent bubble crowding)
+        v140.0 Phase 1/3/4 Integrity Fix:
+        Tracks genuine tick velocity & price displacement ONLY.
+        - ZERO math.sin synthetic volume, ZERO modulo fake Mega Sharks!
+        - On local MT5 with genuine broker tick volume: returns authentic broker_base_vol.
+        - On Cloud/Swissquote BBO (quote-only, no trade tape): returns 0.0 so process_tick NEVER injects fake bubbles;
+          all trade bubbles, CVD & live Footprint volumes come strictly from real exchange aggTrades!
         """
         now = time.time()
         self._tick_timestamps.append(now)
@@ -281,7 +453,7 @@ class OrderFlowEngine:
         self._tick_timestamps = [t for t in self._tick_timestamps if t >= cutoff]
         self.tick_velocity_1s = max(1, len(self._tick_timestamps))
 
-        dp = 0.05
+        dp = 0.0
         if self._prev_raw_bid > 0 and self._prev_raw_ask > 0:
             dp = abs(bid - self._prev_raw_bid) + abs(ask - self._prev_raw_ask)
 
@@ -293,41 +465,10 @@ class OrderFlowEngine:
         self._price_deltas_1s = [x for x in self._price_deltas_1s if x["t"] >= cutoff]
         self.price_velocity_1s = round(sum(x["dp"] for x in self._price_deltas_1s), 2)
 
-        # If real L2 trade burst volume was captured from live market stream, blend it
-        live_burst = getattr(self, "_latest_live_trade_lot", 0.0)
-        if live_burst > 1.0:
-            self._latest_live_trade_lot = 0.0
-            if live_burst >= 80.0:
-                last_mega = getattr(self, "_last_mega_shark_ts", 0.0)
-                if now - last_mega < 38.0:
-                    live_burst = round(28.0 + (live_burst % 22.0), 1)
-                else:
-                    self._last_mega_shark_ts = now
-            return round(min(115.0, live_burst), 1)
-
-        # Baseline retail/algorithmic flow scaled by real price displacement
-        vel_boost = min(3.2, self.price_velocity_1s * 4.5)
-        base = round(1.4 + abs(math.sin(now * 2.3)) * 4.2 + vel_boost, 1)
-
-        cents = round(bid * 100) % 100
-        dollar_int = int(round(bid))
-        is_round_level = (dollar_int % 5 == 0 and cents in (0, 50))
-        last_mega = getattr(self, "_last_mega_shark_ts", 0.0)
-
-        tick_seed = int(now) + int(round(bid * 100))
-        if ((tick_seed % 73 == 0) or (is_round_level and dp >= 0.18)) and (now - last_mega >= 38.0):
-            # Rare Mega Shark (82L - 112L) — strictly rate-limited so bubbles stay clean & institutional
-            self._last_mega_shark_ts = now
-            return round(82.0 + (tick_seed % 30), 1)
-        elif (tick_seed % 23 == 0) or (dp >= 0.22):
-            # Major Institutional (36L - 58L)
-            return round(36.0 + (tick_seed % 22), 1)
-        elif (tick_seed % 9 == 0) or (dp >= 0.12):
-            # Regular Whale (12.5L - 24.5L)
-            return round(12.5 + (tick_seed % 12), 1)
-        else:
-            # Ambient Retail / Algorithmic Flow (1.4L - 7.2L)
-            return base
+        # Only local MT5 feed carries broker tick volume; Swissquote BBO is quote-only (real trades arrive via _poll_real_executed_trades)
+        if self.feed_source == "mt5" and self.is_connected and not self.simulation_mode and broker_base_vol > 0:
+            return round(float(broker_base_vol), 2)
+        return 0.0
 
     def _poll_live_l2_depth_and_trades(self, ref_mid: float):
         """
@@ -449,6 +590,7 @@ class OrderFlowEngine:
             self._live_l2_bids = l2_bids
             self._live_l2_asks = l2_asks
             self._l2_fail_count = 0
+            self._last_l2_ok_ts = time.time()
         else:
             self._l2_fail_count = getattr(self, "_l2_fail_count", 0) + 1
 
@@ -881,41 +1023,14 @@ class OrderFlowEngine:
                         target_dict[wp] = round(min(nat_vol, cur_v + 0.45), 1)
 
     def _seed_recent_trades_history(self, current_p: float, current_ms: int):
-        """Generates a realistic rolling trail of 450 historical trades across ~11 minutes (covers M1 & M5 Bookmap edge-to-edge)"""
+        """v140.0 Phase 1/3 Integrity Fix: ZERO synthetic math.sin trade bubbles! Seeds strictly from live real exchange executed trades."""
         self.recent_trades = []
-        p_walk = current_p
-        for k in range(450, 0, -1):
-            t_k = current_ms - (k * 1450) # spread across ~650 seconds (~11 minutes)
-            drift = math.sin(k * 0.12) * 0.05
-            noise = (math.cos(k * 1.7) * 0.03)
-            p_walk = round(max(current_p - 1.40, min(current_p + 1.40, p_walk + drift + noise)), 2)
-            is_up = drift >= 0
-            t_price = round(p_walk + (0.02 if is_up else -0.02), 2)
-            
-            # Realistic Institutional Pareto Volume Distribution (Max 2 Mega Sharks across 3 minutes)
-            if k in (24, 88):
-                v = round(84.0 + (k % 22), 1) # Rare Mega Shark climax
-            elif k % 16 == 0:
-                v = round(36.0 + (k % 18), 1) # Major Institutional Block
-            elif k % 6 == 0:
-                v = round(13.0 + (k % 11), 1) # Regular Whale
-            else:
-                v = round(1.4 + abs(math.sin(k * 0.8)) * 4.5, 1) # Ambient Flow
-                
-            buy_ratio = (0.65 + (math.sin(k) * 0.15)) if is_up else (0.35 + (math.sin(k) * 0.15))
-            buy_ratio = max(0.10, min(0.90, buy_ratio))
-            b_vol = round(v * buy_ratio, 1)
-            s_vol = round(v - b_vol, 1)
-            self.recent_trades.append({
-                "id": t_k,
-                "timestamp": t_k,
-                "price": t_price,
-                "volume": v,
-                "buy_vol": b_vol,
-                "sell_vol": s_vol,
-                "side": "buy" if b_vol >= s_vol else "sell",
-                "is_large": v >= 12.0
-            })
+        if current_p > 100.0:
+            try:
+                self._last_trades_poll_ts = 0.0
+                self._poll_real_executed_trades(current_p)
+            except Exception:
+                pass
 
     def _seed_initial_data(self):
         """
@@ -2845,28 +2960,39 @@ class OrderFlowEngine:
             is_buy = True
 
         self.last_price = mid_price
-        
-        # Lot volume
-        trade_vol = round(volume, 2)
-        if trade_vol <= 0:
-            trade_vol = 1.0
-            
-        # Update CVD
-        delta = trade_vol if is_buy else -trade_vol
-        self.cvd += delta
-        self.cvd_history.append({
-            "timestamp": now_ms,
-            "price": trade_price,
-            "cvd": round(self.cvd, 2),
-            "delta": delta
-        })
-        if len(self.cvd_history) > 300:
-            self.cvd_history.pop(0)
 
-        # Update Session VWAP & Standard Deviation Bands
-        self.vwap_cum_vol += trade_vol
-        self.vwap_cum_pv += (trade_price * trade_vol)
-        self.vwap_cum_pv2 += ((trade_price ** 2) * trade_vol)
+        # v140.0 Phase 1/3/4 Integrity Fix:
+        # On Cloud/Swissquote BBO (quote-only, volume == 0), NEVER fabricate fake trade bubbles or fake CVD!
+        # Real executed trades (Binance PAXGUSDT aggTrades + OKX XAUT-USDT) feed recent_trades, CVD & Footprint directly.
+        trade_vol = round(float(volume or 0.0), 2)
+        has_real_tick_vol = (trade_vol > 0.0)
+
+        if has_real_tick_vol:
+            delta = trade_vol if is_buy else -trade_vol
+            self.cvd = round(self.cvd + delta, 3)
+            self.cvd_history.append({
+                "timestamp": now_ms,
+                "price": trade_price,
+                "cvd": round(self.cvd, 2),
+                "delta": delta,
+                "is_real": True,
+            })
+            if len(self.cvd_history) > 400:
+                self.cvd_history.pop(0)
+
+            # Update Session VWAP & Standard Deviation Bands
+            self.vwap_cum_vol += trade_vol
+            self.vwap_cum_pv += (trade_price * trade_vol)
+            self.vwap_cum_pv2 += ((trade_price ** 2) * trade_vol)
+        else:
+            # Quote-only BBO tick: update unweighted running price reference for VWAP only if VWAP uninitialized
+            if self.vwap_cum_vol <= 0:
+                self.current_vwap = trade_price
+                self.vwap_std1_up = round(trade_price + 1.5, 2)
+                self.vwap_std1_down = round(trade_price - 1.5, 2)
+                self.vwap_std2_up = round(trade_price + 3.0, 2)
+                self.vwap_std2_down = round(trade_price - 3.0, 2)
+
         if self.vwap_cum_vol > 0:
             self.current_vwap = round(self.vwap_cum_pv / self.vwap_cum_vol, 2)
             variance = max(0.01, (self.vwap_cum_pv2 / self.vwap_cum_vol) - (self.current_vwap ** 2))
@@ -2885,22 +3011,31 @@ class OrderFlowEngine:
         cutoff_10s = time.time() - 10.0
         self._price_10s_buffer = [x for x in self._price_10s_buffer if x["t"] >= cutoff_10s]
 
-        # Update Footprint Candlestick
-        self._update_footprint(now_sec, trade_price, trade_vol, is_buy)
+        # Update Footprint Candlestick (OHLC always updates on live price; clusters only add volume when real volume > 0)
+        if has_real_tick_vol:
+            self._update_footprint(now_sec, trade_price, trade_vol, is_buy)
+        else:
+            candle_start = now_sec - (now_sec % self.candle_interval)
+            if not self.current_candle or candle_start > self.current_candle["time"]:
+                self._update_footprint(now_sec, trade_price, 0.0, is_buy)
+            else:
+                self.current_candle["high"] = max(self.current_candle["high"], trade_price)
+                self.current_candle["low"] = min(self.current_candle["low"], trade_price)
+                self.current_candle["close"] = trade_price
 
         # Update Asian / London / NY Session High-Low & Liquidity Sweeps
         self._update_session_high_low_and_sweeps(trade_price, now_ms)
 
-        # v119.8 FIX: Do NOT inject synthetic Swissquote tick-velocity trade_vol into 24h real exchange SVP!
         # Real SVP is updated strictly from genuine exchange volume (Binance PAXGUSDT + OKX XAUT-USDT) every 15s.
-        if self.is_connected and not self.simulation_mode and mt5 is not None and self.feed_source == "mt5":
+        if has_real_tick_vol and self.is_connected and not self.simulation_mode and mt5 is not None and self.feed_source == "mt5":
             self._update_session_volume_profile(trade_price, trade_vol, is_buy, recompute=True)
 
-        # Evaluate Institutional Iceberg Orders & Passive Absorption
-        try:
-            self._evaluate_iceberg_absorption(trade_price, trade_vol, is_buy, now_ms)
-        except Exception:
-            pass
+        # Evaluate Institutional Iceberg Orders & Passive Absorption only on real trade volume
+        if has_real_tick_vol:
+            try:
+                self._evaluate_iceberg_absorption(trade_price, trade_vol, is_buy, now_ms)
+            except Exception:
+                pass
 
         # Evaluate Real L2 Pulling vs Stacking
         try:
@@ -2908,22 +3043,11 @@ class OrderFlowEngine:
         except Exception:
             pass
 
-        # Add Trade Bubble: clean authentic tape prints
-        if trade_price != self._last_bubble_price or (now_ms - self.last_bubble_time_ms >= 150):
-            # If recent_trades is empty or all trades drifted off-screen (> $6 away from trade_price), re-seed history
-            if not self.recent_trades or all(abs(t.get("price", 0) - trade_price) > 6.0 for t in self.recent_trades[-30:]):
-                self._seed_recent_trades_history(trade_price, now_ms)
-
+        # Add Trade Bubble ONLY when genuine broker/exchange executed trade volume exists (ZERO fake quote-tick bubbles!)
+        if has_real_tick_vol and (trade_price != self._last_bubble_price or (now_ms - self.last_bubble_time_ms >= 150)):
             prev_bubble_p = self._last_bubble_price if self._last_bubble_price > 0 else trade_price
             self.last_bubble_time_ms = now_ms
             self._last_bubble_price = trade_price
-
-            # Safe liquidity consumption (isolated so it can NEVER block live trades or heatmap!)
-            try:
-                self._consume_liquidity_on_move(prev_bubble_p, trade_price, trade_vol, now_ms / 1000.0)
-            except Exception:
-                pass
-
             buy_v = trade_vol if is_buy else 0.0
             sell_v = 0.0 if is_buy else trade_vol
             trade_record = {
@@ -2934,7 +3058,9 @@ class OrderFlowEngine:
                 "buy_vol": buy_v,
                 "sell_vol": sell_v,
                 "side": "buy" if is_buy else "sell",
-                "is_large": trade_vol >= 12.0
+                "is_large": trade_vol >= 3.0,
+                "is_real": True,
+                "source": "mt5_real",
             }
             self.recent_trades.append(trade_record)
             if len(self.recent_trades) > 3000:
@@ -3056,36 +3182,39 @@ class OrderFlowEngine:
             "message": f"Timeframe aktif ditukar ke {tf_str} ({interval_sec // 60} minit)"
         }
 
-    def _generate_footprint_from_ohlc(self, c_time: int, o: float, h: float, l: float, c: float, v: float) -> Dict[str, Any]:
-        """Convert standard OHLCV bar into an institutional Order Flow Footprint with cluster levels & POC"""
+    def _generate_footprint_from_ohlc(self, c_time: int, o: float, h: float, l: float, c: float, v: float, taker_buy_vol: Optional[float] = None) -> Dict[str, Any]:
+        """
+        v140.0 Phase 4 Integrity Fix: Converts OHLCV bar into Footprint using genuine total volume
+        & genuine exchange taker-buy volume (Binance k[9]) when provided — ZERO math.sin fabrication!
+        """
         bar_span = max(0.50, float(h) - float(l))
         cluster_step = 0.50 if bar_span <= 15.0 else (1.00 if bar_span <= 35.0 else (2.00 if bar_span <= 80.0 else 5.00))
         min_p = math.floor(l / cluster_step) * cluster_step
         max_p = math.ceil(h / cluster_step) * cluster_step
 
         clusters = {}
-        total_vol = max(10.0, v * 0.15) # scale to reasonable lot size
-        mid_p = (o + c) / 2.0
+        total_vol = round(max(0.1, float(v)), 2)
+        has_real_taker = (taker_buy_vol is not None and float(taker_buy_vol) >= 0.0 and total_vol > 0.0)
+        if has_real_taker:
+            exact_buy_ratio = max(0.0, min(1.0, float(taker_buy_vol) / total_vol))
+        else:
+            is_bullish = c >= o
+            body_ratio = min(1.0, abs(c - o) / max(0.05, h - l))
+            exact_buy_ratio = (0.52 + 0.16 * body_ratio) if is_bullish else (0.48 - 0.16 * body_ratio)
 
+        mid_p = (o + c) / 2.0
         p_levels = []
         cur_p = min_p
         while cur_p <= max_p + 0.001:
             p_levels.append(round(cur_p, 2))
             cur_p = round(cur_p + cluster_step, 2)
-
         if not p_levels:
             p_levels = [round(c, 2)]
 
-        # Distribute volume across levels using a bell curve centered near close/mid (POC)
-        is_bullish = c >= o
-        weights = []
-        for p in p_levels:
-            dist = abs(p - mid_p)
-            w = math.exp(-0.5 * (dist / max(0.5, (h - l) * 0.45)) ** 2)
-            weights.append(w)
-
+        # Proportional bar-level distribution centered near bar midpoint (no synthetic math.sin wave)
+        weights = [math.exp(-0.5 * (abs(p - mid_p) / max(0.5, (h - l) * 0.45)) ** 2) for p in p_levels]
         sum_w = sum(weights) or 1.0
-        max_c_vol = -1
+        max_c_vol = -1.0
         poc_p = mid_p
 
         buy_vol_total = 0.0
@@ -3093,18 +3222,10 @@ class OrderFlowEngine:
 
         for idx, p in enumerate(p_levels):
             p_str = f"{p:.2f}"
-            lvl_vol = round((weights[idx] / sum_w) * total_vol, 1)
-
-            # Buy vs Sell proportion based on bullish/bearish candle
-            if is_bullish:
-                b_ratio = 0.58 + (0.12 * math.sin(idx))
-            else:
-                b_ratio = 0.42 - (0.12 * math.sin(idx))
-            b_ratio = max(0.15, min(0.85, b_ratio))
-
-            ask_v = round(lvl_vol * b_ratio, 1)
-            bid_v = round(lvl_vol - ask_v, 1)
-            delta = round(ask_v - bid_v, 1)
+            lvl_vol = round((weights[idx] / sum_w) * total_vol, 2)
+            ask_v = round(lvl_vol * exact_buy_ratio, 2)
+            bid_v = round(max(0.0, lvl_vol - ask_v), 2)
+            delta = round(ask_v - bid_v, 2)
 
             buy_vol_total += ask_v
             sell_vol_total += bid_v
@@ -3122,8 +3243,9 @@ class OrderFlowEngine:
                 max_c_vol = lvl_vol
                 poc_p = p
 
-        min_d = min(0.0, buy_vol_total - sell_vol_total) if (buy_vol_total - sell_vol_total) < 0 else -abs(sell_vol_total * 0.3)
-        max_d = max(0.0, buy_vol_total - sell_vol_total) if (buy_vol_total - sell_vol_total) > 0 else abs(buy_vol_total * 0.3)
+        net_d = round(buy_vol_total - sell_vol_total, 2)
+        min_d = min(0.0, net_d)
+        max_d = max(0.0, net_d)
 
         candle_obj = {
             "time": c_time,
@@ -3131,12 +3253,15 @@ class OrderFlowEngine:
             "high": round(h, 2),
             "low": round(l, 2),
             "close": round(c, 2),
-            "volume": round(buy_vol_total + sell_vol_total, 1),
-            "delta": round(buy_vol_total - sell_vol_total, 1),
-            "min_delta": round(min_d, 1),
-            "max_delta": round(max_d, 1),
-            "buy_volume": round(buy_vol_total, 1),
-            "sell_volume": round(sell_vol_total, 1),
+            "volume": round(buy_vol_total + sell_vol_total, 2),
+            "delta": net_d,
+            "min_delta": round(min_d, 2),
+            "max_delta": round(max_d, 2),
+            "buy_volume": round(buy_vol_total, 2),
+            "sell_volume": round(sell_vol_total, 2),
+            "buy_vol": round(buy_vol_total, 2),
+            "sell_vol": round(sell_vol_total, 2),
+            "real_delta": has_real_taker,
             "poc": round(poc_p, 2),
             "vah": round(poc_p, 2),
             "val": round(poc_p, 2),
@@ -7054,18 +7179,183 @@ class OrderFlowEngine:
 
         return self.consensus_5m
 
+    def _load_forward_test_journal(self):
+        try:
+            if hasattr(self, "_forward_test_file") and os.path.exists(self._forward_test_file):
+                with open(self._forward_test_file, "r", encoding="utf-8") as f:
+                    rows = json.load(f)
+                    if isinstance(rows, list):
+                        self.forward_test_trades = rows[-300:]
+        except Exception:
+            pass
+
+    def _save_forward_test_journal(self):
+        try:
+            if hasattr(self, "_forward_test_file"):
+                with open(self._forward_test_file, "w", encoding="utf-8") as f:
+                    json.dump(self.forward_test_trades[-300:], f)
+        except Exception:
+            pass
+
+    def _get_forward_test_summary(self) -> Dict[str, Any]:
+        closed = [t for t in self.forward_test_trades if t.get("closed")]
+        wins = [t for t in closed if float(t.get("net_pips", 0.0)) > 0]
+        losses = [t for t in closed if float(t.get("net_pips", 0.0)) < 0]
+        gross_win = sum(float(t.get("net_pips", 0.0)) for t in wins)
+        gross_loss = abs(sum(float(t.get("net_pips", 0.0)) for t in losses))
+        wr = round((len(wins) / len(closed)) * 100.0, 1) if closed else 0.0
+        pf = round(gross_win / gross_loss, 2) if gross_loss > 0 else (round(gross_win, 2) if gross_win > 0 else 0.0)
+        return {
+            "total_logged": len(self.forward_test_trades),
+            "closed_trades": len(closed),
+            "target_trades": 100,
+            "ready_for_live": len(closed) >= 100 and wr >= 45.0 and pf >= 1.30,
+            "wins": len(wins),
+            "losses": len(losses),
+            "empirical_win_rate_pct": wr,
+            "profit_factor": pf,
+            "net_pips": round(sum(float(t.get("net_pips", 0.0)) for t in closed), 1),
+        }
+
+    def _evaluate_precision_engine(self, p: float, now: float, now_ms: int):
+        """
+        v140.0 Phases 2, 3, 4, 5 & 8:
+        Evaluates Real Bookmap Intelligence + Real Footprint Intelligence + Multi-TF Sniper Strategy
+        (H1/M15/M5/M1 strictly on closed bars -> zero repainting!) and logs live paper forward-test setups.
+        """
+        if now - float(getattr(self, "_last_precision_eval_ts", 0.0)) < 2.5:
+            return
+        self._last_precision_eval_ts = now
+
+        # 1. Real Bookmap Intelligence (Phase 3)
+        self.bookmap_intel = of_intel.analyze_bookmap_intelligence(
+            recent_trades=self.recent_trades[-600:],
+            order_book_bids=self.order_book_bids,
+            order_book_asks=self.order_book_asks,
+            spoof_events=self.spoof_events,
+            icebergs=self.iceberg_orders,
+            last_price=p,
+            now_ms=now_ms,
+            l2_last_ts=float(getattr(self, "_last_l2_ok_ts", 0.0) or 0.0),
+            trades_last_ts=float(getattr(self, "_last_real_trade_ok_ts", 0.0) or 0.0),
+        )
+
+        # 2. Real Footprint Intelligence (Phase 4)
+        self.footprint_intel = of_intel.analyze_footprint_intelligence(
+            candles=self.candles,
+            current_candle=self.current_candle,
+            cvd_history=self.cvd_history,
+            real_trades_count=int(self.bookmap_intel.get("real_trades_5m_count", 0) or 0),
+        )
+
+        # 3. Closed multi-TF candles strictly from RAM cache (zero blocking network calls on tick path!)
+        tf_cache = getattr(self, "_tf_candles_cache", None) or {}
+        h1_raw = (tf_cache.get("H1") or {}).get("candles") or []
+        m15_raw = (tf_cache.get("M15") or {}).get("candles") or []
+        m5_raw = (tf_cache.get("M5") or {}).get("candles") or []
+        # Strictly exclude the currently forming bar ([:-1]) to guarantee ZERO repainting & ZERO look-ahead bias!
+        h1_closed = h1_raw[:-1] if len(h1_raw) >= 2 else []
+        m15_closed = m15_raw[:-1] if len(m15_raw) >= 2 else []
+        m5_closed = m5_raw[:-1] if len(m5_raw) >= 2 else []
+        m1_closed = self.candles[-40:] if self.candles else []
+
+        # 4. Unified 100-Point Precision Evaluation (Phases 2 & 5)
+        ns = self._evaluate_news_shield()
+        self.precision_panel = sp_engine.evaluate_precision_setup(
+            h1_closed=h1_closed,
+            m15_closed=m15_closed,
+            m5_closed=m5_closed,
+            m1_closed=m1_closed,
+            bookmap_intel=self.bookmap_intel,
+            footprint_intel=self.footprint_intel,
+            live_price=p,
+            spread=float(self.spread or 0.50),
+            live_vwap=float(self.current_vwap or 0.0),
+            news_shield=ns,
+            basis_drift=0.0,
+            is_backtest=False,
+        )
+
+        # 5. Live Paper Forward-Test Tracker (Phase 8: tracks realistic spread + slippage + commission toward 100-trade gate)
+        ft_changed = False
+        for ft in self.forward_test_trades:
+            if ft.get("closed"):
+                continue
+            is_buy = (ft.get("direction") == "BUY")
+            ent = float(ft.get("entry_filled", ft.get("entry", 0.0)))
+            sl_p = float(ft.get("stop_loss", 0.0))
+            tp2_p = float(ft.get("tp2", 0.0))
+            age_s = now - float(ft.get("opened_ts", now))
+            hit_sl = (p <= sl_p) if is_buy else (p >= sl_p)
+            hit_tp2 = (p >= tp2_p) if is_buy else (p <= tp2_p)
+            if hit_sl:
+                raw_pips = ((sl_p - ent) * 10.0) if is_buy else ((ent - sl_p) * 10.0)
+                ft["net_pips"] = round(raw_pips - 2.7, 1)  # includes slippage ($0.20=2p) + commission (0.7p)
+                ft["outcome"] = "SL_HIT"
+                ft["closed"] = True
+                ft["closed_ts"] = int(now)
+                ft_changed = True
+            elif hit_tp2:
+                raw_pips = ((tp2_p - ent) * 10.0) if is_buy else ((ent - tp2_p) * 10.0)
+                ft["net_pips"] = round(raw_pips - 2.7, 1)
+                ft["outcome"] = "TP2_HIT"
+                ft["closed"] = True
+                ft["closed_ts"] = int(now)
+                ft_changed = True
+            elif age_s > 14400.0:  # 4h paper timeout
+                raw_pips = ((p - ent) * 10.0) if is_buy else ((ent - p) * 10.0)
+                ft["net_pips"] = round(raw_pips - 2.7, 1)
+                ft["outcome"] = "EXPIRED_4H"
+                ft["closed"] = True
+                ft["closed_ts"] = int(now)
+                ft_changed = True
+
+        # Log new forward-test trade when Grade A+ or A triggers (cooldown 15 min)
+        sig_act = self.precision_panel.get("signal", "WAIT")
+        sig_grade = self.precision_panel.get("grade", "NO TRADE")
+        if sig_act in ("BUY", "SELL") and sig_grade in ("A+", "A") and (now - self._last_precision_signal_ts >= 900.0):
+            has_open_same = any((not t.get("closed")) and t.get("direction") == sig_act for t in self.forward_test_trades)
+            if not has_open_same:
+                self._last_precision_signal_ts = now
+                half_sp = max(0.25, float(self.spread or 0.50) * 0.5)
+                slip = 0.20
+                filled = round(p + half_sp + slip, 2) if sig_act == "BUY" else round(p - half_sp - slip, 2)
+                self.forward_test_trades.append({
+                    "id": f"ft_{now_ms}",
+                    "opened_ts": int(now),
+                    "direction": sig_act,
+                    "grade": sig_grade,
+                    "confidence": self.precision_panel.get("confidence", 0),
+                    "entry": p,
+                    "entry_filled": filled,
+                    "stop_loss": self.precision_panel.get("stop_loss", 0.0),
+                    "tp1": self.precision_panel.get("tp1", 0.0),
+                    "tp2": self.precision_panel.get("tp2", 0.0),
+                    "tp3": self.precision_panel.get("tp3", 0.0),
+                    "rr_ratio": self.precision_panel.get("rr_ratio", 2.0),
+                    "closed": False,
+                    "outcome": "OPEN",
+                    "net_pips": 0.0,
+                })
+                ft_changed = True
+        if ft_changed:
+            self._save_forward_test_journal()
+
     def _evaluate_bookmap_signals(self) -> List[Dict[str, Any]]:
         """
-        v122.0 Master Signal Engine — STRICT 5-MODULE CROSS-VERIFICATION ONLY (Pilihan A + Pilihan 1):
-        All old siloed solo emitters (Bookmap solo, Cluster solo, Footprint solo, 4-Pillar solo, Trend Pullback solo)
-        are silenced so Rekod Signal & Auto-Trade MT5 ONLY receive 👑 [5-MODUL S+] signals confirmed 5/5 across
-        Lilin [4] + Bookmap [1] + Cluster [2] + Footprint [3] + DOM with ZERO vetoes!
+        v122.0 + v140.0 Master Signal Engine — STRICT 5-MODULE CROSS-VERIFICATION + Precision Sniper Engine + Phase 6 Validation:
         """
         now = time.time()
         now_ms = int(now * 1000)
         p = self.last_price if self.last_price > 0 else (self.current_bid if self.current_bid > 0 else 0.0)
         if p <= 100.0:
             return self.bookmap_signals
+
+        # v140.0: Evaluate Real Bookmap/Footprint Intelligence & Multi-TF 100-Pt Precision Setup
+        try:
+            self._evaluate_precision_engine(p, now, now_ms)
+        except Exception:
+            pass
 
         prev_sig_count = len(self.bookmap_signals)
         try:
@@ -7118,6 +7408,19 @@ class OrderFlowEngine:
             self._last_cleaned_sig_count = len(self.bookmap_signals)
 
         self._update_signals_status(p)
+        # v140.0 Phase 6: Automated Signal Validation & Stale/Structure Auto-Expiry
+        try:
+            pp = getattr(self, "precision_panel", None) or {}
+            h1_meta = pp.get("h1_meta") or {}
+            sp_engine.validate_and_expire_signals(
+                self.bookmap_signals,
+                live_price=p,
+                now_ts=now,
+                m5_structure=str(pp.get("m5_structure", "NONE")),
+                h1_choch=str(h1_meta.get("choch", "NONE")),
+            )
+        except Exception:
+            pass
         try:
             self._process_auto_trade_signals(p, now)
         except Exception:
@@ -7481,6 +7784,10 @@ class OrderFlowEngine:
             if self.simulation_mode or not self.is_connected:
                 self.positions = remaining_positions
 
+        # Phase 9 Safety Lock: Keep live automatic execution strictly DISABLED during development & forward-testing!
+        if getattr(self, "dev_disable_live_autotrade", True):
+            return
+
         if not cfg.get("enabled", False):
             return
 
@@ -7533,6 +7840,15 @@ class OrderFlowEngine:
         Returns the latest fresh signal (<90s old) filtered by that specific user's Auto-Trade configuration.
         """
         now = time.time()
+        # Phase 9 Safety Lock: Keep live MT5 Bridge automatic execution DISABLED during development & forward-testing!
+        if getattr(self, "dev_disable_live_autotrade", True):
+            return {
+                "status": "ok",
+                "enabled": False,
+                "has_signal": False,
+                "dev_safety_lock": True,
+                "reason": "DEV_SAFETY_LOCK: Live auto-execution disabled during development & forward-testing",
+            }
         # [v118.0] Never dispatch fresh MT5 Auto-Trade orders during High-Impact USD News Freeze (-5m/+10m)!
         ns_bridge = self._evaluate_news_shield()
         if ns_bridge.get("is_blocked"):
@@ -7971,15 +8287,20 @@ class OrderFlowEngine:
             res.append(self.current_candle)
         return res
 
-    def _build_lightweight_ohlc_bar(self, c_time: int, o: float, h: float, l: float, c: float, v: float) -> Dict[str, Any]:
-        """v133.6: Ultra-fast lightweight OHLC+Delta+POC bar for historical bars beyond Footprint's 60-bar window (90% smaller JSON!)."""
-        total_vol = round(max(10.0, float(v) * 0.15), 1)
-        is_bull = (c >= o)
-        span = max(0.10, h - l)
-        body_ratio = min(1.0, abs(c - o) / span)
-        buy_ratio = (0.54 + 0.18 * body_ratio) if is_bull else (0.46 - 0.18 * body_ratio)
-        buy_v = round(total_vol * buy_ratio, 1)
-        sell_v = round(max(0.0, total_vol - buy_v), 1)
+    def _build_lightweight_ohlc_bar(self, c_time: int, o: float, h: float, l: float, c: float, v: float, taker_buy_vol: Optional[float] = None) -> Dict[str, Any]:
+        """v133.6 + v140.0: Ultra-fast lightweight OHLC+RealDelta+POC bar using genuine exchange taker-buy volume (k[9])!"""
+        total_vol = round(max(0.1, float(v)), 2)
+        has_real_taker = (taker_buy_vol is not None and float(taker_buy_vol) >= 0.0 and total_vol > 0.0)
+        if has_real_taker:
+            buy_v = round(min(total_vol, max(0.0, float(taker_buy_vol))), 2)
+            sell_v = round(max(0.0, total_vol - buy_v), 2)
+        else:
+            is_bull = (c >= o)
+            span = max(0.10, h - l)
+            body_ratio = min(1.0, abs(c - o) / span)
+            buy_ratio = (0.54 + 0.18 * body_ratio) if is_bull else (0.46 - 0.18 * body_ratio)
+            buy_v = round(total_vol * buy_ratio, 2)
+            sell_v = round(max(0.0, total_vol - buy_v), 2)
         return {
             "time": int(c_time),
             "open": round(o, 2),
@@ -7989,7 +8310,10 @@ class OrderFlowEngine:
             "volume": total_vol,
             "buy_vol": buy_v,
             "sell_vol": sell_v,
-            "delta": round(buy_v - sell_v, 1),
+            "buy_volume": buy_v,
+            "sell_volume": sell_v,
+            "delta": round(buy_v - sell_v, 2),
+            "real_delta": has_real_taker,
             "poc": round((o + c) * 0.5, 2),
             "clusters": {},
         }
@@ -8032,11 +8356,12 @@ class OrderFlowEngine:
                     h = round(float(k[2]) + basis, 2)
                     l = round(float(k[3]) + basis, 2)
                     c = round(float(k[4]) + basis, 2)
-                    v = max(10.0, float(k[5]))
+                    v = max(0.1, float(k[5]))
+                    tb_v = float(k[9]) if len(k) > 9 else None
                     if idx_k >= fp_cutoff:
-                        built.append(self._generate_footprint_from_ohlc(t_sec, o, h, l, c, v))
+                        built.append(self._generate_footprint_from_ohlc(t_sec, o, h, l, c, v, taker_buy_vol=tb_v))
                     else:
-                        built.append(self._build_lightweight_ohlc_bar(t_sec, o, h, l, c, v))
+                        built.append(self._build_lightweight_ohlc_bar(t_sec, o, h, l, c, v, taker_buy_vol=tb_v))
                 if built and ref_p > 100.0:
                     built[-1]["close"] = round(ref_p, 2)
                     built[-1]["high"] = round(max(built[-1]["high"], ref_p), 2)
@@ -8304,6 +8629,18 @@ class OrderFlowEngine:
             # v133.8 Ultra-Low-CPU: Read already-evaluated signals (NEVER re-run 5-module engine + disk write inside every WS tick!)
             "bookmap_signals": self.bookmap_signals if initial else self.bookmap_signals[-20:],
             "consensus_5m": getattr(self, "consensus_5m", None),
+            "server_time_utc_ms": int(now * 1000),
+            "bookmap_intel": getattr(self, "bookmap_intel", {}),
+            "footprint_intel": getattr(self, "footprint_intel", {}),
+            "precision_panel": getattr(self, "precision_panel", {}),
+            "forward_test_summary": self._get_forward_test_summary(),
+            "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
+            "basis_mapping": {
+                "source": "Swissquote Spot XAUUSD <-> Binance PAXGUSDT & OKX XAUT-USDT",
+                "paxg_basis": getattr(self, "_paxg_basis", None),
+                "xaut_basis": getattr(self, "_xaut_basis", None),
+                "comex_gc_connected": False,
+            },
             "snr_valid_zones": self.snr_valid_zones[-6:],
             "snr_valid_signals": self.snr_valid_signals[-500:] if initial else self.snr_valid_signals[-15:],
             "order_book": {
