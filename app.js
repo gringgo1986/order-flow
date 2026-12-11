@@ -1973,35 +1973,10 @@ class App {
         const candles = hist.candles || [];
         const curCandle = candles.length > 0 ? candles[candles.length - 1] : null;
 
-        // Synthesize realistic L2 order book & trade bubbles around live Swissquote price if raw snapshot not loaded yet
+        // v140.1: ZERO synthetic Math.sin L2 book or fake trade bubbles in HF fallback!
         const bids = {};
         const asks = {};
-        for (let i = 1; i <= 35; i++) {
-          const bp = (Math.floor(bid * 10) / 10 - (i - 1) * 0.10).toFixed(2);
-          const ap = (Math.ceil(ask * 10) / 10 + (i - 1) * 0.10).toFixed(2);
-          const bSeed = Math.abs(Math.sin(parseFloat(bp) * 17.3 + Math.floor(nowMs / 4000)));
-          const aSeed = Math.abs(Math.cos(parseFloat(ap) * 19.7 + Math.floor(nowMs / 4000)));
-          bids[bp] = +(8.0 + bSeed * (parseFloat(bp) % 1 === 0 ? 75.0 : 18.0)).toFixed(1);
-          asks[ap] = +(8.0 + aSeed * (parseFloat(ap) % 1 === 0 ? 75.0 : 18.0)).toFixed(1);
-        }
-
-        const isBuy = !this._lastHfPrice || p >= this._lastHfPrice;
         this._lastHfPrice = p;
-        const tVol = +(2.5 + (nowMs % 17) * 1.4).toFixed(1);
-        synthTrades.push({
-          id: nowMs,
-          timestamp: nowMs,
-          price: p,
-          volume: tVol,
-          buy_vol: isBuy ? tVol : 0,
-          sell_vol: isBuy ? 0 : tVol,
-          side: isBuy ? 'buy' : 'sell',
-          is_large: tVol >= 15.0
-        });
-        if (synthTrades.length > 140) synthTrades.shift();
-
-        synthHeatmap.push({ timestamp: nowMs, mid_price: p, bids, asks });
-        if (synthHeatmap.length > 180) synthHeatmap.shift();
 
         let totalCvd = 0;
         let hi = p + 5, lo = p - 5;
@@ -2619,6 +2594,17 @@ class App {
     const ftBadge = document.getElementById('precForwardTestBadge');
     if (ftBadge) {
       ftBadge.textContent = `Forward-Test: ${ft.closed_trades || 0}/${ft.target_trades || 100} closed | WR ${ft.empirical_win_rate_pct || 0}% | PF ${ft.profit_factor || 0} | ${Number(ft.net_pips || 0) >= 0 ? '+' : ''}${ft.net_pips || 0}p`;
+    }
+    const feedBadge = document.getElementById('precDataFeedBadge');
+    if (feedBadge && s.bookmap_intel) {
+      const bm = s.bookmap_intel;
+      const l2Age = Number(bm.l2_age_s != null ? bm.l2_age_s : 999);
+      const trCnt = Number(bm.real_trades_5m_count || 0);
+      const isFresh = (l2Age <= 15 && trCnt > 0);
+      feedBadge.textContent = `${isFresh ? '🟢' : '🟡'} L2 ${l2Age < 900 ? l2Age.toFixed(1) + 's' : 'WAIT'} • Real Tape ${trCnt}t (5m)`;
+      feedBadge.style.color = isFresh ? '#6ee7b7' : '#fde68a';
+      feedBadge.style.borderColor = isFresh ? '#10b981' : '#f59e0b';
+      feedBadge.style.background = isFresh ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)';
     }
 
     const bd = pp.breakdown || {};
@@ -5647,6 +5633,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         normStatus = 'BE';
         normPips = 0.0;
         normClosePrice = parseFloat(entryPrice.toFixed(2));
+      } else if (status === 'EXPIRED_STALE') {
+        normStatus = 'EXPIRED (STALE)';
+        normPips = 0.0;
+      } else if (status === 'EXPIRED_STRUCTURE') {
+        normStatus = 'EXPIRED (STRUKTUR)';
+        normPips = 0.0;
+      } else if (status === 'INVALID_PARAMS') {
+        normStatus = 'INVALID';
+        normPips = 0.0;
       }
     }
 
