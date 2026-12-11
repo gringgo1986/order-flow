@@ -6473,11 +6473,18 @@ class FootprintRenderer {
     if ((curTfPat === 'H1' || curTfPat === 'H4' || curTfPat === 'H8' || curTfPat === 'D1') && (this.csShowPatterns !== false) && candles.length >= 6) {
       const closedEnd = candles.length - 1; // Strictly closed bars only (zero live-bar flicker)
       const rngs = candles.map(bc => Math.max(0.10, Number(bc.high || 0) - Number(bc.low || 0)));
+      const vols = candles.map(bc => Math.max(0.01, Number(bc.volume || 0)));
       const getLocalAvgR = (idx) => {
         const s = Math.max(0, idx - 14);
         let sum = 0, cnt = 0;
         for (let k = s; k < idx; k++) { sum += rngs[k]; cnt++; }
         return cnt > 0 ? Math.max(0.80, sum / cnt) : Math.max(0.80, rngs[idx]);
+      };
+      const getLocalAvgV = (idx) => {
+        const s = Math.max(0, idx - 14);
+        let sum = 0, cnt = 0;
+        for (let k = s; k < idx; k++) { sum += vols[k]; cnt++; }
+        return cnt > 0 ? Math.max(1.0, sum / cnt) : Math.max(1.0, vols[idx]);
       };
 
       // Collect authoritative HTF SNR / BO / RBR prices for location relevance check
@@ -6503,6 +6510,7 @@ class FootprintRenderer {
         const c1 = candles[pi - 1];
         const c2 = candles[pi];
         const avgR = getLocalAvgR(pi);
+        const avgV = getLocalAvgV(pi);
 
         const r0 = Math.max(0.10, c0.high - c0.low);
         const b0 = Math.abs(c0.close - c0.open);
@@ -6515,50 +6523,69 @@ class FootprintRenderer {
         const uW2 = c2.high - Math.max(c2.open, c2.close);
         const lW2 = Math.min(c2.open, c2.close) - c2.low;
 
-        // Check local swing extreme (within [pi-3 .. pi+1]) or near HTF SNR/BO zone
+        // v149.0 ZERO-REPAINT Backward-Only Swing & Prior-Trend Context (strictly [pi-6 .. pi], ZERO pi+1 look-ahead!)
         let isLocalLow = true;
         let isLocalHigh = true;
-        for (let k = Math.max(0, pi - 3); k <= Math.min(closedEnd - 1, pi + 1); k++) {
+        let priorMaxHigh = -Infinity;
+        let priorMinLow = Infinity;
+        for (let k = Math.max(0, pi - 6); k <= pi; k++) {
+          if (k < pi) {
+            if (candles[k].high > priorMaxHigh) priorMaxHigh = candles[k].high;
+            if (candles[k].low < priorMinLow) priorMinLow = candles[k].low;
+          }
           if (candles[k].low < c2.low - 0.05) isLocalLow = false;
           if (candles[k].high > c2.high + 0.05) isLocalHigh = false;
         }
+        const hadPriorDrop = (priorMaxHigh - Math.min(c1.low, c2.low)) >= avgR * 0.70;
+        const hadPriorRally = (Math.max(c1.high, c2.high) - priorMinLow) >= avgR * 0.70;
         const nearZ = isNearKeyZone(c2.low, c2.high);
+        const nearZ3 = isNearKeyZone(Math.min(c1.low, c2.low), Math.max(c1.high, c2.high));
+
+        // Real Order Flow confirmation on the pattern candle (genuine Delta + Volume vs 14-bar baseline)
+        const c2Vol = vols[pi];
+        const c2Delta = Number(c2.delta !== undefined ? c2.delta : ((c2.buy_vol || 0) - (c2.sell_vol || 0)));
+        const ofBull = (c2Delta > 0 && c2Vol >= avgV * 0.85) || (c2Delta >= Math.max(0.5, c2Vol * 0.12));
+        const ofBear = (c2Delta < 0 && c2Vol >= avgV * 0.85) || (c2Delta <= -Math.max(0.5, c2Vol * 0.12));
 
         let pat = null;
 
-        // 1. 🌅 MORNING STAR (3-Bar Bullish Reversal)
+        // 1. 🌅 MORNING STAR (3-Bar Bullish Reversal — v149.0 strictly gated to Swing Low / SNR + Prior Drop!)
+        const starLowNearExtreme = (Math.min(c1.low, c2.low) <= priorMinLow + avgR * 0.25);
         const isMorningStar = (
+          hadPriorDrop && (isLocalLow || starLowNearExtreme || nearZ3) &&
           c0.close < c0.open && b0 >= avgR * 0.45 && (b0 / r0) >= 0.45 &&
           b1 <= r0 * 0.35 && c1.low <= c0.low + avgR * 0.30 &&
           c2.close > c2.open && b2 >= avgR * 0.40 && c2.close >= (c0.open + c0.close) * 0.50
         );
-        // 2. 🌆 EVENING STAR (3-Bar Bearish Reversal)
+        // 2. 🌆 EVENING STAR (3-Bar Bearish Reversal — v149.0 strictly gated to Swing High / SNR + Prior Rally!)
+        const starHighNearExtreme = (Math.max(c1.high, c2.high) >= priorMaxHigh - avgR * 0.25);
         const isEveningStar = (
+          hadPriorRally && (isLocalHigh || starHighNearExtreme || nearZ3) &&
           c0.close > c0.open && b0 >= avgR * 0.45 && (b0 / r0) >= 0.45 &&
           b1 <= r0 * 0.35 && c1.high >= c0.high - avgR * 0.30 &&
           c2.close < c2.open && b2 >= avgR * 0.40 && c2.close <= (c0.open + c0.close) * 0.50
         );
-        // 3. 🔥 BULL / BEAR ENGULFING (True Institutional Engulfing at Swing/Zone)
+        // 3. 🔥 BULL / BEAR ENGULFING (True Institutional Engulfing at Swing/Zone + Prior Trend)
         const isBullEngulf = (
-          (isLocalLow || nearZ) &&
+          (isLocalLow || nearZ) && hadPriorDrop &&
           c1.close < c1.open && c2.close > c2.open &&
           c2.close >= c1.open && c2.open <= c1.close &&
           b2 >= avgR * 0.55 && b2 >= b1 * 1.15
         );
         const isBearEngulf = (
-          (isLocalHigh || nearZ) &&
+          (isLocalHigh || nearZ) && hadPriorRally &&
           c1.close > c1.open && c2.close < c2.open &&
           c2.close <= c1.open && c2.open >= c1.close &&
           b2 >= avgR * 0.55 && b2 >= b1 * 1.15
         );
-        // 4. 🔨 HAMMER (Bullish Pinbar at Swing Low / Zone)
+        // 4. 🔨 HAMMER (Bullish Pinbar strictly after Prior Drop — NEVER mislabels Hanging Man at uptrend top!)
         const isHammer = (
-          (isLocalLow || nearZ) &&
+          (isLocalLow || nearZ) && hadPriorDrop && !isLocalHigh &&
           (lW2 / r2) >= 0.55 && (b2 / r2) <= 0.30 && (uW2 / r2) <= 0.18
         );
-        // 5. 🌠 SHOOTING STAR (Bearish Pinbar at Swing High / Zone)
+        // 5. 🌠 SHOOTING STAR (Bearish Pinbar strictly after Prior Rally — NEVER mislabels Inverted Hammer at bottom!)
         const isShootingStar = (
-          (isLocalHigh || nearZ) &&
+          (isLocalHigh || nearZ) && hadPriorRally && !isLocalLow &&
           (uW2 / r2) >= 0.55 && (b2 / r2) <= 0.30 && (lW2 / r2) <= 0.18
         );
         // 6. ➕ DOJI (Dragonfly / Gravestone / Long-Legged strictly at Swing / Zone!)
@@ -6568,43 +6595,49 @@ class FootprintRenderer {
         );
 
         const c2MidBody = (c2.open + c2.close) * 0.5;
+        const tagOf = (isDirBuy, hasSnr) => {
+          const ok = isDirBuy ? ofBull : ofBear;
+          if (ok && hasSnr) return ' ★OF✓';
+          if (ok) return ' [OF✓]';
+          return '';
+        };
         if (isMorningStar) {
           const zBot = Math.min(c1.low, c2.low);
           const zTop = Math.max(zBot + 0.30, c2MidBody);
-          pat = { idx: pi, text: '🌅 MORNING STAR', col: '#10b981', fill: 'rgba(16, 185, 129, 0.14)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
+          pat = { idx: pi, text: '🌅 MORNING STAR' + tagOf(true, nearZ3), col: '#10b981', fill: 'rgba(16, 185, 129, 0.14)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
         } else if (isEveningStar) {
           const zTop = Math.max(c1.high, c2.high);
           const zBot = Math.min(zTop - 0.30, c2MidBody);
-          pat = { idx: pi, text: '🌆 EVENING STAR', col: '#f43f5e', fill: 'rgba(244, 63, 94, 0.14)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
+          pat = { idx: pi, text: '🌆 EVENING STAR' + tagOf(false, nearZ3), col: '#f43f5e', fill: 'rgba(244, 63, 94, 0.14)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
         } else if (isBullEngulf) {
           const zBot = c2.low;
           const zTop = Math.max(zBot + 0.30, c2MidBody);
-          pat = { idx: pi, text: '🔥 BULL ENGULF', col: '#00e676', fill: 'rgba(0, 230, 118, 0.13)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
+          pat = { idx: pi, text: '🔥 BULL ENGULF' + tagOf(true, nearZ), col: '#00e676', fill: 'rgba(0, 230, 118, 0.13)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
         } else if (isBearEngulf) {
           const zTop = c2.high;
           const zBot = Math.min(zTop - 0.30, c2MidBody);
-          pat = { idx: pi, text: '🔥 BEAR ENGULF', col: '#ff3366', fill: 'rgba(255, 51, 102, 0.13)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
+          pat = { idx: pi, text: '🔥 BEAR ENGULF' + tagOf(false, nearZ), col: '#ff3366', fill: 'rgba(255, 51, 102, 0.13)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
         } else if (isHammer) {
           const zBot = c2.low;
           const zTop = Math.max(zBot + 0.30, Math.max(c2.open, c2.close));
-          pat = { idx: pi, text: '🔨 HAMMER', col: '#34d399', fill: 'rgba(52, 211, 153, 0.13)', bg: 'rgba(6, 78, 59, 0.90)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
+          pat = { idx: pi, text: '🔨 HAMMER' + tagOf(true, nearZ), col: '#34d399', fill: 'rgba(52, 211, 153, 0.13)', bg: 'rgba(6, 78, 59, 0.90)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
         } else if (isShootingStar) {
           const zTop = c2.high;
           const zBot = Math.min(zTop - 0.30, Math.min(c2.open, c2.close));
-          pat = { idx: pi, text: '🌠 S.STAR', col: '#fb7185', fill: 'rgba(251, 113, 133, 0.13)', bg: 'rgba(76, 5, 25, 0.90)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
+          pat = { idx: pi, text: '🌠 S.STAR' + tagOf(false, nearZ), col: '#fb7185', fill: 'rgba(251, 113, 133, 0.13)', bg: 'rgba(76, 5, 25, 0.90)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
         } else if (isDojiBar) {
-          if ((lW2 / r2) >= 0.60) {
+          if ((lW2 / r2) >= 0.60 && hadPriorDrop) {
             const zBot = c2.low;
             const zTop = Math.max(zBot + 0.30, Math.max(c2.open, c2.close));
-            pat = { idx: pi, text: '➕ D.DOJI', col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR };
-          } else if ((uW2 / r2) >= 0.60) {
+            pat = { idx: pi, text: '➕ D.DOJI' + tagOf(true, nearZ), col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
+          } else if ((uW2 / r2) >= 0.60 && hadPriorRally) {
             const zTop = c2.high;
             const zBot = Math.min(zTop - 0.30, Math.min(c2.open, c2.close));
-            pat = { idx: pi, text: '➕ G.DOJI', col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR };
+            pat = { idx: pi, text: '➕ G.DOJI' + tagOf(false, nearZ), col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
           } else if ((uW2 / r2) >= 0.32 && (lW2 / r2) >= 0.32) {
             const zBot = c2.low + r2 * 0.25;
             const zTop = Math.max(zBot + 0.30, c2.high - r2 * 0.25);
-            pat = { idx: pi, text: '➕ DOJI', col: '#facc15', fill: 'rgba(250, 204, 21, 0.10)', bg: 'rgba(69, 26, 3, 0.90)', above: isLocalHigh && !isLocalLow, price: (isLocalHigh && !isLocalLow) ? c2.high : c2.low, dir: 'NEUTRAL', zoneTop: zTop, zoneBot: zBot, avgR };
+            pat = { idx: pi, text: '➕ DOJI', col: '#facc15', fill: 'rgba(250, 204, 21, 0.10)', bg: 'rgba(69, 26, 3, 0.90)', above: isLocalHigh && !isLocalLow, price: (isLocalHigh && !isLocalLow) ? c2.high : c2.low, dir: 'NEUTRAL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: false };
           }
         }
 
@@ -6629,6 +6662,15 @@ class FootprintRenderer {
           }
           pat.boxValid = !boxInvalid;
           pat.isLiveActive = ((candles.length - 1 - pi) <= 4) && !boxInvalid;
+          // v149.0: Highlight active box when live price is CURRENTLY inside the 4-candle pullback zone!
+          const refLiveP = Number(lastPrice || (candles[candles.length - 1] && candles[candles.length - 1].close) || 0);
+          pat.inPullbackNow = Boolean(
+            pat.isLiveActive &&
+            pat.dir !== 'NEUTRAL' &&
+            refLiveP > 100 &&
+            refLiveP >= (pat.zoneBot - 0.15) &&
+            refLiveP <= (pat.zoneTop + 0.15)
+          );
           detectedPatterns.push(pat);
           lastPatIdx = pi;
         }
@@ -6683,10 +6725,10 @@ class FootprintRenderer {
         ctx.globalAlpha = pObj.isLiveActive ? 1.0 : 0.72;
         ctx.fillRect(xLeft, yTop, boxW, boxH);
 
-        // Outer box border (brighter if currently live within 4-candle entry window!)
-        ctx.strokeStyle = pObj.col;
-        ctx.globalAlpha = pObj.isLiveActive ? 0.85 : 0.48;
-        ctx.lineWidth = pObj.isLiveActive ? 1.15 : 0.85;
+        // Outer box border (glows bright when price is actively inside 4-candle pullback zone!)
+        ctx.strokeStyle = pObj.inPullbackNow ? '#facc15' : pObj.col;
+        ctx.globalAlpha = pObj.inPullbackNow ? 0.98 : (pObj.isLiveActive ? 0.85 : 0.48);
+        ctx.lineWidth = pObj.inPullbackNow ? 1.85 : (pObj.isLiveActive ? 1.15 : 0.85);
         ctx.setLineDash(pObj.dir === 'NEUTRAL' ? [3, 3] : []);
         ctx.strokeRect(xLeft + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(3, boxH - 1));
 
@@ -6702,11 +6744,11 @@ class FootprintRenderer {
           ctx.stroke();
         }
 
-        // Dotted 50% Optimal Pullback Entry Midline
+        // Dotted 50% Optimal Pullback Entry Midline + Live ⚡ PULLBACK READY alert
         if (boxH >= 9) {
           ctx.setLineDash([3, 3]);
-          ctx.globalAlpha = pObj.isLiveActive ? 0.75 : 0.45;
-          ctx.lineWidth = 0.85;
+          ctx.globalAlpha = pObj.inPullbackNow ? 0.95 : (pObj.isLiveActive ? 0.75 : 0.45);
+          ctx.lineWidth = pObj.inPullbackNow ? 1.15 : 0.85;
           ctx.beginPath();
           ctx.moveTo(xLeft + 1, yMid);
           ctx.lineTo(xRight - 1, yMid);
@@ -6715,11 +6757,12 @@ class FootprintRenderer {
 
           if (boxW >= 34 && boxH >= 13 && pObj.dir !== 'NEUTRAL') {
             ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
-            ctx.fillStyle = pObj.col;
-            ctx.globalAlpha = pObj.isLiveActive ? 0.92 : 0.62;
+            ctx.fillStyle = pObj.inPullbackNow ? '#fde047' : pObj.col;
+            ctx.globalAlpha = pObj.inPullbackNow ? 1.0 : (pObj.isLiveActive ? 0.92 : 0.62);
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            ctx.fillText(pObj.isLiveActive ? '50% PB' : '50%', xRight - 3, yMid - 0.5);
+            const pbLbl = pObj.inPullbackNow ? '⚡ PULLBACK READY' : (pObj.isLiveActive ? '50% PB' : '50%');
+            ctx.fillText(pbLbl, xRight - 3, yMid - 0.5);
           }
         }
         ctx.restore();
