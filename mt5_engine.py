@@ -22,6 +22,7 @@ from datetime import datetime
 from typing import List, Dict, Any, Optional
 import orderflow_intelligence as of_intel
 import sniper_precision_engine as sp_engine
+import market_regime_engine as regime_engine
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -144,6 +145,11 @@ class OrderFlowEngine:
         self._last_precision_signal_ts: float = 0.0
         self.bookmap_intel: Dict[str, Any] = {}
         self.footprint_intel: Dict[str, Any] = {}
+        self.market_regime: Dict[str, Any] = {
+            "regime": "INITIALIZING", "regime_code": "SIDEWAYS", "bias": "NEUTRAL",
+            "color": "#94a3b8", "reason": "Memuatkan data H1/M15/M5...",
+            "allowed_directions": [], "allowed_strategies": [], "blocked_strategies": [], "metrics": {},
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7087,8 +7093,15 @@ class OrderFlowEngine:
         )
         choppy_state = self._evaluate_choppy_shield(now)
         sideways_state = self._evaluate_sideways_regime(p)
+        active_regime = getattr(self, "market_regime", None) or {}
         for ev in ordered_candidates:
             m_tier = ev.get("mod_tier", "")
+            # v141.0 ENGINE 1 Master Strategy Activation Gate (each strategy activates ONLY in suitable regimes!)
+            if m_tier and active_regime.get("regime_code"):
+                is_t4 = m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+")
+                reg_ok, _ = regime_engine.is_strategy_allowed_for_regime(active_regime, ev["direction"], strategy_kind=m_tier, is_tier4=is_t4)
+                if not reg_ok:
+                    continue
             # v138.0 Key 6: SNIPER S++ strictly refuses Sideways or Choppy regimes (downgrades cleanly to 5MOD_S+ instead of firing tight 35p SL in chop!)
             if m_tier == "SNIPER_S++" and (choppy_state.get("active") or sideways_state.get("active")):
                 m_tier = "5MOD_S+"
@@ -7279,8 +7292,20 @@ class OrderFlowEngine:
         m5_closed = m5_raw[:-1] if len(m5_raw) >= 2 else []
         m1_closed = self.candles[-40:] if self.candles else []
 
-        # 4. Unified 100-Point Precision Evaluation (Phases 2 & 5)
+        # 4. ENGINE 1 Market Regime Detection + Unified 100-Point Precision Evaluation (v141.0)
         ns = self._evaluate_news_shield()
+        self.market_regime = regime_engine.classify_market_regime(
+            h1_closed=h1_closed,
+            m15_closed=m15_closed,
+            m5_closed=m5_closed,
+            live_price=p,
+            spread=float(self.spread or 0.50),
+            live_vwap=float(self.current_vwap or 0.0),
+            news_shield=ns,
+            bookmap_intel=self.bookmap_intel,
+            utc_ts=now,
+            is_backtest=False,
+        )
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -7294,6 +7319,8 @@ class OrderFlowEngine:
             news_shield=ns,
             basis_drift=0.0,
             is_backtest=False,
+            market_regime=self.market_regime,
+            utc_ts=now,
         )
 
         # 5. Live Paper Forward-Test Tracker (Phase 8: tracks realistic spread + slippage + commission toward 100-trade gate)
@@ -8652,6 +8679,7 @@ class OrderFlowEngine:
             "server_time_utc_ms": int(now * 1000),
             "bookmap_intel": getattr(self, "bookmap_intel", {}),
             "footprint_intel": getattr(self, "footprint_intel", {}),
+            "market_regime": getattr(self, "market_regime", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
             "dev_autotrade_locked": bool(getattr(self, "dev_disable_live_autotrade", True)),
