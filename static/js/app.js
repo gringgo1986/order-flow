@@ -43,11 +43,11 @@ class App {
     this.sessionStats = { realizedPnl: 0.0, winCount: 0, lossCount: 0, totalTrades: 0 };
     this.signalsList = [];
     this.signalFilter = 'all';
-    // v148.0: Per-User App Signal Display Mode ('ALL' | 'A_PLUS' | 'AI_PRECISION' | 'SNIPER') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
+    // v152.0: Per-User App Signal Display Mode ('ALL' | 'A_PLUS' | 'AI_PRECISION' | 'SWING' | 'SNIPER') — controls Rekod Signal, Toasts, Audio & All 4 Charts!
     let savedAppSigMode = 'ALL';
     try {
       const m = localStorage.getItem('gringgo_app_signal_mode');
-      if (m === 'SNIPER' || m === 'A_PLUS' || m === 'AI_PRECISION' || m === 'ALL') savedAppSigMode = m;
+      if (m === 'SNIPER' || m === 'A_PLUS' || m === 'AI_PRECISION' || m === 'SWING' || m === 'ALL') savedAppSigMode = m;
     } catch (e) {}
     this.appSignalMode = savedAppSigMode;
     this.userAllowSignals = true;
@@ -61,6 +61,10 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
+      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || idStr.startsWith('swg_') || t.includes('[SWING'));
+      if (mode === 'SWING') {
+        return isSwg;
+      }
       if (mode === 'AI_PRECISION') {
         if (tier) return tier === 'AI_PRECISION_A+' || tier === 'AI_PRECISION_A';
         return t.includes('AI PRECISION') || idStr.startsWith('aip_');
@@ -69,8 +73,9 @@ class App {
         if (tier) return tier === 'SNIPER_S++' || tier === 'AI_PRECISION_A+';
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (isSwg) return true;
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -5941,7 +5946,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     // v118.4: Intentionally disabled — signals are stored exclusively on the server (no browser cache)
   }
 
-  addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50 }) {
+  addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50, moduleTier = '', isSwing = false }) {
     if (this.userAllowSignals === false || window.userAllowSignals === false) return;
     if (type) {
       type = String(type)
@@ -5967,9 +5972,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const sigTs = (timestamp && timestamp > 1000000000) ? (timestamp < 10000000000 ? timestamp * 1000 : timestamp) : now;
     const sigId = id || `SIG-${now.toString().slice(-4)}`;
 
-    // Anti-duplication guard: Block exact ID OR cross-server triplicate signal (same direction within 120s and ±$3.00)
+    // Anti-duplication guard: Block exact ID OR cross-server triplicate signal (same direction & category within 120s and ±$3.00)
+    const incomingSwing = Boolean(isSwing || String(sigId).startsWith('swg_') || String(moduleTier || '').toUpperCase() === 'SWING_H4_H1');
     if (this.signalsList && this.signalsList.some(s => {
       if (s.id === sigId) return true;
+      const existSwing = Boolean(s.is_swing || s.isSwing || String(s.id || '').startsWith('swg_') || String(s.module_tier || s.moduleTier || '').toUpperCase() === 'SWING_H4_H1');
+      if (existSwing !== incomingSwing) return false;
       const sTs = s.timestamp || 0;
       const sPrice = s.entryPrice || 0;
       return (s.direction === direction.toUpperCase() && Math.abs(sigTs - sTs) < 120000 && Math.abs(entryPrice - sPrice) <= 3.00);
@@ -6059,6 +6067,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       tp4: parseFloat(finalTp4),
       tp5: parseFloat(finalTp5),
       zone: zone || type || '',
+      module_tier: moduleTier || '',
+      moduleTier: moduleTier || '',
+      is_swing: incomingSwing,
+      isSwing: incomingSwing,
       status: normStatus,
       highestTPTier: normTier,
       isBEActive: !!isBEActive || normTier >= 1 || normStatus === 'BE',
@@ -6101,13 +6113,18 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           let sigType = bs.type;
           const isSniperId = String(bs.id || '').startsWith('snp_') || String(bs.module_tier || '').toUpperCase() === 'SNIPER_S++';
           const isAiPrecId = String(bs.id || '').startsWith('aip_') || String(bs.module_tier || '').toUpperCase().startsWith('AI_PRECISION');
+          const isSwingId = Boolean(bs.is_swing) || String(bs.id || '').startsWith('swg_') || String(bs.module_tier || '').toUpperCase() === 'SWING_H4_H1';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
+          } else if (isSwingId) {
+            if (!sigType || !sigType.includes('[SWING')) {
+              sigType = `🦅 [SWING H4→H1] ${bs.active_strategy_name || bs.zone || 'HTF PULLBACK'}`;
+            }
           } else if (isAiPrecId) {
             if (!sigType || !sigType.includes('AI PRECISION')) {
               sigType = `🧠 [AI PRECISION] ${bs.active_strategy_name || bs.zone || 'INSTITUTIONAL'}`;
             }
-          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
+          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
             if (bs.zone) {
               sigType = `🎯 [BOOKMAP] ${bs.zone}`;
             } else if (sigType) {
@@ -6115,7 +6132,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             } else {
               sigType = `🎯 [BOOKMAP] DEMAND/SUPPLY`;
             }
-          } else if (!sigType.startsWith('🧠') && !sigType.startsWith('💎') && !sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
+          } else if (!sigType.startsWith('🦅') && !sigType.startsWith('🧠') && !sigType.startsWith('💎') && !sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
             sigType = `🎯 ${sigType}`;
           }
           this.addSignal({
@@ -6141,7 +6158,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             isBEActive: bs.is_be_active,
             fromBackend: true,
             slPips: bs.sl_pips || (bs.price && (bs.initial_sl || bs.sl) ? Math.round(Math.abs(bs.price - (bs.initial_sl || bs.sl)) * 10) : 60),
-            tpPips: 50
+            tpPips: 50,
+            moduleTier: bs.module_tier || '',
+            isSwing: isSwingId
           });
         }
       }
@@ -6814,13 +6833,16 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       });
     }
 
-    // v148.0: Per-User App Signal Display Filter (ALL | A_PLUS | AI_PRECISION | SNIPER — Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
+    // v152.0: Per-User App Signal Display Filter (ALL | A_PLUS | AI_PRECISION | SWING | SNIPER — Controls Rekod Signal, Toasts, Audio & All 4 Charts!)
     const selAppSig = document.getElementById('selAppSignalMode');
     if (selAppSig) {
       const applyAppSigStyle = (mode) => {
-        const cleanM = (mode === 'SNIPER' || mode === 'A_PLUS' || mode === 'AI_PRECISION') ? mode : 'ALL';
+        const cleanM = (mode === 'SNIPER' || mode === 'A_PLUS' || mode === 'AI_PRECISION' || mode === 'SWING') ? mode : 'ALL';
         selAppSig.value = cleanM;
-        if (cleanM === 'AI_PRECISION') {
+        if (cleanM === 'SWING') {
+          selAppSig.style.color = '#fbbf24';
+          selAppSig.style.borderColor = '#f59e0b';
+        } else if (cleanM === 'AI_PRECISION') {
           selAppSig.style.color = '#c084fc';
           selAppSig.style.borderColor = '#a855f7';
         } else if (cleanM === 'SNIPER') {
@@ -6836,7 +6858,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       };
       applyAppSigStyle(this.appSignalMode || 'ALL');
       selAppSig.addEventListener('change', () => {
-        const nextM = (selAppSig.value === 'SNIPER' || selAppSig.value === 'A_PLUS' || selAppSig.value === 'AI_PRECISION') ? selAppSig.value : 'ALL';
+        const nextM = (selAppSig.value === 'SNIPER' || selAppSig.value === 'A_PLUS' || selAppSig.value === 'AI_PRECISION' || selAppSig.value === 'SWING') ? selAppSig.value : 'ALL';
         this.appSignalMode = nextM;
         window.appSignalDisplayMode = nextM;
         try { localStorage.setItem('gringgo_app_signal_mode', nextM); } catch (e) {}
@@ -6846,13 +6868,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           try { if (this.footprint) this.footprint.render(this.latestSnapshot); } catch (e) {}
           try { if (this.bookmap) this.bookmap.render(this.latestSnapshot); } catch (e) {}
         }
-        this.showToast(nextM === 'AI_PRECISION'
-          ? '🧠 Paparan Aplikasi: Signal AI PRECISION Sahaja (11-Enjin Institusi Gred A / A+ Premium)'
-          : (nextM === 'SNIPER'
-            ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Zero-Float • SL 35p • BE +30p)'
-            : (nextM === 'A_PLUS'
-              ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (AI PRECISION / SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
-              : '📡 Paparan Aplikasi: Signal ALL (Semua Kategori Modul Dipaparkan)')));
+        this.showToast(nextM === 'SWING'
+          ? '🦅 Paparan Aplikasi: Signal SWING Sahaja (D1/H4 → H1 Pullback • SL ATR • R:R 1:2.5+ • Hayat 5 Hari)'
+          : (nextM === 'AI_PRECISION'
+            ? '🧠 Paparan Aplikasi: Signal AI PRECISION Sahaja (11-Enjin Institusi Gred A / A+ Premium)'
+            : (nextM === 'SNIPER'
+              ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Zero-Float • SL 35p • BE +30p)'
+              : (nextM === 'A_PLUS'
+                ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (SWING / AI PRECISION / SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
+                : '📡 Paparan Aplikasi: Signal ALL (Semua Kategori Modul Dipaparkan)'))));
       });
     }
     if (inpLot) {
