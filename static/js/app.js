@@ -2910,6 +2910,49 @@ class App {
       setEl('precRiskDetail', d10, ok10 ? '#facc15' : '#fca5a5');
     }
 
+    // v150.0: Update SWING INSTITUTIONAL ENGINE (D1/H4 -> H1) Card
+    const swg = s.swing_engine_state;
+    if (swg && swg.stage) {
+      const sSw = String(swg.signal || 'WAIT').toUpperCase();
+      const cSw = sSw === 'BUY' ? '#10b981' : (sSw === 'SELL' ? '#f43f5e' : (swg.stage === 'VALUE_ZONE_WATCHLIST' ? '#facc15' : '#94a3b8'));
+      const bSw = document.getElementById('precSwingBadge');
+      if (bSw) {
+        bSw.textContent = sSw !== 'WAIT' ? `SWING ${sSw}` : 'WAIT';
+        bSw.style.color = cSw;
+        bSw.style.background = `${cSw}24`;
+        bSw.style.border = `1px solid ${cSw}`;
+      }
+      const cardSw = document.getElementById('precSwingCard');
+      if (cardSw) cardSw.style.borderColor = `${cSw}66`;
+      setEl('precSwingStageTxt', String(swg.stage || 'SCANNING').replace(/_/g, ' '), cSw);
+      setEl('precSwingScoreTxt', `${Number(swg.score || 0)}/100`, Number(swg.score || 0) >= 75 ? '#34d399' : '#facc15');
+      setEl('precSwingMacroTxt', `D1: ${swg.d1_bias || '--'} | H4: ${swg.h4_bias || '--'} (${swg.h4_structure || '--'}) | EMA50/200: $${Number(swg.h4_ema50 || 0).toFixed(1)}/$${Number(swg.h4_ema200 || 0).toFixed(1)} | ATR4: $${Number(swg.h4_atr || 0).toFixed(1)}`);
+      setEl('precSwingZonePat', `${swg.value_zone || 'Tiada Zon'} • ${swg.candle_pattern || 'NONE'}${swg.candle_of_confirmed ? ' ★OF✓' : ''}`, swg.at_value_zone ? '#34d399' : '#cbd5e1');
+      const swPlan = Number(swg.entry || 0) > 100
+        ? `Ent $${Number(swg.entry).toFixed(1)} | SL $${Number(swg.sl).toFixed(1)} (${Number(swg.sl_pips || 0).toFixed(0)}p) | TP2 $${Number(swg.tp2).toFixed(1)} (1:${Number(swg.rr || 0).toFixed(1)}) | TP3 $${Number(swg.tp3).toFixed(1)}`
+        : 'Menunggu keselarasan D1/H4 + Zon Nilai HTF';
+      setEl('precSwingPlanTxt', swPlan);
+      const rSw = document.getElementById('precSwingReasonLine');
+      if (rSw) {
+        const aSw = swg.reasons_accepted || [];
+        const kSw = swg.reasons_blocked || [];
+        rSw.style.color = sSw !== 'WAIT' ? '#34d399' : '#94a3b8';
+        rSw.textContent = sSw !== 'WAIT' ? `✓ SAH: ${aSw.join(' • ')} | ${swg.invalidation_rule || ''}` : ((kSw.length ? `⏳ ${kSw.join(' • ')}` : aSw.join(' • ')) || 'Memantau Swing D1/H4...');
+      }
+      if (!this._swingBtLoaded) {
+        const paneP2 = document.getElementById('tabPanePrecision');
+        if (paneP2 && paneP2.style.display !== 'none') {
+          this._swingBtLoaded = true;
+          fetch('/api/swing').then(r => r.json()).then(d => {
+            const bt = d && d.backtest_2yr && d.backtest_2yr.full_sample_10_7p;
+            if (bt) {
+              setEl('precSwingBtTxt', `${bt.trades} tr | WR ${bt.win_rate_pct}% | PF ${bt.profit_factor} | Net ${bt.net_pips >= 0 ? '+' : ''}${bt.net_pips}p (${bt.net_r >= 0 ? '+' : ''}${bt.net_r}R)`, Number(bt.net_pips) >= 0 ? '#34d399' : '#f87171');
+            }
+          }).catch(() => { this._swingBtLoaded = false; });
+        }
+      }
+    }
+
     // Engine 9 additional explicit fields + v148.0 Session Quality Note & Engine 11 Validation Lazy-Loader
     setEl('precActiveStratTxt', `Strategi Aktif: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
     const dq = String(pp.data_quality || 'LIVE VERIFIED');
