@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=138.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=139.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -179,6 +179,7 @@
             <button type="button" class="tool-btn active" id="btnCsToggleLiq" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Liquidity Pools (PDH/PDL/Sesi) & Sweeps">💧LIQ</button>
             <button type="button" class="tool-btn active" id="btnCsToggleTl" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Auto Trendline Halus">📐TL</button>
             <button type="button" class="tool-btn active" id="btnCsTogglePat" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi 6 Corak Lilin Popular (Morning/Evening Star, Engulfing, Hammer, Shooting Star, Doji — H1, H4, H8 & D1 Sahaja!)">🕯️PAT</button>
+            <button type="button" class="tool-btn active" id="btnCsToggleGz" style="padding:1px 5px; font-size:8.8px;" title="Papar / Sembunyi Smart Golden Zone Angka Bulat ($10 / $50 / $100 Terdekat)">✨GZ</button>
           </div>
 
 
@@ -825,16 +826,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=138.1"></script>
-  <script src="/static/js/footprint.js?v=138.1"></script>
-  <script src="/static/js/dom.js?v=138.1"></script>
-  <script src="/static/js/app.js?v=138.1"></script>
+  <script src="/static/js/bookmap.js?v=139.0"></script>
+  <script src="/static/js/footprint.js?v=139.0"></script>
+  <script src="/static/js/dom.js?v=139.0"></script>
+  <script src="/static/js/app.js?v=139.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=138.1').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=139.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
