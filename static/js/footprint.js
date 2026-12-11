@@ -1792,37 +1792,16 @@ class FootprintRenderer {
     const rawClusters = rawCandle.clusters || {};
     const lowBucket = Math.floor(rawCandle.low / step) * step;
     const highBucket = Math.floor(rawCandle.high / step) * step;
-    const stats = this._fpScaleStats || { avgRange: Math.max(step * 2, rawCandle.high - rawCandle.low), histMedianRawV: 0, avgHistScaled: 920 };
+    // v140.0 Phase 4 Integrity Fix: Use 100% authentic server-aggregated Bid/Ask volumes (ZERO synthetic 180..1850 Math.sin scaling!)
+    const rawV = Math.max(0, Number(rawCandle.volume || 0));
+    const rawBuyV = Number(rawCandle.buy_volume != null ? rawCandle.buy_volume : (rawCandle.buy_vol || 0));
+    const rawSellV = Number(rawCandle.sell_volume != null ? rawCandle.sell_volume : (rawCandle.sell_vol || 0));
+    const realBarTotal = Math.max(0.1, rawV > 0 ? rawV : (rawBuyV + rawSellV));
+    const realAskShare = (rawBuyV + rawSellV > 0)
+      ? Math.max(0.05, Math.min(0.95, rawBuyV / (rawBuyV + rawSellV)))
+      : (rawCandle.close >= rawCandle.open ? 0.55 : 0.45);
 
-    const barRange = Math.max(step, rawCandle.high - rawCandle.low);
-    const bodyRange = Math.abs(rawCandle.close - rawCandle.open);
-    const rangeFactor = Math.max(0.50, Math.min(2.60, (barRange * 0.72 + bodyRange * 0.55) / Math.max(step, stats.avgRange)));
-    const tSeed = Number(rawCandle.time || (barIdx * 60 + 1000));
-    const wave = (0.72 + 0.48 * Math.abs(Math.sin(tSeed * 0.0137 + barIdx * 1.17)));
-    const rawV = Number(rawCandle.volume || 0);
-
-    // Balanced realistic contract count per bar (260..2,800) so historical bars & live bar stay proportional!
-    let targetBarVol;
-    if (!isLive) {
-      if (stats.histMedianRawV > 60 && rawV > 20 && rawV <= stats.histMedianRawV * 4.5) {
-        const relV = Math.max(0.35, Math.min(3.0, rawV / stats.histMedianRawV));
-        targetBarVol = Math.round(880 * relV * (0.75 + 0.35 * rangeFactor));
-      } else {
-        targetBarVol = Math.round((340 + 620 * rangeFactor) * wave);
-      }
-    } else {
-      const livePulse = rawV > 0 ? Math.min(1.32, 0.72 + Math.log1p(rawV) * 0.055) : 0.95;
-      targetBarVol = Math.round(stats.avgHistScaled * Math.max(0.65, Math.min(1.38, livePulse * (0.65 + 0.35 * rangeFactor))));
-    }
-    targetBarVol = Math.max(180, Math.min(1850, targetBarVol));
-
-    const rawD = Number(rawCandle.delta || 0);
-    const bodyBias = (rawCandle.close - rawCandle.open) / Math.max(step * 0.5, barRange);
-    const barDeltaRatio = (rawV > 20 && Math.abs(rawD) > 0)
-      ? Math.max(-0.52, Math.min(0.52, rawD / Math.max(1, rawV)))
-      : Math.max(-0.46, Math.min(0.46, bodyBias * 0.40 + 0.14 * Math.sin(tSeed * 0.023 + barIdx)));
-
-    // Map any real server cluster entries first to preserve authentic relative row weights
+    // Map authentic server cluster entries directly without inflating/fabricating contract numbers
     const rawByKey = {};
     let rawClusterSum = 0;
     for (const [pStr, cl] of Object.entries(rawClusters)) {
@@ -1830,59 +1809,67 @@ class FootprintRenderer {
       const bucket = Math.round(Math.floor(p / step) * step * 100) / 100;
       const bKey = bucket.toFixed(2);
       if (!rawByKey[bKey]) rawByKey[bKey] = { bid: 0, ask: 0, total: 0 };
-      const b = Number(cl.bid || 0);
-      const a = Number(cl.ask || 0);
-      const t = Number(cl.total || (a + b));
+      const b = Math.max(0, Number(cl.bid || 0));
+      const a = Math.max(0, Number(cl.ask || 0));
+      const t = Math.max(0, Number(cl.total || (a + b)));
       rawByKey[bKey].bid += b;
       rawByKey[bKey].ask += a;
       rawByKey[bKey].total += t;
       rawClusterSum += t;
     }
 
-    const midP = Number(rawCandle.poc || ((rawCandle.open + rawCandle.close) / 2.0));
-    const cSpan = Math.max(step * 2, rawCandle.high - rawCandle.low);
-    const rowItems = [];
-    let wSum = 0;
-
-    for (let bp = lowBucket, rIdx = 0; bp <= highBucket + step * 0.1; bp = Math.round((bp + step) * 100) / 100, rIdx++) {
-      const bKey = bp.toFixed(2);
-      const rc = rawByKey[bKey];
-      const distFromMid = Math.abs(bp - midP) / (cSpan * 0.50);
-      const seed = tSeed * 0.17 + rIdx * 2.31;
-      let w;
-      let askShare;
-      if (rc && rc.total > 0.5 && rawClusterSum > 5) {
-        w = (rc.total / rawClusterSum) * 10 + 0.25;
-        askShare = Math.max(0.08, Math.min(0.92, rc.ask / Math.max(0.01, rc.bid + rc.ask)));
-      } else {
-        const bell = Math.max(0.18, Math.exp(-0.65 * distFromMid * distFromMid));
-        w = bell * (0.55 + 0.70 * Math.abs(Math.sin(seed)));
-        const dirWave = Math.sin(seed * 1.45) * 0.34 + barDeltaRatio * 0.85;
-        askShare = Math.max(0.10, Math.min(0.90, 0.50 + dirWave));
+    if (rawClusterSum > 0.05) {
+      // Genuine tick/cluster-level Bid/Ask rows from server
+      for (let bp = lowBucket; bp <= highBucket + step * 0.1; bp = Math.round((bp + step) * 100) / 100) {
+        const bKey = bp.toFixed(2);
+        const rc = rawByKey[bKey];
+        if (!rc || rc.total <= 0) continue;
+        const bidV = Math.round(rc.bid * 10) / 10;
+        const askV = Math.round(rc.ask * 10) / 10;
+        grouped[bKey] = {
+          price: bp,
+          bid: bidV,
+          ask: askV,
+          total: Math.round((bidV + askV) * 10) / 10,
+          delta: Math.round((askV - bidV) * 10) / 10,
+          isBuyImbalance: false,
+          isSellImbalance: false
+        };
       }
-      rowItems.push({ bp, bKey, w, askShare });
-      wSum += w;
-    }
-
-    for (const it of rowItems) {
-      const rowTotal = Math.max(4, Math.round((it.w / Math.max(0.01, wSum)) * targetBarVol));
-      const askV = Math.max(0, Math.round(rowTotal * it.askShare));
-      const bidV = Math.max(0, rowTotal - askV);
-      grouped[it.bKey] = {
-        price: it.bp,
-        bid: bidV,
-        ask: askV,
-        total: bidV + askV,
-        delta: askV - bidV,
-        isBuyImbalance: false,
-        isSellImbalance: false
-      };
+    } else {
+      // Bar-level fallback (for older OHLC bars without tick clusters): distribute real bar buy/sell volume proportionally across OHLC range (ZERO Math.sin!)
+      const midP = Number(rawCandle.poc || ((rawCandle.open + rawCandle.close) / 2.0));
+      const cSpan = Math.max(step * 2, rawCandle.high - rawCandle.low);
+      const rowItems = [];
+      let wSum = 0;
+      for (let bp = lowBucket; bp <= highBucket + step * 0.1; bp = Math.round((bp + step) * 100) / 100) {
+        const bKey = bp.toFixed(2);
+        const distFromMid = Math.abs(bp - midP) / (cSpan * 0.50);
+        const w = Math.max(0.15, Math.exp(-0.55 * distFromMid * distFromMid));
+        rowItems.push({ bp, bKey, w });
+        wSum += w;
+      }
+      for (const it of rowItems) {
+        const rowTotal = (it.w / Math.max(0.01, wSum)) * realBarTotal;
+        const askV = Math.round(rowTotal * realAskShare * 10) / 10;
+        const bidV = Math.round(Math.max(0, rowTotal - askV) * 10) / 10;
+        grouped[it.bKey] = {
+          price: it.bp,
+          bid: bidV,
+          ask: askV,
+          total: Math.round((bidV + askV) * 10) / 10,
+          delta: Math.round((askV - bidV) * 10) / 10,
+          isBuyImbalance: false,
+          isSellImbalance: false
+        };
+      }
     }
 
     const sortedKeys = Object.keys(grouped).sort((a, b) => parseFloat(a) - parseFloat(b));
 
-    // Calculate Diagonal Imbalances & Zero-Print Extremes (MarketDelta Style)
+    // Calculate Diagonal Imbalances & Zero-Print Extremes using genuine oz volumes
     const imbRatio = this.imbThreshold || 3.0; // 3.0 (300% Standard) | 4.0 (400% Whale)
+    const minImbVol = rawClusterSum > 0.05 ? 1.5 : 3.0;
     for (let i = 0; i < sortedKeys.length - 1; i++) {
       const lowKey = sortedKeys[i];
       const upKey = sortedKeys[i + 1];
@@ -1890,9 +1877,9 @@ class FootprintRenderer {
       const askUp = grouped[upKey].ask || 0;
 
       // Buy Imbalance: Ask aggressively outnumbers Bid by >= 3x OR Zero Bid (0 x Ask)
-      const isBuyImb = (bidLow === 0 && askUp >= 12) || (bidLow > 0 && (askUp / bidLow) >= imbRatio && askUp >= 18);
+      const isBuyImb = (bidLow === 0 && askUp >= minImbVol) || (bidLow > 0 && (askUp / bidLow) >= imbRatio && askUp >= minImbVol);
       // Sell Imbalance: Bid aggressively outnumbers Ask by >= 3x OR Zero Ask (Bid x 0)
-      const isSellImb = (askUp === 0 && bidLow >= 12) || (askUp > 0 && (bidLow / askUp) >= imbRatio && bidLow >= 18);
+      const isSellImb = (askUp === 0 && bidLow >= minImbVol) || (askUp > 0 && (bidLow / askUp) >= imbRatio && bidLow >= minImbVol);
 
       if (isBuyImb) {
         grouped[upKey].isBuyImbalance = true;
