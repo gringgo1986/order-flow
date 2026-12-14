@@ -1181,11 +1181,14 @@ def validate_and_expire_signals(
             sig["validation_note"] = f"TP{highest_tp} already reached — manage runner, do not re-enter"
             continue
 
-        # v152.0..v168.0: Multi-Day Swing, CTA H1, Weekly PWH/PWL, PDH/PDL, SND RBR/DBD, Marubozu OB & MA Fractal H1/H4 signals use a 5-day (120h) lifecycle & H1 CHOCH-only check
+        # v152.0..v169.0: Multi-Day Swing, CTA, Weekly, PDH/PDL, SND, Marubozu OB, MA Fractal & VP Escape H1/H4 signals use a 5-day (120h) lifecycle & H1 CHOCH-only check
         is_swing_sig = bool(
             sig.get("is_swing")
-            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_", "pdh_", "snd_", "mob_", "maf1_", "maf4_"))
-            or str(sig.get("module_tier", "")).upper() in ("SWING_H4_H1", "CTA_SQUEEZE_H1", "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1", "MA_FRACTAL_H1", "MA_FRACTAL_H4")
+            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_", "pdh_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_"))
+            or str(sig.get("module_tier", "")).upper() in (
+                "SWING_H4_H1", "CTA_SQUEEZE_H1", "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1",
+                "SND_RBR_DBD_H1", "MARUBOZU_OB_H1", "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4",
+            )
         )
         # v161.0: Asian Box M30 Breakout runs across London/NY session (6h / 21600s lifecycle instead of 45m scalping expiry)
         is_session_m30_sig = bool(
