@@ -6169,7 +6169,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     // v118.4: Intentionally disabled — signals are stored exclusively on the server (no browser cache)
   }
 
-  addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50, moduleTier = '', isSwing = false }) {
+  addSignal({ id, type, direction, entryPrice, slPrice, initialSlPrice, tpPrice, tp1, tp2, tp3, tp4, tp5, zone, timestamp, closedAt, closePrice, status, resultPips, highestTPTier, isBEActive, fromBackend = false, slPips = 50, tpPips = 50, moduleTier = '', isSwing = false, cashflowMode = false, cashflowPlan = '', partialTp1Locked = false, partialBankedPips = 0, bePrice = null, isClosed = false }) {
     if (this.userAllowSignals === false || window.userAllowSignals === false) return;
     if (type) {
       type = String(type)
@@ -6240,12 +6240,27 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     let normPips = typeof resultPips === 'number' ? resultPips : 0.0;
     let normClosePrice = null;
     if (status && typeof status === 'string') {
-      if (status.startsWith('TP') && status.endsWith('_HIT')) {
+      if (status === 'TP1_LOCKED_60') {
+        normTier = Math.max(normTier, 1);
+        normStatus = 'WIN (TP1 60% LOCKED)';
+        normPips = (typeof resultPips === 'number' && !isNaN(resultPips) && resultPips > 0) ? resultPips : +(Math.abs(parseFloat(finalTp1) - entryPrice) * 10 * 0.6).toFixed(1);
+        normClosePrice = parseFloat(finalTp1);
+      } else if (status === 'WIN_CASHFLOW_TP1') {
+        normTier = Math.max(normTier, 1);
+        normStatus = 'WIN (CASHFLOW 60% + BE)';
+        normPips = (typeof resultPips === 'number' && !isNaN(resultPips) && resultPips > 0) ? resultPips : +(Math.abs(parseFloat(finalTp1) - entryPrice) * 10 * 0.6 + 3.2).toFixed(1);
+        normClosePrice = closePrice || +(isBuy ? entryPrice + 0.80 : entryPrice - 0.80).toFixed(2);
+      } else if (status === 'WIN_CASHFLOW_TP2') {
+        normTier = Math.max(normTier, 2);
+        normStatus = 'WIN (CASHFLOW TP2)';
+        normPips = (typeof resultPips === 'number' && !isNaN(resultPips) && resultPips > 0) ? resultPips : +(Math.abs(parseFloat(finalTp1) - entryPrice) * 10).toFixed(1);
+        normClosePrice = closePrice || parseFloat(finalTp1);
+      } else if (status.startsWith('TP') && status.endsWith('_HIT')) {
         const tNum = parseInt(status.replace('TP', '').replace('_HIT', ''), 10) || 1;
         normTier = Math.max(normTier, tNum);
         normStatus = normTier >= 20 ? 'WIN (TP20 - 1000p JACKPOT)' : `WIN (TP${normTier})`;
-        normPips = normTier * 50.0;
-        normClosePrice = +(isBuy ? entryPrice + (normTier * 5.0) : entryPrice - (normTier * 5.0)).toFixed(2);
+        normPips = (cashflowMode && typeof resultPips === 'number' && !isNaN(resultPips) && resultPips > 0) ? resultPips : (normTier * 50.0);
+        normClosePrice = closePrice || +(isBuy ? entryPrice + (normTier * 5.0) : entryPrice - (normTier * 5.0)).toFixed(2);
       } else if (status.startsWith('WIN')) {
         normStatus = status;
       } else if (status === 'SL_HIT' || status === 'LOSS') {
@@ -6272,6 +6287,18 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       }
     }
 
+    const tierU = String(moduleTier || '').toUpperCase();
+    const idStrCf = String(sigId || '').toLowerCase();
+    const isCf = Boolean(
+      cashflowMode ||
+      idStrCf.startsWith('swg_') || idStrCf.startsWith('dj_') || idStrCf.startsWith('cta_') ||
+      idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
+      idStrCf.startsWith('asb_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+    );
+    const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
+    const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
+
     const newSig = {
       id: sigId,
       timestamp: sigTs,
@@ -6283,6 +6310,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       entryPrice: parseFloat(entryPrice.toFixed(2)),
       slPrice: parseFloat(finalSl),
       initialSlPrice: parseFloat(finalSl),
+      slPips: Math.round(Math.abs(entryPrice - parseFloat(finalSl)) * 10) || slPips || 60,
       tpPrice: parseFloat(finalTp1),
       tp1: parseFloat(finalTp1),
       tp2: parseFloat(finalTp2),
@@ -6294,6 +6322,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       moduleTier: moduleTier || '',
       is_swing: incomingSwing,
       isSwing: incomingSwing,
+      cashflowMode: isCf,
+      cashflowPlan: effCfPlan,
+      partialTp1Locked: Boolean(partialTp1Locked || normTier >= 1 && isCf),
+      partialBankedPips: Number(partialBankedPips || 0),
+      bePrice: bePrice || (isCf && (isBEActive || normTier >= 1) ? +(isBuy ? entryPrice + 0.80 : entryPrice - 0.80).toFixed(2) : null),
+      isClosed: Boolean(isClosed || ['LOSS', 'BE', 'WIN (CASHFLOW 60% + BE)', 'WIN (CASHFLOW TP2)', 'EXPIRED (STALE)', 'EXPIRED (STRUKTUR)', 'INVALID'].includes(normStatus)),
       status: normStatus,
       highestTPTier: normTier,
       isBEActive: !!isBEActive || normTier >= 1 || normStatus === 'BE',
@@ -6413,8 +6447,55 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             slPips: bs.sl_pips || (bs.price && (bs.initial_sl || bs.sl) ? Math.round(Math.abs(bs.price - (bs.initial_sl || bs.sl)) * 10) : 60),
             tpPips: 50,
             moduleTier: bs.module_tier || '',
-            isSwing: isSwingId
+            isSwing: isSwingId,
+            cashflowMode: Boolean(bs.cashflow_mode),
+            cashflowPlan: bs.cashflow_plan || '',
+            partialTp1Locked: Boolean(bs.partial_tp1_locked),
+            partialBankedPips: Number(bs.partial_banked_pips || 0),
+            bePrice: bs.be_sl || null,
+            isClosed: Boolean(bs.is_closed)
           });
+        } else {
+          // v162.0: Live sync Cashflow Partial-TP 60% @ TP1 + BE updates from backend into existing journal rows!
+          const existSig = this.signalsList.find(sig => sig.id === bs.id);
+          if (existSig && bs.cashflow_mode) {
+            const wasLocked = Boolean(existSig.partialTp1Locked);
+            existSig.cashflowMode = true;
+            if (bs.cashflow_plan) existSig.cashflowPlan = bs.cashflow_plan;
+            if (bs.partial_tp1_locked) {
+              existSig.partialTp1Locked = true;
+              existSig.partialBankedPips = Number(bs.partial_banked_pips || existSig.partialBankedPips || 0);
+              existSig.isBEActive = true;
+              if (bs.be_sl) existSig.bePrice = bs.be_sl;
+            }
+            if (bs.status === 'TP1_LOCKED_60') {
+              existSig.status = 'WIN (TP1 60% LOCKED)';
+              existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, 1);
+              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
+            } else if (bs.status === 'WIN_CASHFLOW_TP1') {
+              existSig.status = 'WIN (CASHFLOW 60% + BE)';
+              existSig.isClosed = true;
+              existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, 1);
+              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
+              if (bs.close_price) existSig.closePrice = bs.close_price;
+            } else if (bs.status === 'WIN_CASHFLOW_TP2') {
+              existSig.status = 'WIN (CASHFLOW TP2)';
+              existSig.isClosed = true;
+              existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, 2);
+              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
+              if (bs.close_price) existSig.closePrice = bs.close_price;
+            } else if (bs.status === 'TP3_HIT') {
+              existSig.status = 'WIN (TP3)';
+              existSig.isClosed = true;
+              existSig.highestTPTier = 3;
+              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
+              if (bs.close_price) existSig.closePrice = bs.close_price;
+            }
+            if (!wasLocked && existSig.partialTp1Locked) {
+              this.showToast(`🛡️ CASHFLOW TP1 DICAPAI (#${existSig.id})! 60% Lot dikunci profit (+${existSig.partialBankedPips}p) • SL → BE (+8p) • 40% Runner ke TP2/TP3!`);
+              if (this.audioEnabled) this.playInstitutionalChime('BUY');
+            }
+          }
         }
       }
     }
@@ -6434,11 +6515,84 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       }
       sig.slPrice = sig.initialSlPrice;
 
-      // Do not mutate signals that have already finalized at LOSS or BE
-      if (sig.status === 'LOSS' || sig.status === 'BE') return;
+      // Do not mutate signals that have already finalized
+      if (sig.isClosed || sig.status === 'LOSS' || sig.status === 'BE' || sig.status === 'WIN (CASHFLOW 60% + BE)' || sig.status === 'WIN (CASHFLOW TP2)') return;
 
       const gainPips = isBuy ? (curPrice - entry) * 10 : (entry - curPrice) * 10;
       sig.floatingPips = parseFloat(gainPips.toFixed(1));
+
+      // v162.0 CASHFLOW HIGH-WR CLIENT TRACKER (60% @ TP1 +1.0R + BE +8p + 40% Runner)
+      if (sig.cashflowMode) {
+        const sigSlPips = Math.max(25, Math.round(Math.abs(entry - sig.slPrice) * 10) || sig.slPips || 60);
+        const tp1P = Number(sig.tp1 || sig.tpPrice || 0);
+        const tp2P = Number(sig.tp2 || 0);
+        const tp3P = Number(sig.tp3 || 0);
+        const tp1Pips = tp1P > 100 ? Math.max(25, Math.round(Math.abs(tp1P - entry) * 10)) : sigSlPips;
+        const tp2Pips = tp2P > 100 ? Math.max(tp1Pips + 10, Math.round(Math.abs(tp2P - entry) * 10)) : tp1Pips * 2;
+        const tp3Pips = tp3P > 100 ? Math.max(tp2Pips + 10, Math.round(Math.abs(tp3P - entry) * 10)) : tp1Pips * 3;
+        if (gainPips >= tp1Pips) {
+          if (!sig.partialTp1Locked) {
+            sig.partialTp1Locked = true;
+            sig.partialBankedPips = +(0.60 * tp1Pips).toFixed(1);
+            sig.isBEActive = true;
+            sig.bePrice = +(isBuy ? entry + 0.80 : entry - 0.80).toFixed(2);
+            hasChange = true;
+            this.showToast(`🛡️ CASHFLOW TP1 DICAPAI (#${sig.id})! Tutup 60% (+${sig.partialBankedPips}p) • SL → BE (+8p) • 40% Runner ke TP2/TP3!`);
+            if (this.audioEnabled) this.playInstitutionalChime('BUY');
+          }
+          if (gainPips >= tp3Pips) {
+            sig.highestTPTier = 3;
+            sig.status = 'WIN (TP3)';
+            sig.resultPips = +(0.60 * tp1Pips + 0.40 * tp3Pips).toFixed(1);
+            sig.closePrice = tp3P || +(isBuy ? entry + tp3Pips / 10 : entry - tp3Pips / 10).toFixed(2);
+            sig.closedAt = Date.now();
+            sig.isClosed = true;
+            hasChange = true;
+            return;
+          } else if (gainPips >= tp2Pips && (sig.highestTPTier || 0) < 2) {
+            sig.highestTPTier = 2;
+            sig.status = 'WIN (TP2)';
+            sig.resultPips = +(0.60 * tp1Pips + 0.40 * tp2Pips).toFixed(1);
+            sig.closePrice = tp2P || +(isBuy ? entry + tp2Pips / 10 : entry - tp2Pips / 10).toFixed(2);
+            hasChange = true;
+          } else if ((sig.highestTPTier || 0) < 1) {
+            sig.highestTPTier = 1;
+            sig.status = 'WIN (TP1 60% LOCKED)';
+            sig.resultPips = +(0.60 * tp1Pips + 0.40 * Math.max(8.0, gainPips)).toFixed(1);
+            sig.closePrice = tp1P || +(isBuy ? entry + tp1Pips / 10 : entry - tp1Pips / 10).toFixed(2);
+            hasChange = true;
+          }
+        }
+        if (sig.partialTp1Locked) {
+          const lockPips = (sig.highestTPTier || 1) >= 2 ? tp1Pips : 8.0;
+          if (gainPips <= lockPips) {
+            sig.isClosed = true;
+            sig.closedAt = Date.now();
+            if ((sig.highestTPTier || 1) >= 2) {
+              sig.status = 'WIN (CASHFLOW TP2)';
+              sig.resultPips = +(tp1Pips).toFixed(1);
+              sig.closePrice = tp1P;
+            } else {
+              sig.status = 'WIN (CASHFLOW 60% + BE)';
+              sig.resultPips = +(0.60 * tp1Pips + 0.40 * 8.0).toFixed(1);
+              sig.closePrice = sig.bePrice || +(isBuy ? entry + 0.80 : entry - 0.80).toFixed(2);
+            }
+            hasChange = true;
+          } else {
+            sig.resultPips = +(0.60 * tp1Pips + 0.40 * Math.max(8.0, gainPips)).toFixed(1);
+          }
+        } else if (gainPips <= -sigSlPips) {
+          sig.status = 'LOSS';
+          sig.closePrice = sig.slPrice;
+          sig.closedAt = Date.now();
+          sig.isClosed = true;
+          sig.resultPips = -sigSlPips;
+          hasChange = true;
+          this.showToast(`⚠️ ISYARAT #${sig.id} (${sig.direction}) KALAH! Hit SL (-${sigSlPips} pip)`);
+          if (this.audioEnabled) this.playInstitutionalChime('SELL');
+        }
+        return;
+      }
 
       // 1. AUTO BREAK-EVEN (BE): Trigger once price hits TP1 (+50 pips) while preserving initialSlPrice in sig.slPrice
       if (gainPips >= 50.0 && !sig.isBEActive) {
@@ -6655,14 +6809,32 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       let pipsBadge = '';
 
       if (sig.status && sig.status.startsWith('WIN')) {
+        const isCfLocked = sig.status === 'WIN (TP1 60% LOCKED)';
+        const isCfClosed = sig.status === 'WIN (CASHFLOW 60% + BE)' || sig.status === 'WIN (CASHFLOW TP2)';
         const stage = sig.status.replace('WIN', '').trim() || `(TP${tierNum})`;
-        statusBadge = `
-          <div style="line-height:1.25;">
-            <div><span style="background:rgba(0,230,118,0.18); color:#00e676; border:1px solid #00e676; padding:1px 5px; border-radius:3px; font-weight:900; font-size:9.5px; white-space:nowrap;">MENANG ${stage} ✅</span></div>
-            <div style="font-size:8.5px; color:#86efac; font-weight:800; margin-top:2px; white-space:nowrap;">🎯 Harga: <span style="color:#ffffff;">$${winPrice.toFixed(2)}</span></div>
-          </div>
-        `;
-        pipsBadge = `<b style="color:#00e676;">+${sig.resultPips || (tierNum * 50)} pip</b>`;
+        if (isCfLocked) {
+          statusBadge = `
+            <div style="line-height:1.25;">
+              <div><span style="background:rgba(16,185,129,0.22); color:#34d399; border:1px solid #10b981; padding:1px 5px; border-radius:3px; font-weight:900; font-size:9px; white-space:nowrap;">🛡️ TP1 LOCKED (60% BANKED + BE)</span></div>
+              <div style="font-size:8.3px; color:#fde047; font-weight:800; margin-top:2px; white-space:nowrap;">🏃 40% Runner → TP2 $${(sig.tp2 || winPrice).toFixed(2)}</div>
+            </div>
+          `;
+        } else if (isCfClosed) {
+          statusBadge = `
+            <div style="line-height:1.25;">
+              <div><span style="background:rgba(0,230,118,0.20); color:#00e676; border:1px solid #00e676; padding:1px 5px; border-radius:3px; font-weight:900; font-size:9px; white-space:nowrap;">MENANG CASHFLOW (60% + BE) ✅</span></div>
+              <div style="font-size:8.3px; color:#86efac; font-weight:800; margin-top:2px; white-space:nowrap;">🛡️ Tutup BE: <span style="color:#ffffff;">$${winPrice.toFixed(2)}</span></div>
+            </div>
+          `;
+        } else {
+          statusBadge = `
+            <div style="line-height:1.25;">
+              <div><span style="background:rgba(0,230,118,0.18); color:#00e676; border:1px solid #00e676; padding:1px 5px; border-radius:3px; font-weight:900; font-size:9.5px; white-space:nowrap;">MENANG ${stage} ✅</span></div>
+              <div style="font-size:8.5px; color:#86efac; font-weight:800; margin-top:2px; white-space:nowrap;">🎯 Harga: <span style="color:#ffffff;">$${winPrice.toFixed(2)}</span></div>
+            </div>
+          `;
+        }
+        pipsBadge = `<b style="color:#00e676;">+${(typeof sig.resultPips === 'number' ? sig.resultPips.toFixed(1) : (tierNum * 50))} pip</b>`;
       } else if (sig.status === 'BE') {
         statusBadge = `
           <div style="line-height:1.25;">
@@ -6730,13 +6902,16 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             <div style="color:#94a3b8; font-size:8.5px; font-weight:700; letter-spacing:0.2px;">📅 ${sigDate}</div>
             <div style="color:#f1f5f9; font-size:9.5px; font-weight:800;">⏱️ ${sigTime}</div>
           </td>
-          <td style="padding:5px 6px; color:#f8fafc; font-weight:700;">${sig.type}</td>
+          <td style="padding:5px 6px; color:#f8fafc; font-weight:700;">
+            <div>${sig.type}</div>
+            ${sig.cashflowPlan ? `<div style="font-size:8px; color:#38bdf8; font-weight:600; margin-top:2px;">💎 ${sig.cashflowPlan}</div>` : ''}
+          </td>
           <td style="padding:5px 6px; color:${dirCol}; font-weight:900;">${dirText}</td>
           <td style="padding:5px 6px; color:#ffffff; font-weight:800;">$${sig.entryPrice.toFixed(2)}</td>
           <td style="padding:4px 6px; line-height:1.25;">
-            <div style="font-weight:800; color:#ff3366;">$${(sig.initialSlPrice || sig.slPrice).toFixed(2)} <span style="font-size:8px; color:#f87171;">(-50p)</span></div>
+            <div style="font-weight:800; color:#ff3366;">$${(sig.initialSlPrice || sig.slPrice).toFixed(2)} <span style="font-size:8px; color:#f87171;">(-${Math.round(Math.abs(sig.entryPrice - (sig.initialSlPrice || sig.slPrice)) * 10) || sig.slPips || 60}p)</span></div>
             ${sig.isBEActive 
-              ? `<div style="font-size:8px; color:#facc15; font-weight:900; margin-top:1px;">🛡️ BE: $${sig.entryPrice.toFixed(2)}</div>`
+              ? `<div style="font-size:8px; color:#facc15; font-weight:900; margin-top:1px;">🛡️ BE: $${(sig.bePrice || sig.entryPrice).toFixed(2)}${sig.partialTp1Locked ? ' (60% Banked)' : ''}</div>`
               : ''
             }
           </td>
@@ -6778,7 +6953,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       btn.addEventListener('click', () => {
         const sig = this.signalsList.find(s => s.id === btn.dataset.id);
         if (sig) {
-          const text = `📡 [GRINGGO ORDERFLOW SIGNAL #${sig.id}]\nSetup: ${sig.type}\nArah: ${sig.direction}\nEntry: $${sig.entryPrice.toFixed(2)}\nSL: $${sig.slPrice.toFixed(2)}\nTP: $${sig.tpPrice.toFixed(2)}\nStatus: ${sig.status} (${sig.resultPips || sig.floatingPips || 0} Pip)`;
+          const cfLine = sig.cashflowPlan ? `\nPelan Cashflow: ${sig.cashflowPlan}` : '';
+          const text = `📡 [GRINGGO ORDERFLOW SIGNAL #${sig.id}]\nSetup: ${sig.type}\nArah: ${sig.direction}\nEntry: $${sig.entryPrice.toFixed(2)}\nSL: $${sig.slPrice.toFixed(2)}\nTP1: $${(sig.tp1 || sig.tpPrice).toFixed(2)} | TP2: $${(sig.tp2 || sig.tpPrice).toFixed(2)} | TP3: $${(sig.tp3 || sig.tpPrice).toFixed(2)}${cfLine}\nStatus: ${sig.status} (${sig.resultPips || sig.floatingPips || 0} Pip)`;
           navigator.clipboard.writeText(text).then(() => {
             this.showToast(`📋 Parameter isyarat #${sig.id} disalin ke clipboard!`);
           });
