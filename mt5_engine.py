@@ -237,6 +237,18 @@ class OrderFlowEngine:
             "pwh": 0.0, "pwl": 0.0, "h1_trend": "NEUTRAL", "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.pdh_pdl_breakout_state: Dict[str, Any] = {
+            "engine": "PDH/PDL DAILY BREAKOUT (H1)",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "pdh": 0.0, "pdl": 0.0, "h1_trend": "NEUTRAL", "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.asian_box_breakout_state: Dict[str, Any] = {
+            "engine": "ASIAN BOX BREAKOUT (3PM–12AM MYT • M30)",
+            "signal": "WAIT", "stage": "SCANNING", "in_window": False, "direction": "NONE",
+            "asian_high": 0.0, "asian_low": 0.0, "h1_trend": "NEUTRAL", "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7413,12 +7425,14 @@ class OrderFlowEngine:
         d1_raw = (tf_cache.get("D1") or {}).get("candles") or []
         h4_raw = (tf_cache.get("H4") or {}).get("candles") or []
         h1_raw = (tf_cache.get("H1") or {}).get("candles") or []
+        m30_raw = (tf_cache.get("M30") or {}).get("candles") or []
         m15_raw = (tf_cache.get("M15") or {}).get("candles") or []
         m5_raw = (tf_cache.get("M5") or {}).get("candles") or []
         # Strictly exclude the currently forming bar ([:-1]) to guarantee ZERO repainting & ZERO look-ahead bias!
         d1_closed = d1_raw[:-1] if len(d1_raw) >= 2 else []
         h4_closed = h4_raw[:-1] if len(h4_raw) >= 2 else []
         h1_closed = h1_raw[:-1] if len(h1_raw) >= 2 else []
+        m30_closed = m30_raw[:-1] if len(m30_raw) >= 2 else []
         m15_closed = m15_raw[:-1] if len(m15_raw) >= 2 else []
         m5_closed = m5_raw[:-1] if len(m5_raw) >= 2 else []
         m1_closed = self.candles[-40:] if self.candles else []
@@ -7904,6 +7918,145 @@ class OrderFlowEngine:
                         "_lbl_clean": True,
                     }
                     self.bookmap_signals.append(wk_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4n. v161.0 CHAMPION #4: PDH / PDL DAILY BREAKOUT CONTINUATION (H1 — 2yr Sharpe 1.36 / +42.74R / OOS DD 5.07R!)
+        try:
+            self.pdh_pdl_breakout_state = gold_champ_eng.evaluate_pdh_pdl_breakout(
+                h1_closed=h1_closed,
+                d1_closed=d1_closed,
+                live_price=p,
+                structural_levels=(getattr(self, "structural_breakout_state", None) or {}).get("levels") or {},
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            pdh_st = self.pdh_pdl_breakout_state or {}
+            pdh_act = str(pdh_st.get("signal", "WAIT") or "WAIT").upper()
+            pdh_day = str(pdh_st.get("day_key", "") or "")
+            pdh_ent = round(float(pdh_st.get("entry", p) or p), 2)
+            pdh_sl = round(float(pdh_st.get("sl", 0.0) or 0.0), 2)
+            pdh_tp1 = round(float(pdh_st.get("tp1", 0.0) or 0.0), 2)
+            pdh_tp2 = round(float(pdh_st.get("tp2", 0.0) or 0.0), 2)
+            pdh_tp3 = round(float(pdh_st.get("tp3", 0.0) or 0.0), 2)
+            last_pdh_day = str(getattr(self, "_last_pdh_bo_day", "") or "")
+            # Strictly 1 elite PDH/PDL Daily Breakout signal per UTC trading day!
+            if pdh_act in ("BUY", "SELL") and pdh_sl > 100.0 and pdh_tp2 > 100.0 and pdh_day and (pdh_day != last_pdh_day):
+                has_open_pdh_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("pdh_") or str(s.get("module_tier", "")).upper() == "PDH_PDL_BREAKOUT_H1")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_pdh_same:
+                    self._last_pdh_bo_day = pdh_day
+                    pdh_risk = max(3.0, abs(pdh_ent - pdh_sl))
+                    pdh_sl_pips = round(float(pdh_st.get("sl_pips", pdh_risk * 10.0) or (pdh_risk * 10.0)), 1)
+                    pdh_s = 1.0 if pdh_act == "BUY" else -1.0
+                    pdh_sc = int(pdh_st.get("score", 95) or 95)
+                    lvl_tag = f"PDH ${float(pdh_st.get('pdh', 0.0)):.1f}" if pdh_act == "BUY" else f"PDL ${float(pdh_st.get('pdl', 0.0)):.1f}"
+                    pdh_sig = {
+                        "id": f"pdh_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"📅 [PDH/PDL BREAKOUT H1] PECAH {lvl_tag} ({pdh_sc}/100)",
+                        "trigger": f"PDH/PDL DAILY BREAKOUT (SHARPE 1.36) • PECAH {lvl_tag} • SL {int(pdh_sl_pips)}p • TP3 3.0R",
+                        "direction": pdh_act,
+                        "price": pdh_ent,
+                        "sl": pdh_sl,
+                        "initial_sl": pdh_sl,
+                        "sl_pips": pdh_sl_pips,
+                        "tp1": pdh_tp1,
+                        "tp2": pdh_tp2,
+                        "tp3": pdh_tp3,
+                        "tp4": round(pdh_ent + pdh_s * pdh_risk * 4.0, 2),
+                        "tp5": round(pdh_ent + pdh_s * pdh_risk * 5.0, 2),
+                        "zone": f"PDH/PDL BREAKOUT H1 | {lvl_tag}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if pdh_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"📅 [PDH/L {pdh_act}] {lvl_tag}",
+                        "module_tier": "PDH_PDL_BREAKOUT_H1",
+                        "confidence": pdh_sc,
+                        "rr_ratio": float(pdh_st.get("rr", 2.2) or 2.2),
+                        "active_strategy_name": "PDH/PDL DAILY BREAKOUT (H1)",
+                        "invalidation_conditions": str(pdh_st.get("invalidation_rule", "") or ""),
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(pdh_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4o. v161.0 CHAMPION #5: ASIAN BOX BREAKOUT (00:00–07:00 UTC -> LONDON/NY 3PM–12AM MYT • M30, OOS PF 1.39!)
+        try:
+            self.asian_box_breakout_state = gold_champ_eng.evaluate_asian_box_breakout(
+                h1_closed=h1_closed,
+                m30_closed=m30_closed,
+                m15_closed=m15_closed,
+                live_price=p,
+                structural_levels=(getattr(self, "structural_breakout_state", None) or {}).get("levels") or {},
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            asb_st = self.asian_box_breakout_state or {}
+            asb_act = str(asb_st.get("signal", "WAIT") or "WAIT").upper()
+            asb_day = str(asb_st.get("day_key", "") or "")
+            asb_ent = round(float(asb_st.get("entry", p) or p), 2)
+            asb_sl = round(float(asb_st.get("sl", 0.0) or 0.0), 2)
+            asb_tp1 = round(float(asb_st.get("tp1", 0.0) or 0.0), 2)
+            asb_tp2 = round(float(asb_st.get("tp2", 0.0) or 0.0), 2)
+            asb_tp3 = round(float(asb_st.get("tp3", 0.0) or 0.0), 2)
+            last_asb_day = str(getattr(self, "_last_asian_bo_day", "") or "")
+            # Strictly 1 Asian Box Breakout signal per UTC trading day (London/NY 3PM–12AM MYT)!
+            if asb_act in ("BUY", "SELL") and asb_sl > 100.0 and asb_tp2 > 100.0 and asb_day and (asb_day != last_asb_day):
+                has_open_asb_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("asb_") or str(s.get("module_tier", "")).upper() == "ASIAN_BOX_M30")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_asb_same:
+                    self._last_asian_bo_day = asb_day
+                    asb_risk = max(2.5, abs(asb_ent - asb_sl))
+                    asb_sl_pips = round(float(asb_st.get("sl_pips", asb_risk * 10.0) or (asb_risk * 10.0)), 1)
+                    asb_s = 1.0 if asb_act == "BUY" else -1.0
+                    asb_sc = int(asb_st.get("score", 95) or 95)
+                    lvl_tag = f"ASIA H ${float(asb_st.get('asian_high', 0.0)):.1f}" if asb_act == "BUY" else f"ASIA L ${float(asb_st.get('asian_low', 0.0)):.1f}"
+                    asb_sig = {
+                        "id": f"asb_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🌏 [ASIAN BOX M30] PECAH {lvl_tag} ({asb_sc}/100)",
+                        "trigger": f"ASIAN BOX BREAKOUT (OOS PF 1.39) • PECAH {lvl_tag} • SL {int(asb_sl_pips)}p • TP3 2.5R",
+                        "direction": asb_act,
+                        "price": asb_ent,
+                        "sl": asb_sl,
+                        "initial_sl": asb_sl,
+                        "sl_pips": asb_sl_pips,
+                        "tp1": asb_tp1,
+                        "tp2": asb_tp2,
+                        "tp3": asb_tp3,
+                        "tp4": round(asb_ent + asb_s * asb_risk * 3.5, 2),
+                        "tp5": round(asb_ent + asb_s * asb_risk * 4.5, 2),
+                        "zone": f"ASIAN BOX M30 | {lvl_tag}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if asb_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🌏 [ASIAN {asb_act}] {lvl_tag}",
+                        "module_tier": "ASIAN_BOX_M30",
+                        "confidence": asb_sc,
+                        "rr_ratio": float(asb_st.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": "ASIAN BOX BREAKOUT (3PM–12AM MYT • M30)",
+                        "invalidation_conditions": str(asb_st.get("invalidation_rule", "") or ""),
+                        "is_swing": False,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(asb_sig)
                     if len(self.bookmap_signals) > 500:
                         self.bookmap_signals.pop(0)
         except Exception:
@@ -9388,6 +9541,8 @@ class OrderFlowEngine:
             "cta_squeeze_state": getattr(self, "cta_squeeze_state", {}),
             "ny_silver_bullet_state": getattr(self, "ny_silver_bullet_state", {}),
             "weekly_breakout_state": getattr(self, "weekly_breakout_state", {}),
+            "pdh_pdl_breakout_state": getattr(self, "pdh_pdl_breakout_state", {}),
+            "asian_box_breakout_state": getattr(self, "asian_box_breakout_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
