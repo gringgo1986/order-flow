@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=159.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=160.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -365,7 +365,7 @@
                 <span>🤖 AUTO-TRADE:</span>
                 <span id="txtSidebarAutoTradeState" style="color:#94a3b8;">OFF ⚪</span>
               </button>
-              <select id="selSidebarAutoFilter" title="Pilih Mod Auto-Trade MT5: ALL, A+ atau 💎 SNIPER S++ (6-Kunci Zero-Float, SL 35p, BE +30p)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:3px; font-family:var(--font-mono); font-size:8.5px; font-weight:900; padding:2px 3px; cursor:pointer; outline:none;">
+              <select id="selSidebarAutoFilter" title="Pilih Mod Auto-Trade MT5: ALL, A+ atau 💎 SNIPER S++ (6-Kunci Institusi, SL Adaptif 45-55p, BE +50p)" style="background:#0f172a; color:#38bdf8; border:1px solid #38bdf8; border-radius:3px; font-family:var(--font-mono); font-size:8.5px; font-weight:900; padding:2px 3px; cursor:pointer; outline:none;">
                 <option value="ALL">🎯 ALL</option>
                 <option value="A_PLUS">⭐ A+</option>
                 <option value="SNIPER">💎 S++</option>
@@ -468,7 +468,7 @@
                 <select id="selAutoTradeFilter" style="background:#0f172a; color:#38bdf8; border:1px solid #334155; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.5px; font-weight:800; cursor:pointer;">
                   <option value="ALL">🎯 ALL — Semua Tier Sah (S++ / S+ / A+ / Bookmap / FP / Cluster / Lilin)</option>
                   <option value="A_PLUS">⭐ A_PLUS — Hanya SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+</option>
-                  <option value="SNIPER">💎 SNIPER S++ — Hanya 6-Kunci Zero-Float (1-3/Hari • SL 35p • BE +30p)</option>
+                  <option value="SNIPER">💎 SNIPER S++ — Hanya 6-Kunci Institusi (1-3/Hari • SL 45-55p • BE +50p)</option>
                 </select>
               </div>
 
@@ -1153,16 +1153,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=159.0"></script>
-  <script src="/static/js/footprint.js?v=159.0"></script>
-  <script src="/static/js/dom.js?v=159.0"></script>
-  <script src="/static/js/app.js?v=159.0"></script>
+  <script src="/static/js/bookmap.js?v=160.0"></script>
+  <script src="/static/js/footprint.js?v=160.0"></script>
+  <script src="/static/js/dom.js?v=160.0"></script>
+  <script src="/static/js/app.js?v=160.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=159.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=160.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
