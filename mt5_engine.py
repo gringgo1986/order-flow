@@ -158,6 +158,7 @@ class OrderFlowEngine:
         self._last_doji_origin_signal_ts: float = 0.0
         self._last_cta_signal_ts: float = 0.0
         self._last_nysb_signal_ts: float = 0.0
+        self._last_weekly_bo_week: str = ""
         self.bookmap_intel: Dict[str, Any] = {}
         self.footprint_intel: Dict[str, Any] = {}
         self.market_regime: Dict[str, Any] = {
@@ -228,6 +229,12 @@ class OrderFlowEngine:
             "engine": "NY SILVER BULLET (9PM–12AM MYT • M5 FVG)",
             "signal": "WAIT", "stage": "STANDBY_OUTSIDE_NY", "in_window": False,
             "direction": "NONE", "h1_trend": "NEUTRAL", "active_fvg": None, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.weekly_breakout_state: Dict[str, Any] = {
+            "engine": "WEEKLY PWH/PWL BREAKOUT SNIPER (H1)",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "pwh": 0.0, "pwl": 0.0, "h1_trend": "NEUTRAL", "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
         self.precision_panel: Dict[str, Any] = {
@@ -7832,6 +7839,75 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4m. v159.0 CHAMPION #3: WEEKLY PWH/PWL MACRO BREAKOUT SNIPER (H1 — 2yr Sharpe 2.01 / Exp +0.375R / Max DD 7.23R!)
+        try:
+            self.weekly_breakout_state = gold_champ_eng.evaluate_weekly_breakout_sniper(
+                h1_closed=h1_closed,
+                d1_closed=d1_closed,
+                live_price=p,
+                structural_levels=(getattr(self, "structural_breakout_state", None) or {}).get("levels") or {},
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            wk_st = self.weekly_breakout_state or {}
+            wk_act = str(wk_st.get("signal", "WAIT") or "WAIT").upper()
+            wk_key = str(wk_st.get("week_key", "") or "")
+            wk_ent = round(float(wk_st.get("entry", p) or p), 2)
+            wk_sl = round(float(wk_st.get("sl", 0.0) or 0.0), 2)
+            wk_tp1 = round(float(wk_st.get("tp1", 0.0) or 0.0), 2)
+            wk_tp2 = round(float(wk_st.get("tp2", 0.0) or 0.0), 2)
+            wk_tp3 = round(float(wk_st.get("tp3", 0.0) or 0.0), 2)
+            last_wk_key = str(getattr(self, "_last_weekly_bo_week", "") or "")
+            # Strictly 1 elite Weekly Breakout signal per UTC week (matches 2-year Sharpe 2.01 discipline!)
+            if wk_act in ("BUY", "SELL") and wk_sl > 100.0 and wk_tp2 > 100.0 and wk_key and (wk_key != last_wk_key):
+                has_open_wk_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("wkb_") or str(s.get("module_tier", "")).upper() == "WEEKLY_BREAKOUT_H1")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_wk_same:
+                    self._last_weekly_bo_week = wk_key
+                    wk_risk = max(3.0, abs(wk_ent - wk_sl))
+                    wk_sl_pips = round(float(wk_st.get("sl_pips", wk_risk * 10.0) or (wk_risk * 10.0)), 1)
+                    wk_s = 1.0 if wk_act == "BUY" else -1.0
+                    wk_sc = int(wk_st.get("score", 95) or 95)
+                    lvl_tag = f"PWH ${float(wk_st.get('pwh', 0.0)):.1f}" if wk_act == "BUY" else f"PWL ${float(wk_st.get('pwl', 0.0)):.1f}"
+                    wk_sig = {
+                        "id": f"wkb_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"👑 [WEEKLY PWH/PWL H1] PECAH {lvl_tag} ({wk_sc}/100)",
+                        "trigger": f"WEEKLY SNIPER (SHARPE 2.01) • PECAH {lvl_tag} • SL {int(wk_sl_pips)}p • TP3 3.2R",
+                        "direction": wk_act,
+                        "price": wk_ent,
+                        "sl": wk_sl,
+                        "initial_sl": wk_sl,
+                        "sl_pips": wk_sl_pips,
+                        "tp1": wk_tp1,
+                        "tp2": wk_tp2,
+                        "tp3": wk_tp3,
+                        "tp4": round(wk_ent + wk_s * wk_risk * 4.5, 2),
+                        "tp5": round(wk_ent + wk_s * wk_risk * 6.0, 2),
+                        "zone": f"WEEKLY BREAKOUT H1 | {lvl_tag}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if wk_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"👑 [WEEKLY {wk_act}] {lvl_tag}",
+                        "module_tier": "WEEKLY_BREAKOUT_H1",
+                        "confidence": wk_sc,
+                        "rr_ratio": float(wk_st.get("rr", 2.4) or 2.4),
+                        "active_strategy_name": "WEEKLY PWH/PWL BREAKOUT SNIPER (H1)",
+                        "invalidation_conditions": str(wk_st.get("invalidation_rule", "") or ""),
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(wk_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9311,6 +9387,7 @@ class OrderFlowEngine:
             "doji_origin_state": getattr(self, "doji_origin_state", {}),
             "cta_squeeze_state": getattr(self, "cta_squeeze_state", {}),
             "ny_silver_bullet_state": getattr(self, "ny_silver_bullet_state", {}),
+            "weekly_breakout_state": getattr(self, "weekly_breakout_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
