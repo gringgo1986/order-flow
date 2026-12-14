@@ -1710,7 +1710,7 @@ def swing_endpoint():
 
 @app.get("/api/gold_champions")
 def gold_champions_endpoint():
-    """v168.0: Empirical Gold Tournament Champions (CTA + NY SB + Weekly + PDH/PDL + Asian Box + SND + Marubozu OB + MA Fractal H1/H4)"""
+    """v169.0: Empirical Gold Tournament Champions (CTA + NY SB + Weekly + PDH/PDL + Asian Box + SND + Marubozu OB + MA Fractal H1/H4 + VP Escape H1/H4)"""
     return {
         "status": "success",
         "cta_squeeze_state": getattr(engine, "cta_squeeze_state", {}),
@@ -1722,6 +1722,8 @@ def gold_champions_endpoint():
         "marubozu_ob_state": getattr(engine, "marubozu_ob_state", {}),
         "ma_fractal_h1_state": getattr(engine, "ma_fractal_h1_state", {}),
         "ma_fractal_h4_state": getattr(engine, "ma_fractal_h4_state", {}),
+        "vp_escape_h1_state": getattr(engine, "vp_escape_h1_state", {}),
+        "vp_escape_h4_state": getattr(engine, "vp_escape_h4_state", {}),
     }
 
 @app.get("/api/doji_origin")
