@@ -1677,19 +1677,21 @@ class App {
       if (document.getElementById('btnDrawRay')) document.getElementById('btnDrawRay').classList.remove('active');
       return true;
     } else if (this.drawingMode === 'trend') {
+      const barTime = (this.footprint && this.footprint.xToCandleTime) ? this.footprint.xToCandleTime(cx) : null;
       if (!this._trendStart) {
-        this._trendStart = { x: cx, y: cy, price: Math.round(price * 100) / 100 };
+        this._trendStart = { x: cx, y: cy, price: Math.round(price * 100) / 100, time: barTime };
         this.showToast(`Titik 1 dipilih @ $${this._trendStart.price.toFixed(2)}. Klik titik 2.`);
       } else {
         const trendObj = {
           type: 'trend',
           p1: this._trendStart,
-          p2: { x: cx, y: cy, price: Math.round(price * 100) / 100 },
+          p2: { x: cx, y: cy, price: Math.round(price * 100) / 100, time: barTime },
+          tf: this.currentTimeframe || 'H1',
           color: '#38bdf8'
         };
         if (this.bookmap && this.bookmap.addDrawing) this.bookmap.addDrawing(trendObj);
         if (this.footprint && this.footprint.addDrawing) this.footprint.addDrawing(trendObj);
-        this.showToast(`📐 Trendline dilukis ($${this._trendStart.price.toFixed(2)} → $${trendObj.p2.price.toFixed(2)})`);
+        this.showToast(`📐 Trendline disimpan kekal ($${this._trendStart.price.toFixed(2)} → $${trendObj.p2.price.toFixed(2)})`);
         this._trendStart = null;
         this.drawingMode = null;
         if (document.getElementById('btnDrawTrend')) document.getElementById('btnDrawTrend').classList.remove('active');
