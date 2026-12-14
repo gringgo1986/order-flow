@@ -141,6 +141,12 @@ class FootprintRenderer {
     // Hover state
     this.hoverCell = null;
     this.mousePos = { x: -1, y: -1 };
+    this._lastCandleGeom = null;
+    this.manualDrawings = [];
+    try {
+      const savedDrawings = JSON.parse(localStorage.getItem('gringgo_manual_drawings_v1') || '[]');
+      if (Array.isArray(savedDrawings)) this.manualDrawings = savedDrawings.slice(-40);
+    } catch (e) {}
 
     this._setupResize();
     this._setupInteractiveControls();
@@ -777,45 +783,109 @@ class FootprintRenderer {
     return viewMin + ratio * zoomedRange;
   }
 
+  _saveManualDrawings() {
+    try {
+      localStorage.setItem('gringgo_manual_drawings_v1', JSON.stringify((this.manualDrawings || []).slice(-40)));
+    } catch (e) {}
+  }
+
+  xToCandleTime(cx) {
+    const g = this._lastCandleGeom;
+    if (!g || !g.candles || g.candles.length === 0) return null;
+    const rawIdx = (cx - g.leftPad - g.slotW / 2) / Math.max(1, g.slotW);
+    const n = g.candles.length;
+    const tfSec = g.tfSec || 60;
+    if (rawIdx >= 0 && rawIdx <= n - 1) {
+      const i0 = Math.floor(rawIdx);
+      const i1 = Math.min(n - 1, i0 + 1);
+      const frac = rawIdx - i0;
+      const t0 = Number(g.candles[i0].time || 0);
+      const t1 = Number(g.candles[i1].time || t0);
+      return Math.round(t0 + (t1 - t0) * frac);
+    }
+    if (rawIdx < 0) {
+      return Math.round(Number(g.candles[0].time || 0) + rawIdx * tfSec);
+    }
+    return Math.round(Number(g.candles[n - 1].time || 0) + (rawIdx - (n - 1)) * tfSec);
+  }
+
+  timeToCandleX(ts) {
+    const g = this._lastCandleGeom;
+    if (!g || !g.candles || g.candles.length === 0 || !ts) return null;
+    const n = g.candles.length;
+    const tFirst = Number(g.candles[0].time || 0);
+    const tLast = Number(g.candles[n - 1].time || 0);
+    const tfSec = Math.max(1, g.tfSec || (n >= 2 ? Math.max(1, Number(g.candles[1].time || 0) - tFirst) : 60));
+    if (ts <= tFirst) {
+      const idx = (ts - tFirst) / tfSec;
+      return g.leftPad + idx * g.slotW + g.slotW / 2;
+    }
+    if (ts >= tLast) {
+      const idx = (n - 1) + (ts - tLast) / tfSec;
+      return g.leftPad + idx * g.slotW + g.slotW / 2;
+    }
+    // Binary search for exact candle interval
+    let lo = 0, hi = n - 1;
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (Number(g.candles[mid].time || 0) <= ts) lo = mid;
+      else hi = mid;
+    }
+    const t0 = Number(g.candles[lo].time || 0);
+    const t1 = Number(g.candles[hi].time || t0 + tfSec);
+    const frac = t1 > t0 ? (ts - t0) / (t1 - t0) : 0;
+    const idx = lo + frac;
+    return g.leftPad + idx * g.slotW + g.slotW / 2;
+  }
+
   addDrawing(d) {
     if (!this.manualDrawings) this.manualDrawings = [];
     this.manualDrawings.push(d);
+    if (this.manualDrawings.length > 40) this.manualDrawings = this.manualDrawings.slice(-40);
+    this._saveManualDrawings();
   }
 
   clearDrawings() {
     this.manualDrawings = [];
+    this._saveManualDrawings();
   }
 
   _drawManualDrawings(ctx) {
     if (!this.manualDrawings || this.manualDrawings.length === 0) return;
+    const g = this._lastCandleGeom;
+    const clipTop = g ? g.mainChartTop : 20;
+    const clipBot = g ? g.mainChartBottom : (this.height - 30);
+    const maxW = g ? g.chartW : (this.width - 70);
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, clipTop, maxW, Math.max(20, clipBot - clipTop));
+    ctx.clip();
+
     for (const d of this.manualDrawings) {
       if (d.type === 'ray') {
         let y = this.priceToY(d.price);
-        // If in Candlestick mode, candlestick has its own pToY calculation
         if (this.viewMode === 'candlestick' && this._lastCandlePToY) {
           y = this._lastCandlePToY(d.price);
         }
-        if (y < 25 || y > this.height - 30) continue;
+        if (y < clipTop + 4 || y > clipBot - 4) continue;
         ctx.setLineDash([5, 4]);
         ctx.strokeStyle = d.color || '#f59e0b';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(0, y);
-        ctx.lineTo(this.width - 70, y);
+        ctx.lineTo(maxW, y);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Tag
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
-        ctx.fillRect(this.width - 146, y - 7, 72, 14);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(maxW - 82, y - 7, 76, 14);
         ctx.strokeStyle = d.color || '#f59e0b';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(this.width - 146, y - 7, 72, 14);
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(maxW - 82, y - 7, 76, 14);
         ctx.fillStyle = d.color || '#f59e0b';
         ctx.font = 'bold 8px "JetBrains Mono", monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`RAY $${d.price.toFixed(2)}`, this.width - 110, y + 3.5);
+        ctx.fillText(`RAY $${Number(d.price).toFixed(2)}`, maxW - 44, y + 3.5);
       } else if (d.type === 'trend' && d.p1 && d.p2) {
         let y1 = this.priceToY(d.p1.price);
         let y2 = this.priceToY(d.p2.price);
@@ -823,17 +893,64 @@ class FootprintRenderer {
           y1 = this._lastCandlePToY(d.p1.price);
           y2 = this._lastCandlePToY(d.p2.price);
         }
+        // v167.0: Resolve exact live X from saved candle timestamp so manual trendlines stay locked on zoom/scroll/new bars!
+        const x1 = (this.viewMode === 'candlestick' && d.p1.time) ? this.timeToCandleX(d.p1.time) : d.p1.x;
+        const x2 = (this.viewMode === 'candlestick' && d.p2.time) ? this.timeToCandleX(d.p2.time) : d.p2.x;
+        if (x1 == null || x2 == null || Math.abs(x2 - x1) < 2) continue;
+
+        const leftPt = x1 <= x2 ? { x: x1, y: y1, price: d.p1.price } : { x: x2, y: y2, price: d.p2.price };
+        const rightPt = x1 <= x2 ? { x: x2, y: y2, price: d.p2.price } : { x: x1, y: y1, price: d.p1.price };
+        const slopeY = (rightPt.y - leftPt.y) / (rightPt.x - leftPt.x);
+        const slopeP = (rightPt.price - leftPt.price) / (rightPt.x - leftPt.x);
+        const extX = maxW;
+        const extY = leftPt.y + slopeY * (extX - leftPt.x);
+        const extP = leftPt.price + slopeP * (extX - leftPt.x);
+
+        // Main solid segment between p1 and p2
         ctx.strokeStyle = d.color || '#38bdf8';
-        ctx.lineWidth = 1.4;
+        ctx.lineWidth = 1.9;
         ctx.beginPath();
-        ctx.moveTo(d.p1.x, y1);
-        ctx.lineTo(d.p2.x, y2);
+        ctx.moveTo(leftPt.x, leftPt.y);
+        ctx.lineTo(rightPt.x, rightPt.y);
         ctx.stroke();
 
+        // Auto-extended dashed monitoring ray to right edge!
+        if (extX > rightPt.x + 2) {
+          ctx.setLineDash([6, 4]);
+          ctx.globalAlpha = 0.80;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(rightPt.x, rightPt.y);
+          ctx.lineTo(extX, extY);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1.0;
+        }
+
+        // Crisp anchor dots on p1 & p2
         ctx.fillStyle = d.color || '#38bdf8';
+        for (const pt of [leftPt, rightPt]) {
+          if (pt.x >= 0 && pt.x <= maxW && pt.y >= clipTop && pt.y <= clipBot) {
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // Clamped right-edge label so user can always monitor projected price
+        const lblY = Math.max(clipTop + 10, Math.min(clipBot - 10, extY));
+        const lblTxt = `📐 MY TL $${extP.toFixed(1)}`;
         ctx.font = 'bold 8px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(lblTxt).width) + 10;
+        const bx = Math.max(6, maxW - tw - 6);
+        ctx.fillStyle = 'rgba(8, 47, 73, 0.92)';
+        ctx.fillRect(bx, lblY - 7, tw, 14);
+        ctx.strokeStyle = d.color || '#38bdf8';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(bx, lblY - 7, tw, 14);
+        ctx.fillStyle = '#e0f2fe';
         ctx.textAlign = 'left';
-        ctx.fillText(`TREND`, d.p2.x + 4, y2 + 3);
+        ctx.fillText(lblTxt, bx + 5, lblY + 3.2);
       }
     }
     ctx.restore();
@@ -5528,6 +5645,11 @@ class FootprintRenderer {
     const bodyW = Math.max(2, Math.min(26, Math.floor(slotW * 0.72)));
 
     const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
+    // v167.0: Save live candlestick X geometry for time-anchored persistent manual trendlines!
+    const estTfSec = candles.length >= 2
+      ? Math.max(1, Math.round(Number(candles[candles.length - 1].time || 0) - Number(candles[candles.length - 2].time || 0)))
+      : 60;
+    this._lastCandleGeom = { candles, leftPad, slotW, chartW, mainChartTop, mainChartBottom, tfSec: estTfSec };
     // Shared right-margin vertical slot allocator (keeps >= 16px separation & stays below top-right HUD!)
     const rightHudFloorY = mainChartTop + (chartW < 680 ? 88 : 66);
     const allocRightLabelY = (list, desiredY, preferDown = true) => {
@@ -7274,9 +7396,9 @@ class FootprintRenderer {
       }
     }
 
-    // 9.8. v130.2 Pilihan B: Subtle Institutional Auto Trendline (Strictly Lilin [4] only — clipped inside main candle pane!)
+    // 9.8. v167.0: Rock-Solid Full-History Auto Trendline (uses up to 160 closed bars so TL NEVER vanishes on zoom/pan/new candle!)
     if (this.showAutoTrendline !== false) {
-      this._drawAutoTrendlines(ctx, candles, getBarX, pToY, chartW, mainChartTop, mainChartBottom);
+      this._drawAutoTrendlines(ctx, rawUpToView, candles.length, getBarX, pToY, chartW, mainChartTop, mainChartBottom);
     }
 
     // 10. Bottom Volume + Order Flow Delta Sub-Pane + CVD Curve (Starts below Primary Candlestick Time Axis)
@@ -7693,41 +7815,61 @@ class FootprintRenderer {
     this.csVisibleBars = 34;
   }
 
-  _drawAutoTrendlines(ctx, candles, getXFunc, getYFunc, maxDrawX, clipTop = 20, clipBottom = null) {
-    if (!this.showAutoTrendline || !candles || candles.length < 10) return;
+  _drawAutoTrendlines(ctx, allBars, visibleCount, getXFunc, getYFunc, maxDrawX, clipTop = 20, clipBottom = null) {
+    if (!this.showAutoTrendline || !allBars || allBars.length < 8) return;
 
-    const n = candles.length;
-    const radius = 2;
-    const highs = [];
-    const lows = [];
+    // v167.0: Scan up to 160 bars of full history (so zooming in to 20–34 bars NEVER makes trendlines vanish!)
+    const srcBars = allBars.length > 160 ? allBars.slice(-160) : allBars;
+    const n = srcBars.length;
+    const visLen = Math.min(n, Math.max(1, Number(visibleCount || n)));
+    const viewStartInSrc = n - visLen;
+    // Exclude forming live bar (n - 1) from pivot detection so trendlines never flicker mid-candle
+    const closedEnd = Math.max(4, n - 1);
 
-    for (let i = radius; i < n - radius; i++) {
-      const c = candles[i];
-      let isH = true;
-      let isL = true;
-      for (let j = 1; j <= radius; j++) {
-        if (candles[i - j].high >= c.high || candles[i + j].high > c.high) isH = false;
-        if (candles[i - j].low <= c.low || candles[i + j].low < c.low) isL = false;
+    const findPivots = (rad) => {
+      const h = [], l = [];
+      for (let i = rad; i < closedEnd - rad; i++) {
+        const c = srcBars[i];
+        let isH = true, isL = true;
+        for (let j = 1; j <= rad; j++) {
+          if (srcBars[i - j].high >= c.high || srcBars[i + j].high > c.high) isH = false;
+          if (srcBars[i - j].low <= c.low || srcBars[i + j].low < c.low) isL = false;
+        }
+        if (isH) h.push({ idx: i, price: c.high });
+        if (isL) l.push({ idx: i, price: c.low });
       }
-      if (isH) highs.push({ idx: i, price: c.high });
-      if (isL) lows.push({ idx: i, price: c.low });
+      return { highs: h, lows: l };
+    };
+
+    // Stable radius=3 institutional swings first, gracefully falling back to radius=2 / radius=1 if trending smoothly
+    let piv = findPivots(3);
+    if (piv.highs.length < 2 || piv.lows.length < 2) {
+      const piv2 = findPivots(2);
+      if (piv.highs.length < 2) piv.highs = piv2.highs;
+      if (piv.lows.length < 2) piv.lows = piv2.lows;
+    }
+    if (piv.highs.length < 2 || piv.lows.length < 2) {
+      const piv1 = findPivots(1);
+      if (piv.highs.length < 2) piv.highs = piv1.highs;
+      if (piv.lows.length < 2) piv.lows = piv1.lows;
     }
 
     const botLimit = (clipBottom != null) ? clipBottom : (this.height - 40);
     const rightYs = Array.isArray(this._csRightLabelYs) ? this._csRightLabelYs : [];
 
     ctx.save();
-    // Clip cleanly inside the main candlestick pane so trendlines never bleed into top HUD or bottom Volume/CVD pane!
     ctx.beginPath();
     ctx.rect(0, clipTop, maxDrawX, Math.max(20, botLimit - clipTop));
     ctx.clip();
 
     const drawOneTrendline = (pivots, isRes) => {
-      if (pivots.length < 2) return;
+      if (!pivots || pivots.length < 2) return;
       const p2 = pivots[pivots.length - 1];
       let p1 = null;
+      // Prefer clean dominant macro anchor (higher high for RES / lower low for SUP, >= 5 bars apart)
       for (let k = pivots.length - 2; k >= 0; k--) {
-        if ((p2.idx - pivots[k].idx) < 4) continue;
+        const span = p2.idx - pivots[k].idx;
+        if (span < 5) continue;
         if (isRes ? (pivots[k].price >= p2.price) : (pivots[k].price <= p2.price)) {
           p1 = pivots[k];
           break;
@@ -7738,29 +7880,29 @@ class FootprintRenderer {
           if ((p2.idx - pivots[k].idx) >= 4) { p1 = pivots[k]; break; }
         }
       }
-      if (!p1 || !p2 || (p2.idx - p1.idx) < 4) return;
+      if (!p1 && pivots.length >= 2) p1 = pivots[pivots.length - 2];
+      if (!p1 || !p2 || p2.idx <= p1.idx) return;
 
-      const x1 = getXFunc(p1.idx);
+      const x1 = getXFunc(p1.idx - viewStartInSrc);
       const y1 = getYFunc(p1.price);
-      const x2 = getXFunc(p2.idx);
+      const x2 = getXFunc(p2.idx - viewStartInSrc);
       const y2 = getYFunc(p2.price);
       const dx = x2 - x1;
-      if (Math.abs(dx) < 8) return;
+      if (Math.abs(dx) < 6) return;
 
-      // Exact screen-space projection so line passes 100% precisely through BOTH anchor wicks p1 & p2!
       const slopeY = (y2 - y1) / dx;
       const xRight = maxDrawX;
       const yRight = y1 + slopeY * (xRight - x1);
 
       const slopePrice = (p2.price - p1.price) / (p2.idx - p1.idx);
-      const lastCandle = candles[n - 1];
+      const lastCandle = srcBars[n - 1];
       const projPriceNow = p1.price + slopePrice * (n - 1 - p1.idx);
 
       let touches = 0;
       for (let i = p1.idx; i < n; i++) {
         const lineP = p1.price + slopePrice * (i - p1.idx);
-        const testP = isRes ? candles[i].high : candles[i].low;
-        if (Math.abs(testP - lineP) <= 0.45) touches++;
+        const testP = isRes ? srcBars[i].high : srcBars[i].low;
+        if (Math.abs(testP - lineP) <= 0.65) touches++;
       }
 
       const isBreak = lastCandle
@@ -7768,63 +7910,76 @@ class FootprintRenderer {
         : false;
 
       const strokeCol = isBreak
-        ? (isRes ? 'rgba(16, 185, 129, 0.78)' : 'rgba(244, 63, 94, 0.78)')
-        : (isRes ? 'rgba(244, 63, 94, 0.58)' : 'rgba(56, 189, 248, 0.58)');
+        ? (isRes ? 'rgba(16, 185, 129, 0.92)' : 'rgba(244, 63, 94, 0.92)')
+        : (isRes ? 'rgba(251, 113, 133, 0.84)' : 'rgba(56, 189, 248, 0.84)');
       const accentCol = isBreak
         ? (isRes ? '#10b981' : '#f43f5e')
         : (isRes ? '#fb7185' : '#38bdf8');
       const bgCol = isBreak
-        ? (isRes ? 'rgba(4, 47, 36, 0.88)' : 'rgba(62, 10, 26, 0.88)')
-        : (isRes ? 'rgba(48, 8, 20, 0.86)' : 'rgba(8, 47, 73, 0.86)');
+        ? (isRes ? 'rgba(4, 47, 36, 0.92)' : 'rgba(62, 10, 26, 0.92)')
+        : (isRes ? 'rgba(48, 8, 20, 0.90)' : 'rgba(8, 47, 73, 0.90)');
 
-      // Sleek subtle dashed trendline
-      ctx.setLineDash([6, 4]);
+      // Crisp high-visibility dashed institutional trendline
+      ctx.setLineDash([8, 4]);
       ctx.strokeStyle = strokeCol;
-      ctx.lineWidth = isBreak ? 1.35 : 1.05;
+      ctx.lineWidth = isBreak ? 2.0 : 1.55;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(xRight, yRight);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Tiny crisp anchor dots on exact fractal pivots p1 & p2
+      // Visible anchor dots on exact fractal pivots p1 & p2
       ctx.fillStyle = accentCol;
-      ctx.globalAlpha = 0.85;
       for (const [ax, ay] of [[x1, y1], [x2, y2]]) {
-        ctx.beginPath();
-        ctx.arc(ax, ay, 2.3, 0, Math.PI * 2);
-        ctx.fill();
+        if (ax >= 0 && ax <= maxDrawX && ay >= clipTop && ay <= botLimit) {
+          ctx.beginPath();
+          ctx.arc(ax, ay, 3.0, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
-      ctx.globalAlpha = 1.0;
 
-      // Compact pill badge only if right end is inside visible vertical bounds (v137.0: unified right-margin anti-collision!)
-      if (yRight >= clipTop + 6 && yRight <= botLimit - 6) {
+      // Always keep the badge visible inside the chart pane (even when a steep trendline exits top/bottom border!)
+      const badgeTxt = isBreak
+        ? (isRes ? '⚡ TL BREAK UP' : '⚡ TL BREAK DN')
+        : (isRes ? `📐 TL RES (${touches}x)` : `📐 TL SUP (${touches}x)`);
+      ctx.font = 'bold 8px "JetBrains Mono", monospace';
+      const tw = Math.ceil(ctx.measureText(badgeTxt).width) + 10;
+
+      let bx, by;
+      if (yRight >= clipTop + 8 && yRight <= botLimit - 8) {
         const tagY = this._csAllocRightLabelY
           ? this._csAllocRightLabelY(rightYs, yRight, !isRes)
           : Math.max(clipTop + 10, Math.min(botLimit - 10, yRight));
-
-        const badgeTxt = isBreak
-          ? (isRes ? '⚡ TL BREAK UP' : '⚡ TL BREAK DN')
-          : (isRes ? `📐 TL RES (${touches}x)` : `📐 TL SUP (${touches}x)`);
-        ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(badgeTxt).width) + 10;
-        const bx = Math.max(6, xRight - tw - 8);
-        const by = Math.round(tagY - 6);
-
-        ctx.fillStyle = bgCol;
-        ctx.fillRect(bx, by, tw, 12);
-        ctx.strokeStyle = accentCol;
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(bx, by, tw, 12);
-        ctx.fillStyle = accentCol;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeTxt, bx + 5, by + 6.5);
+        bx = Math.max(6, xRight - tw - 8);
+        by = Math.round(tagY - 6.5);
+      } else if (Math.abs(slopeY) > 0.0001) {
+        // Compute exact border intersection point so badge sits visibly on the line before exiting!
+        const edgeY = yRight < clipTop + 8 ? (clipTop + 14) : (botLimit - 14);
+        const edgeX = x1 + (edgeY - y1) / slopeY;
+        if (edgeX >= 8 && edgeX <= maxDrawX - 8) {
+          bx = Math.max(6, Math.min(maxDrawX - tw - 6, Math.round(edgeX - tw / 2)));
+          by = Math.round(edgeY - 6.5);
+        } else {
+          return;
+        }
+      } else {
+        return;
       }
+
+      ctx.fillStyle = bgCol;
+      ctx.fillRect(bx, by, tw, 13);
+      ctx.strokeStyle = accentCol;
+      ctx.lineWidth = 0.9;
+      ctx.strokeRect(bx, by, tw, 13);
+      ctx.fillStyle = accentCol;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeTxt, bx + 5, by + 6.8);
     };
 
-    drawOneTrendline(highs, true);
-    drawOneTrendline(lows, false);
+    drawOneTrendline(piv.highs, true);
+    drawOneTrendline(piv.lows, false);
 
     ctx.restore();
   }
