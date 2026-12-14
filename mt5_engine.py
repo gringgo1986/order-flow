@@ -7247,9 +7247,10 @@ class OrderFlowEngine:
                 ticks_str = fmt_ticks(ev)
                 zone_lbl = f"{snr_tag} • {ev['score']}/5 ({ticks_str})"
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
-                    # v138.0: SNIPER S++ uses tight 35p SL & fast +30p Auto-BE; other tiers use ATR-Adaptive Dynamic SL (55p - 85p)
+                    # v160.0: SNIPER S++ upgraded from tight 35p SL / +30p BE (proven shaken out by M5 gold noise!) to Adaptive 45–55p SL & +50p Auto-BE!
                     is_macro_tf = any(tf_k in snr_tag.upper() for tf_k in ("D1 ", "H8 ", "H4 "))
-                    sl_pips_val = 35.0 if m_tier == "SNIPER_S++" else self._compute_dynamic_sl_pips(is_macro_tf)
+                    dyn_sl_base = self._compute_dynamic_sl_pips(is_macro_tf)
+                    sl_pips_val = round(min(55.0, max(45.0, dyn_sl_base * 0.80)), 1) if m_tier == "SNIPER_S++" else dyn_sl_base
                     sl_dist = round(sl_pips_val / 10.0, 2)
                     sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
                     tp_step = 5.00 if d_str == "BUY" else -5.00
@@ -7258,7 +7259,7 @@ class OrderFlowEngine:
                         svp_lbl = ev["modules"]["bookmap"].get("svp_lbl", "SVP")
                         sig_id = f"snp_{now_ms}"
                         sig_type = f"💎 [SNIPER S++ ZERO-FLOAT] {snr_tag} ({ticks_str})"
-                        sig_trig = f"6-KUNCI SNIPER S++ (BANK {ev['wall']:.0f} + {svp_lbl} + DOM {ev['dom_pct']:.0f}% | SL 35p • BE +30p)"
+                        sig_trig = f"6-KUNCI SNIPER S++ (BANK {ev['wall']:.0f} + {svp_lbl} + DOM {ev['dom_pct']:.0f}% | SL {int(sl_pips_val)}p • BE +50p)"
                         sig_badge = f"💎 [SNIPER {d_str}] {snr_tag}"
                     elif m_tier == "5MOD_S+":
                         sig_id = f"s5m_{now_ms}"
@@ -8278,9 +8279,8 @@ class OrderFlowEngine:
 
             gain_pips = round((p - entry) * 10, 1) if is_buy else round((entry - p) * 10, 1)
 
-            # 1. Auto Break-Even Trigger (v138.0: Fast +30p Auto-BE for SNIPER S++ Zero-Float; +50p TP1 for standard tiers)
-            is_sniper_sig = (str(sig.get("module_tier", "")).upper() == "SNIPER_S++") or ("SNIPER S++" in str(sig.get("type", "")).upper())
-            be_trigger_pips = 30.0 if is_sniper_sig else 50.0
+            # 1. Auto Break-Even Trigger (v160.0: Unified +50p TP1 Auto-BE including SNIPER S++ so gold noise never cuts winners early at +30p!)
+            be_trigger_pips = 50.0
             if gain_pips >= be_trigger_pips and not sig.get("is_be_active"):
                 sig["is_be_active"] = True
                 sig["be_sl"] = entry
@@ -8508,8 +8508,8 @@ class OrderFlowEngine:
                 gain_dollars = (p - open_p) if is_buy else (open_p - p)
                 pos["profit"] = round(gain_dollars * vol * 100.0, 2)
 
-                # Auto-BE Trigger (+$3.00 / +30 pips for SNIPER S++, +$5.00 / +50 pips for standard tiers)
-                be_thresh_usd = 3.00 if pos.get("is_sniper") else 5.00
+                # v160.0: Unified +$5.00 / +50 pips Auto-BE (prevents premature +30p BE shakeouts on gold!)
+                be_thresh_usd = 5.00
                 if cfg.get("auto_be", True) and gain_dollars >= be_thresh_usd and not pos.get("be_locked"):
                     be_price = round(open_p + (0.10 if is_buy else -0.10), 2)
                     if (is_buy and (cur_sl < open_p or cur_sl == 0)) or (not is_buy and (cur_sl > open_p or cur_sl == 0)):
