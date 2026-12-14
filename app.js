@@ -61,7 +61,7 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
-      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || tier === 'PDH_PDL_BREAKOUT_H1' || tier === 'SND_RBR_DBD_H1' || tier === 'MARUBOZU_OB_H1' || tier === 'MA_FRACTAL_H1' || tier === 'MA_FRACTAL_H4' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || idStr.startsWith('pdh_') || idStr.startsWith('snd_') || idStr.startsWith('mob_') || idStr.startsWith('maf1_') || idStr.startsWith('maf4_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL'));
+      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || tier === 'PDH_PDL_BREAKOUT_H1' || tier === 'SND_RBR_DBD_H1' || tier === 'MARUBOZU_OB_H1' || tier === 'MA_FRACTAL_H1' || tier === 'MA_FRACTAL_H4' || tier === 'VP_ESCAPE_H1' || tier === 'VP_ESCAPE_H4' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || idStr.startsWith('pdh_') || idStr.startsWith('snd_') || idStr.startsWith('mob_') || idStr.startsWith('maf1_') || idStr.startsWith('maf4_') || idStr.startsWith('vpe1_') || idStr.startsWith('vpe4_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE'));
       if (mode === 'SWING') {
         return isSwg;
       }
@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3300,6 +3300,26 @@ class App {
       setHud('hudMaFractal', fTxt, fCol);
     }
 
+    const vp1 = s.vp_escape_h1_state || null;
+    const vp4 = s.vp_escape_h4_state || null;
+    if (vp1 || vp4) {
+      const v1 = String((vp1 && vp1.signal) || 'WAIT').toUpperCase();
+      const v4 = String((vp4 && vp4.signal) || 'WAIT').toUpperCase();
+      const st1 = String((vp1 && vp1.stage) || '');
+      const st4 = String((vp4 && vp4.stage) || '');
+      const outVa = st1 === 'OUTSIDE_VA_WATCH' || st4 === 'OUTSIDE_VA_WATCH' || st1 === 'MACD_FILTERED' || st1.startsWith('VPE_') || st4.startsWith('VPE_');
+      let vTxt = outVa ? (st1 === 'MACD_FILTERED' ? 'MACD FILTER' : 'OUTSIDE VA') : 'IN VA';
+      let vCol = outVa ? '#facc15' : '#94a3b8';
+      if (v4 === 'BUY' || v4 === 'SELL') {
+        vTxt = `H4 ${v4} (${vp4.score || 95})`;
+        vCol = v4 === 'BUY' ? '#00e676' : '#ff5252';
+      } else if (v1 === 'BUY' || v1 === 'SELL') {
+        vTxt = `H1 ${v1} (${vp1.score || 95})`;
+        vCol = v1 === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudVpEscape', vTxt, vCol);
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
@@ -6345,8 +6365,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       idStrCf.startsWith('swg_') || idStrCf.startsWith('dj_') || idStrCf.startsWith('cta_') ||
       idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
       idStrCf.startsWith('asb_') || idStrCf.startsWith('snd_') || idStrCf.startsWith('mob_') ||
-      idStrCf.startsWith('maf1_') || idStrCf.startsWith('maf4_') || idStrCf.startsWith('aip_') ||
-      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+      idStrCf.startsWith('maf1_') || idStrCf.startsWith('maf4_') || idStrCf.startsWith('vpe1_') ||
+      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
     );
     const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
     const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
@@ -6431,6 +6452,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isSndId = String(bs.id || '').startsWith('snd_') || String(bs.module_tier || '').toUpperCase() === 'SND_RBR_DBD_H1';
           const isMobId = String(bs.id || '').startsWith('mob_') || String(bs.module_tier || '').toUpperCase() === 'MARUBOZU_OB_H1';
           const isMafId = String(bs.id || '').startsWith('maf1_') || String(bs.id || '').startsWith('maf4_') || String(bs.module_tier || '').toUpperCase().startsWith('MA_FRACTAL_');
+          const isVpeId = String(bs.id || '').startsWith('vpe1_') || String(bs.id || '').startsWith('vpe4_') || String(bs.module_tier || '').toUpperCase().startsWith('VP_ESCAPE_');
           const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
@@ -6457,6 +6479,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           } else if (isMafId) {
             if (!sigType || !sigType.includes('[MA FRACTAL')) {
               sigType = `🌀 [MA FRACTAL] ${bs.zone || 'EMA + FRACTAL'}`;
+            }
+          } else if (isVpeId) {
+            if (!sigType || !sigType.includes('[VP ESCAPE')) {
+              sigType = `📊 [VP ESCAPE] ${bs.zone || 'VAH/VAL ESCAPE'}`;
             }
           } else if (isCtaId) {
             if (!sigType || !sigType.includes('[CTA')) {
