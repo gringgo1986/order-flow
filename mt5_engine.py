@@ -33,6 +33,7 @@ from adaptive_risk_engine import AdaptiveRiskEngine
 import swing_institutional_engine as swing_engine
 import chart_pattern_engine as chart_pat_engine
 import doji_origin_engine as doji_origin_eng
+import gold_champions_engine as gold_champ_eng
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -155,6 +156,8 @@ class OrderFlowEngine:
         self._last_precision_signal_ts: float = 0.0
         self._last_swing_signal_ts: float = 0.0
         self._last_doji_origin_signal_ts: float = 0.0
+        self._last_cta_signal_ts: float = 0.0
+        self._last_nysb_signal_ts: float = 0.0
         self.bookmap_intel: Dict[str, Any] = {}
         self.footprint_intel: Dict[str, Any] = {}
         self.market_regime: Dict[str, Any] = {
@@ -212,6 +215,19 @@ class OrderFlowEngine:
             "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
             "h1_trend": "NEUTRAL", "step1_ready": False, "step2_ready": False, "step3_ready": False,
             "active_zones": [], "active_zone": None, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.cta_squeeze_state: Dict[str, Any] = {
+            "engine": "CTA VOLATILITY SQUEEZE + DONCHIAN-20 (H1)",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "h1_trend": "NEUTRAL", "squeeze_active": False, "squeeze_ratio": 1.0,
+            "donchian_high_20": 0.0, "donchian_low_20": 0.0, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.ny_silver_bullet_state: Dict[str, Any] = {
+            "engine": "NY SILVER BULLET (9PM–12AM MYT • M5 FVG)",
+            "signal": "WAIT", "stage": "STANDBY_OUTSIDE_NY", "in_window": False,
+            "direction": "NONE", "h1_trend": "NEUTRAL", "active_fvg": None, "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
         self.precision_panel: Dict[str, Any] = {
@@ -7684,6 +7700,138 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4k. v158.0 CHAMPION #1: CTA VOLATILITY SQUEEZE + DONCHIAN-20 BREAKOUT (H1 — 2yr PF 1.75 / OOS PF 2.34!)
+        try:
+            self.cta_squeeze_state = gold_champ_eng.evaluate_cta_squeeze_breakout(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            cta_st = self.cta_squeeze_state or {}
+            cta_act = str(cta_st.get("signal", "WAIT") or "WAIT").upper()
+            cta_ent = round(float(cta_st.get("entry", p) or p), 2)
+            cta_sl = round(float(cta_st.get("sl", 0.0) or 0.0), 2)
+            cta_tp1 = round(float(cta_st.get("tp1", 0.0) or 0.0), 2)
+            cta_tp2 = round(float(cta_st.get("tp2", 0.0) or 0.0), 2)
+            cta_tp3 = round(float(cta_st.get("tp3", 0.0) or 0.0), 2)
+            last_cta_ts = float(getattr(self, "_last_cta_signal_ts", 0.0) or 0.0)
+            if cta_act in ("BUY", "SELL") and cta_sl > 100.0 and cta_tp2 > 100.0 and (now - last_cta_ts >= 14400.0):
+                has_open_cta_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and s.get("direction") == cta_act
+                    and (str(s.get("id", "")).startswith("cta_") or str(s.get("module_tier", "")).upper() == "CTA_SQUEEZE_H1")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_cta_same:
+                    self._last_cta_signal_ts = now
+                    cta_risk = max(3.0, abs(cta_ent - cta_sl))
+                    cta_sl_pips = round(float(cta_st.get("sl_pips", cta_risk * 10.0) or (cta_risk * 10.0)), 1)
+                    cta_s = 1.0 if cta_act == "BUY" else -1.0
+                    cta_sc = int(cta_st.get("score", 85) or 85)
+                    don_ref = cta_st.get("donchian_high_20", 0.0) if cta_act == "BUY" else cta_st.get("donchian_low_20", 0.0)
+                    cta_sig = {
+                        "id": f"cta_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"💥 [CTA SQUEEZE H1] DONCHIAN-20 {cta_act} ({cta_sc}/100)",
+                        "trigger": f"CTA ATR SQUEEZE ({cta_st.get('squeeze_ratio', 0.8)}×) • PECAH ${don_ref:.1f} • SL {int(cta_sl_pips)}p • TP3 3.2R",
+                        "direction": cta_act,
+                        "price": cta_ent,
+                        "sl": cta_sl,
+                        "initial_sl": cta_sl,
+                        "sl_pips": cta_sl_pips,
+                        "tp1": cta_tp1,
+                        "tp2": cta_tp2,
+                        "tp3": cta_tp3,
+                        "tp4": round(cta_ent + cta_s * cta_risk * 4.5, 2),
+                        "tp5": round(cta_ent + cta_s * cta_risk * 6.0, 2),
+                        "zone": f"CTA H1 SQUEEZE | DONCHIAN-20 ${don_ref:.1f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if cta_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"💥 [CTA {cta_act}] {cta_sc}/100",
+                        "module_tier": "CTA_SQUEEZE_H1",
+                        "confidence": cta_sc,
+                        "rr_ratio": float(cta_st.get("rr", 2.4) or 2.4),
+                        "active_strategy_name": "CTA VOLATILITY SQUEEZE + DONCHIAN-20 (H1)",
+                        "invalidation_conditions": str(cta_st.get("invalidation_rule", "") or ""),
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(cta_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4l. v158.0 CHAMPION #2: NY SILVER BULLET (13:00–16:00 UTC / 9PM–12AM MYT • M5 FVG + H1 Trend — WR 46.7% / PF 1.19!)
+        try:
+            self.ny_silver_bullet_state = gold_champ_eng.evaluate_ny_silver_bullet(
+                h1_closed=h1_closed,
+                m5_closed=m5_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            sb_st = self.ny_silver_bullet_state or {}
+            sb_act = str(sb_st.get("signal", "WAIT") or "WAIT").upper()
+            sb_ent = round(float(sb_st.get("entry", p) or p), 2)
+            sb_sl = round(float(sb_st.get("sl", 0.0) or 0.0), 2)
+            sb_tp1 = round(float(sb_st.get("tp1", 0.0) or 0.0), 2)
+            sb_tp2 = round(float(sb_st.get("tp2", 0.0) or 0.0), 2)
+            sb_tp3 = round(float(sb_st.get("tp3", 0.0) or 0.0), 2)
+            last_sb_ts = float(getattr(self, "_last_nysb_signal_ts", 0.0) or 0.0)
+            if sb_act in ("BUY", "SELL") and sb_sl > 100.0 and sb_tp2 > 100.0 and (now - last_sb_ts >= 1200.0):
+                has_open_sb_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and s.get("direction") == sb_act
+                    and (str(s.get("id", "")).startswith("nysb_") or str(s.get("module_tier", "")).upper() == "NY_SILVER_BULLET")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_sb_same:
+                    self._last_nysb_signal_ts = now
+                    sb_risk = max(3.0, abs(sb_ent - sb_sl))
+                    sb_sl_pips = round(float(sb_st.get("sl_pips", sb_risk * 10.0) or (sb_risk * 10.0)), 1)
+                    sb_s = 1.0 if sb_act == "BUY" else -1.0
+                    sb_sc = int(sb_st.get("score", 95) or 95)
+                    fvg_z = sb_st.get("active_fvg") or {}
+                    fvg_txt = f"M5 FVG ${float(fvg_z.get('bot', 0.0)):.1f}-${float(fvg_z.get('top', 0.0)):.1f}"
+                    sb_sig = {
+                        "id": f"nysb_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"⚡ [NY SILVER BULLET] {fvg_txt} ({sb_sc}/100)",
+                        "trigger": f"NY SILVER BULLET (9PM-12AM MYT) • H1 {sb_st.get('h1_trend', 'OK')} • {fvg_txt} • SL {int(sb_sl_pips)}p • R:R 1:2.5",
+                        "direction": sb_act,
+                        "price": sb_ent,
+                        "sl": sb_sl,
+                        "initial_sl": sb_sl,
+                        "sl_pips": sb_sl_pips,
+                        "tp1": sb_tp1,
+                        "tp2": sb_tp2,
+                        "tp3": sb_tp3,
+                        "tp4": round(sb_ent + sb_s * sb_risk * 4.5, 2),
+                        "tp5": round(sb_ent + sb_s * sb_risk * 5.5, 2),
+                        "zone": f"NY SILVER BULLET | {fvg_txt}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sb_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"⚡ [NY SB {sb_act}] {sb_sc}/100",
+                        "module_tier": "NY_SILVER_BULLET",
+                        "confidence": sb_sc,
+                        "rr_ratio": float(sb_st.get("rr", 2.5) or 2.5),
+                        "active_strategy_name": "NY SILVER BULLET (9PM–12AM MYT • M5 FVG)",
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(sb_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9161,6 +9309,8 @@ class OrderFlowEngine:
             "adaptive_risk_state": getattr(self, "adaptive_risk_state", {}),
             "swing_engine_state": getattr(self, "swing_engine_state", {}),
             "doji_origin_state": getattr(self, "doji_origin_state", {}),
+            "cta_squeeze_state": getattr(self, "cta_squeeze_state", {}),
+            "ny_silver_bullet_state": getattr(self, "ny_silver_bullet_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
