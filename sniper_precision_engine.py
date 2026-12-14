@@ -1181,11 +1181,11 @@ def validate_and_expire_signals(
             sig["validation_note"] = f"TP{highest_tp} already reached — manage runner, do not re-enter"
             continue
 
-        # v152.0 + v158.0: Multi-Day Swing & CTA H1 Breakout signals use a 5-day (120h) lifecycle & H1 CHOCH-only structure check
+        # v152.0 + v159.0: Multi-Day Swing, CTA H1 & Weekly PWH/PWL Breakout signals use a 5-day (120h) lifecycle & H1 CHOCH-only check
         is_swing_sig = bool(
             sig.get("is_swing")
-            or str(sig.get("id", "")).startswith(("swg_", "cta_"))
-            or str(sig.get("module_tier", "")).upper() in ("SWING_H4_H1", "CTA_SQUEEZE_H1")
+            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_"))
+            or str(sig.get("module_tier", "")).upper() in ("SWING_H4_H1", "CTA_SQUEEZE_H1", "WEEKLY_BREAKOUT_H1")
         )
         eff_max_stale = 432000.0 if is_swing_sig else max_stale_age_sec
 
