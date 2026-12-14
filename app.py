@@ -1708,6 +1708,15 @@ def swing_endpoint():
         "backtest_2yr": bt_rpt,
     }
 
+@app.get("/api/gold_champions")
+def gold_champions_endpoint():
+    """v158.0: Empirical Gold Tournament Champions (CTA Volatility Squeeze H1 + NY Silver Bullet M5)"""
+    return {
+        "status": "success",
+        "cta_squeeze_state": getattr(engine, "cta_squeeze_state", {}),
+        "ny_silver_bullet_state": getattr(engine, "ny_silver_bullet_state", {}),
+    }
+
 @app.get("/api/doji_origin")
 def doji_origin_endpoint():
     """v157.0: DOJI ORIGIN 3-STEP ENGINE (M15 Doji Origin BOS -> M5 Doji Reject -> M1 BO Retrace)"""
