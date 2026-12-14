@@ -32,6 +32,7 @@ from news_volatility_protection import NewsVolatilityProtectionEngine
 from adaptive_risk_engine import AdaptiveRiskEngine
 import swing_institutional_engine as swing_engine
 import chart_pattern_engine as chart_pat_engine
+import doji_origin_engine as doji_origin_eng
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -153,6 +154,7 @@ class OrderFlowEngine:
         self._last_precision_eval_ts: float = 0.0
         self._last_precision_signal_ts: float = 0.0
         self._last_swing_signal_ts: float = 0.0
+        self._last_doji_origin_signal_ts: float = 0.0
         self.bookmap_intel: Dict[str, Any] = {}
         self.footprint_intel: Dict[str, Any] = {}
         self.market_regime: Dict[str, Any] = {
@@ -205,6 +207,13 @@ class OrderFlowEngine:
             "reasons_accepted": [], "reasons_blocked": [],
         }
         self.chart_patterns_by_tf: Dict[str, Any] = {"H1": {"patterns": []}, "H4": {"patterns": []}, "D1": {"patterns": []}}
+        self.doji_origin_state: Dict[str, Any] = {
+            "engine": "DOJI ORIGIN 3-STEP (M15 → M5 → M1)",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "h1_trend": "NEUTRAL", "step1_ready": False, "step2_ready": False, "step3_ready": False,
+            "active_zones": [], "active_zone": None, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -7607,6 +7616,74 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4j. v157.0 DOJI ORIGIN 3-STEP ENGINE (M15 Doji Origin BOS -> M5 Doji Reject -> M1 BO Retrace)
+        try:
+            self.doji_origin_state = doji_origin_eng.evaluate_doji_origin_setup(
+                h1_closed=h1_closed,
+                m15_closed=m15_closed,
+                m5_closed=m5_closed,
+                m1_closed=m1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            dj_st = self.doji_origin_state or {}
+            dj_act = str(dj_st.get("signal", "WAIT") or "WAIT").upper()
+            dj_ent = round(float(dj_st.get("entry", p) or p), 2)
+            dj_sl = round(float(dj_st.get("sl", 0.0) or 0.0), 2)
+            dj_tp1 = round(float(dj_st.get("tp1", 0.0) or 0.0), 2)
+            dj_tp2 = round(float(dj_st.get("tp2", 0.0) or 0.0), 2)
+            dj_tp3 = round(float(dj_st.get("tp3", 0.0) or 0.0), 2)
+            last_dj_ts = float(getattr(self, "_last_doji_origin_signal_ts", 0.0) or 0.0)
+            if dj_act in ("BUY", "SELL") and dj_sl > 100.0 and dj_tp2 > 100.0 and (now - last_dj_ts >= 1800.0):
+                has_open_dj_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and s.get("direction") == dj_act
+                    and (str(s.get("id", "")).startswith("dj_") or str(s.get("module_tier", "")).upper() == "DOJI_ORIGIN_A+")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_dj_same:
+                    self._last_doji_origin_signal_ts = now
+                    dj_risk = max(3.5, abs(dj_ent - dj_sl))
+                    dj_sl_pips = round(float(dj_st.get("sl_pips", dj_risk * 10.0) or (dj_risk * 10.0)), 1)
+                    dj_dir_s = 1.0 if dj_act == "BUY" else -1.0
+                    dj_score = int(dj_st.get("score", 85) or 85)
+                    dj_z = dj_st.get("active_zone") or {}
+                    dj_z_lbl = str(dj_z.get("label", "M15 DOJI ORIGIN") or "M15 DOJI ORIGIN")
+                    dj_sig = {
+                        "id": f"dj_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🎯 [DOJI M15→M5→M1] {dj_z_lbl} ({dj_score}/100)",
+                        "trigger": f"3-STEP DOJI ORIGIN • H1 {dj_st.get('h1_trend', 'OK')} • {dj_st.get('step3_detail', 'M1 BO')} • SL {int(dj_sl_pips)}p • TP3 200p",
+                        "direction": dj_act,
+                        "price": dj_ent,
+                        "sl": dj_sl,
+                        "initial_sl": dj_sl,
+                        "sl_pips": dj_sl_pips,
+                        "tp1": dj_tp1,
+                        "tp2": dj_tp2,
+                        "tp3": dj_tp3,
+                        "tp4": round(dj_ent + dj_dir_s * dj_risk * 5.0, 2),
+                        "tp5": round(dj_ent + dj_dir_s * dj_risk * 6.0, 2),
+                        "zone": f"DOJI 3-STEP | {dj_z_lbl}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if dj_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🎯 [DOJI 3-STEP {dj_act}] {dj_score}/100",
+                        "module_tier": "DOJI_ORIGIN_A+",
+                        "confidence": dj_score,
+                        "rr_ratio": float(dj_st.get("rr", 2.5) or 2.5),
+                        "active_strategy_name": "DOJI ORIGIN 3-STEP (M15 → M5 → M1)",
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(dj_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9083,6 +9160,7 @@ class OrderFlowEngine:
             "news_protection_state": getattr(self, "news_protection_state", {}),
             "adaptive_risk_state": getattr(self, "adaptive_risk_state", {}),
             "swing_engine_state": getattr(self, "swing_engine_state", {}),
+            "doji_origin_state": getattr(self, "doji_origin_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
