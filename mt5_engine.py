@@ -8423,8 +8423,8 @@ class OrderFlowEngine:
                 sig["initial_sl"] = cur_sl if abs(cur_sl - entry) >= 0.50 else default_initial_sl
             sig["sl"] = sig["initial_sl"]
 
-            # v133.3 Fix #1: Permanently closed trades (SL_HIT, BE_HIT, or trailing-locked TP) NEVER resurrect!
-            if sig.get("is_closed") or st in ("SL_HIT", "BE_HIT"):
+            # v133.3 Fix #1 + v162.0 Cashflow: Permanently closed trades NEVER resurrect!
+            if sig.get("is_closed") or st in ("SL_HIT", "BE_HIT", "WIN_CASHFLOW_TP1", "WIN_CASHFLOW_TP2", "TP3_HIT"):
                 sig["is_closed"] = True
                 if not sig.get("closed_at"):
                     sig["closed_at"] = now_ts
@@ -8432,6 +8432,104 @@ class OrderFlowEngine:
 
             gain_pips = round((p - entry) * 10, 1) if is_buy else round((entry - p) * 10, 1)
 
+            # Dynamic SL pips
+            sig_sl_pips = float(sig.get("sl_pips") or 0.0)
+            if sig_sl_pips < 25.0:
+                sig_sl_pips = round(abs(entry - float(sig["initial_sl"])) * 10.0, 1)
+            if sig_sl_pips < 25.0:
+                sig_sl_pips = 60.0
+
+            # v162.0 CASHFLOW HIGH-WR PROTOCOL (60% Partial-TP @ TP1 +1.0R + Auto-BE +8p + 40% Runner to TP2/TP3)
+            sig_id_str = str(sig.get("id", "") or "")
+            sig_tier_u = str(sig.get("module_tier", "") or "").upper()
+            is_cashflow_sig = bool(
+                sig.get("cashflow_mode")
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "aip_"))
+                or sig_tier_u in (
+                    "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
+                    "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30",
+                    "AI_PRECISION_A+", "AI_PRECISION_A",
+                )
+            )
+            if is_cashflow_sig:
+                sig["cashflow_mode"] = True
+                sig["partial_banked_pct"] = 60
+                tp1_p = float(sig.get("tp1", 0.0) or 0.0)
+                tp2_p = float(sig.get("tp2", 0.0) or 0.0)
+                tp3_p = float(sig.get("tp3", 0.0) or 0.0)
+                tp1_pips = round(((tp1_p - entry) if is_buy else (entry - tp1_p)) * 10.0, 1) if tp1_p > 100.0 else 0.0
+                if tp1_pips < 25.0:
+                    tp1_pips = sig_sl_pips
+                    tp1_p = round(entry + (tp1_pips / 10.0 if is_buy else -tp1_pips / 10.0), 2)
+                tp2_pips = round(((tp2_p - entry) if is_buy else (entry - tp2_p)) * 10.0, 1) if tp2_p > 100.0 else 0.0
+                if tp2_pips <= tp1_pips + 10.0:
+                    tp2_pips = round(tp1_pips * 2.0, 1)
+                    tp2_p = round(entry + (tp2_pips / 10.0 if is_buy else -tp2_pips / 10.0), 2)
+                tp3_pips = round(((tp3_p - entry) if is_buy else (entry - tp3_p)) * 10.0, 1) if tp3_p > 100.0 else 0.0
+                if tp3_pips <= tp2_pips + 10.0:
+                    tp3_pips = round(tp1_pips * 3.0, 1)
+                    tp3_p = round(entry + (tp3_pips / 10.0 if is_buy else -tp3_pips / 10.0), 2)
+                if not sig.get("cashflow_plan"):
+                    sig["cashflow_plan"] = (
+                        f"Tutup 60% @ TP1 (${tp1_p:.2f} / +{int(round(tp1_pips))}p) → "
+                        f"BE +8p → 40% Runner ke TP2 ${tp2_p:.2f} / TP3 ${tp3_p:.2f}"
+                    )
+
+                highest_tier = int(sig.get("highest_tp_tier", 0) or 0)
+                if gain_pips >= tp1_pips:
+                    if not sig.get("partial_tp1_locked"):
+                        sig["partial_tp1_locked"] = True
+                        sig["partial_banked_pips"] = round(0.60 * tp1_pips, 1)
+                        sig["is_be_active"] = True
+                        sig["be_sl"] = round(entry + (0.80 if is_buy else -0.80), 2)
+                    if gain_pips >= tp3_pips:
+                        sig["highest_tp_tier"] = 3
+                        sig["status"] = "TP3_HIT"
+                        sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * tp3_pips, 1)
+                        sig["close_price"] = round(tp3_p, 2)
+                        sig["closed_at"] = now_ts
+                        sig["is_closed"] = True
+                        continue
+                    elif gain_pips >= tp2_pips:
+                        highest_tier = max(2, highest_tier)
+                        sig["highest_tp_tier"] = highest_tier
+                        sig["status"] = "TP2_HIT"
+                        sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * max(tp2_pips, gain_pips), 1)
+                        sig["close_price"] = round(tp2_p, 2)
+                    else:
+                        highest_tier = max(1, highest_tier)
+                        sig["highest_tp_tier"] = highest_tier
+                        sig["status"] = "TP1_LOCKED_60"
+                        sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * max(8.0, gain_pips), 1)
+                        sig["close_price"] = round(tp1_p, 2)
+
+                if sig.get("partial_tp1_locked"):
+                    trail_lock_pips = tp1_pips if highest_tier >= 2 else 8.0
+                    if gain_pips <= trail_lock_pips:
+                        sig["is_closed"] = True
+                        sig["closed_at"] = now_ts
+                        if highest_tier >= 2:
+                            sig["status"] = "WIN_CASHFLOW_TP2"
+                            sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * tp1_pips, 1)
+                            sig["close_price"] = round(tp1_p, 2)
+                        else:
+                            sig["status"] = "WIN_CASHFLOW_TP1"
+                            sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * 8.0, 1)
+                            sig["close_price"] = round(float(sig.get("be_sl", entry) or entry), 2)
+                    else:
+                        sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * max(8.0, gain_pips), 1)
+                elif gain_pips <= -sig_sl_pips:
+                    sig["status"] = "SL_HIT"
+                    sig["result_pips"] = -sig_sl_pips
+                    sig["close_price"] = sig["initial_sl"]
+                    sig["closed_at"] = now_ts
+                    sig["is_closed"] = True
+                    z_name = sig.get("zone")
+                    if z_name:
+                        self._failed_zone_cooldowns[z_name] = time.time()
+                continue
+
+            # Legacy 50p Ladder for non-Cashflow scalping/legacy signals
             # 1. Auto Break-Even Trigger (v160.0: Unified +50p TP1 Auto-BE including SNIPER S++ so gold noise never cuts winners early at +30p!)
             be_trigger_pips = 50.0
             if gain_pips >= be_trigger_pips and not sig.get("is_be_active"):
@@ -8460,12 +8558,6 @@ class OrderFlowEngine:
                     sig["closed_at"] = int(sig.get("timestamp", now_ts)) + (highest_tier * 180)
 
             # 3. Break-Even / Institutional Trailing-SL / Dynamic SL permanent exit checks
-            sig_sl_pips = float(sig.get("sl_pips") or 0.0)
-            if sig_sl_pips < 25.0:
-                sig_sl_pips = round(abs(entry - float(sig["initial_sl"])) * 10.0, 1)
-            if sig_sl_pips < 25.0:
-                sig_sl_pips = 60.0
-
             if sig.get("is_be_active"):
                 # At TP1 -> BE lock at Entry (0p); at TP2+ -> trailing lock 1 tier below highest TP ((tier-1)*50p)
                 trail_lock_pips = max(0.0, (highest_tier - 1) * 50.0)
