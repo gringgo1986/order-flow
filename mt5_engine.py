@@ -8109,14 +8109,16 @@ class OrderFlowEngine:
                     snd_sc = int(snd_st.get("score", 95) or 95)
                     snd_kind = str(snd_st.get("kind", "RBR" if snd_act == "BUY" else "DBD") or "RBR")
                     snd_liq = str(snd_st.get("liq_tag", "") or "")
-                    snd_kind_lbl = f"{snd_kind}+{snd_liq}" if snd_liq else snd_kind
+                    snd_kind_lbl = f"{snd_kind}+{snd_liq}" if (snd_liq and snd_kind != "RBR-LAUNCH") else snd_kind
                     az = snd_st.get("active_zone") or {}
                     z_rng_lbl = f"{snd_kind_lbl} ${float(az.get('lo', snd_ent)):.1f}–${float(az.get('hi', snd_ent)):.1f}"
+                    snd_act_lbl = "PELANCARAN BOS" if snd_kind == "RBR-LAUNCH" else "RETEST FRESH"
+                    snd_trig_lbl = "RBR-LAUNCH BOS (OOS WR 76.9% / PF 2.80)" if snd_kind == "RBR-LAUNCH" else f"SND LIQUIDITY {snd_kind_lbl} (PF 1.60–1.92 / OOS WR 64–75%)"
                     snd_sig = {
                         "id": f"snd_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"🧱 [SND {snd_kind_lbl} H1] RETEST FRESH {z_rng_lbl} ({snd_sc}/100)",
-                        "trigger": f"SND LIQUIDITY {snd_kind_lbl} (PF 1.60–1.92 / OOS WR 64–75%) • SL {int(snd_sl_pips)}p • 60% @ TP1 + BE",
+                        "type": f"🧱 [SND {snd_kind_lbl} H1] {snd_act_lbl} {z_rng_lbl} ({snd_sc}/100)",
+                        "trigger": f"{snd_trig_lbl} • SL {int(snd_sl_pips)}p • 60% @ TP1 + BE",
                         "direction": snd_act,
                         "price": snd_ent,
                         "sl": snd_sl,
