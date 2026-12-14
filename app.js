@@ -61,7 +61,7 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
-      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || tier === 'PDH_PDL_BREAKOUT_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || idStr.startsWith('pdh_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL'));
+      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || tier === 'PDH_PDL_BREAKOUT_H1' || tier === 'SND_RBR_DBD_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || idStr.startsWith('pdh_') || idStr.startsWith('snd_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[SND RBR') || t.includes('[SND DBD'));
       if (mode === 'SWING') {
         return isSwg;
       }
@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3249,6 +3249,22 @@ class App {
       setHud('hudAsianBo', aTxt, aCol);
     }
 
+    const snd = s.snd_rbr_dbd_state || null;
+    if (snd) {
+      const sSig = String(snd.signal || 'WAIT').toUpperCase();
+      const sStg = String(snd.stage || 'SCANNING');
+      const az = snd.active_zone || null;
+      let sTxt = sStg === 'NEAR_RBR_WATCH' && az ? `NEAR RBR ($${Number(az.hi || 0).toFixed(0)})`
+        : (sStg === 'NEAR_DBD_WATCH' && az ? `NEAR DBD ($${Number(az.lo || 0).toFixed(0)})`
+        : ((snd.fresh_rbr_count || snd.fresh_dbd_count) ? `${snd.fresh_rbr_count || 0} RBR / ${snd.fresh_dbd_count || 0} DBD` : 'SCANNING'));
+      let sCol = (sStg === 'NEAR_RBR_WATCH' || sStg === 'NEAR_DBD_WATCH') ? '#facc15' : '#94a3b8';
+      if (sSig === 'BUY' || sSig === 'SELL') {
+        sTxt = `${sSig} ${snd.kind || (sSig === 'BUY' ? 'RBR' : 'DBD')} (${snd.score || 95})`;
+        sCol = sSig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudSndRbrDbd', sTxt, sCol);
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
@@ -6293,8 +6309,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       cashflowMode ||
       idStrCf.startsWith('swg_') || idStrCf.startsWith('dj_') || idStrCf.startsWith('cta_') ||
       idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
-      idStrCf.startsWith('asb_') || idStrCf.startsWith('aip_') ||
-      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+      idStrCf.startsWith('asb_') || idStrCf.startsWith('snd_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
     );
     const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
     const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
@@ -6376,6 +6392,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isWeeklyBoId = String(bs.id || '').startsWith('wkb_') || String(bs.module_tier || '').toUpperCase() === 'WEEKLY_BREAKOUT_H1';
           const isPdhBoId = String(bs.id || '').startsWith('pdh_') || String(bs.module_tier || '').toUpperCase() === 'PDH_PDL_BREAKOUT_H1';
           const isAsianBoId = String(bs.id || '').startsWith('asb_') || String(bs.module_tier || '').toUpperCase() === 'ASIAN_BOX_M30';
+          const isSndId = String(bs.id || '').startsWith('snd_') || String(bs.module_tier || '').toUpperCase() === 'SND_RBR_DBD_H1';
           const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
@@ -6390,6 +6407,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           } else if (isAsianBoId) {
             if (!sigType || !sigType.includes('[ASIAN')) {
               sigType = `🌏 [ASIAN BOX M30] ${bs.zone || 'ASIAN BREAKOUT'}`;
+            }
+          } else if (isSndId) {
+            if (!sigType || !sigType.includes('[SND')) {
+              sigType = `🧱 [SND RBR/DBD H1] ${bs.zone || 'FRESH SND'}`;
             }
           } else if (isCtaId) {
             if (!sigType || !sigType.includes('[CTA')) {
