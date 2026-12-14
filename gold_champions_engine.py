@@ -408,3 +408,172 @@ def evaluate_ny_silver_bullet(
         out["signal"] = d
         out["stage"] = f"CONFIRMED_NYSB_{d}"
     return out
+
+
+# ─── CHAMPION #3: WEEKLY HIGH / LOW (PWH / PWL) BREAKOUT SNIPER (H1) ─────────
+
+def evaluate_weekly_breakout_sniper(
+    h1_closed: List[Dict[str, Any]],
+    d1_closed: List[Dict[str, Any]],
+    live_price: float,
+    structural_levels: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    👑 WEEKLY HIGH / LOW (PWH / PWL) MACRO BREAKOUT SNIPER (H1 — Round 2 Winner):
+      - 2-Year Full: 84 trades (~1/week) | PF 1.39 | +4,958.7p (+31.53R) | Exp +0.375R | Max DD 7.23R | Sharpe 2.01!
+      - 30% OOS    : 26 trades           | PF 1.03 |   +153.8p  (+2.32R) | Max DD 7.23R
+      - Strictly closed H1 breakout > PWH + 0.25xATR (BUY) or < PWL - 0.25xATR (SELL) WITH H1 EMA200 + Order Flow.
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or 0.0), 2)
+    cur_week_key = datetime.fromtimestamp(now, tz=timezone.utc).strftime("%Y-W%W")
+
+    out: Dict[str, Any] = {
+        "engine": "WEEKLY PWH/PWL BREAKOUT SNIPER (H1)",
+        "signal": "WAIT",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "week_key": cur_week_key,
+        "pwh": 0.0,
+        "pwl": 0.0,
+        "h1_trend": "NEUTRAL",
+        "h1_atr14": 0.0,
+        "of_confirmed": False,
+        "score": 0,
+        "entry": 0.0,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.4,
+        "invalidation_rule": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if p <= 100.0 or len(h1_closed) < 40:
+        out["reasons_blocked"].append("Memuatkan lilin tertutup H1/D1...")
+        return out
+
+    # Resolve genuine Previous Week High / Low (prefer structural_levels from Engine 4, else compute from D1/H1 UTC weeks)
+    lv = structural_levels or {}
+    pwh = round(float(lv.get("pwh", 0.0) or 0.0), 2)
+    pwl = round(float(lv.get("pwl", 0.0) or 0.0), 2)
+    if pwh <= 100.0 or pwl <= 100.0:
+        src_bars = d1_closed if len(d1_closed) >= 10 else h1_closed
+        wk_hl: Dict[str, List[float]] = {}
+        for b in src_bars:
+            bt = float(b.get("time", 0) or 0)
+            if bt > 1e11:
+                bt /= 1000.0
+            if bt <= 0:
+                continue
+            wk = datetime.fromtimestamp(bt, tz=timezone.utc).strftime("%Y-W%W")
+            hi_b, lo_b = float(b.get("high", 0.0) or 0.0), float(b.get("low", 0.0) or 0.0)
+            if hi_b <= 100.0 or lo_b <= 100.0:
+                continue
+            if wk not in wk_hl:
+                wk_hl[wk] = [hi_b, lo_b]
+            else:
+                wk_hl[wk][0] = max(wk_hl[wk][0], hi_b)
+                wk_hl[wk][1] = min(wk_hl[wk][1], lo_b)
+        prev_wks = sorted(w for w in wk_hl.keys() if w < cur_week_key)
+        if prev_wks:
+            pwh = round(wk_hl[prev_wks[-1]][0], 2)
+            pwl = round(wk_hl[prev_wks[-1]][1], 2)
+
+    out["pwh"] = pwh
+    out["pwl"] = pwl
+    if pwh <= 100.0 or pwl <= 100.0 or pwh <= pwl:
+        out["reasons_blocked"].append("Paras minggu lepas (PWH/PWL) belum lengkap")
+        return out
+
+    closes = [float(b["close"]) for b in h1_closed]
+    e200 = _ema_series(closes, min(200, len(closes)))[-1]
+    atrs = _atr_series(h1_closed, 14)
+    atr_now = max(2.0, atrs[-1])
+    cur = h1_closed[-1]
+    c_cl = float(cur["close"])
+    h1_trend = "BULLISH" if c_cl > e200 else ("BEARISH" if c_cl < e200 else "NEUTRAL")
+
+    out["h1_trend"] = h1_trend
+    out["h1_atr14"] = round(atr_now, 2)
+
+    bo_dir = "NONE"
+    if c_cl > pwh + atr_now * 0.25 and c_cl > e200:
+        bo_dir = "BUY"
+        out["reasons_accepted"].append(f"Lilin H1 tutup pecah PWH (${pwh:.2f}) + di atas EMA200 (${e200:.1f})")
+    elif c_cl < pwl - atr_now * 0.25 and c_cl < e200:
+        bo_dir = "SELL"
+        out["reasons_accepted"].append(f"Lilin H1 tutup pecah PWL (${pwl:.2f}) + di bawah EMA200 (${e200:.1f})")
+    else:
+        near_pwh = abs(p - pwh) <= atr_now * 1.2
+        near_pwl = abs(p - pwl) <= atr_now * 1.2
+        out["stage"] = "NEAR_PWH_WATCH" if near_pwh else ("NEAR_PWL_WATCH" if near_pwl else "INSIDE_WEEKLY_RANGE")
+        out["score"] = 45 if (near_pwh or near_pwl) else 15
+        out["reasons_blocked"].append(f"Harga dalam julat mingguan PWL ${pwl:.1f} – PWH ${pwh:.1f}")
+        return out
+
+    out["direction"] = bo_dir
+
+    # Real Order Flow Delta confirmation
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    h1_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    if bo_dir == "BUY":
+        of_ok = (h1_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+    else:
+        of_ok = (h1_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
+    out["of_confirmed"] = of_ok
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong breakout mingguan {bo_dir}")
+    else:
+        out["reasons_blocked"].append(f"Menunggu Order Flow Delta {bo_dir}")
+
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    if not news_ok:
+        out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+
+    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    out["score"] = min(100, score)
+
+    sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
+    if bo_dir == "BUY":
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.4, 2)
+        tp2 = round(p + sl_d * 2.4, 2)
+        tp3 = round(p + sl_d * 3.2, 2)
+        inv = f"Batal jika lilin H1 tutup masuk semula di bawah PWH (${pwh:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.4, 2)
+        tp2 = round(p - sl_d * 2.4, 2)
+        tp3 = round(p - sl_d * 3.2, 2)
+        inv = f"Batal jika lilin H1 tutup masuk semula di atas PWL (${pwl:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.4,
+        "invalidation_rule": inv,
+    })
+
+    if of_ok and news_ok and score >= 90:
+        out["signal"] = bo_dir
+        out["stage"] = f"CONFIRMED_WEEKLY_{bo_dir}"
+    else:
+        out["stage"] = "WEEKLY_BO_WATCH"
+    return out
