@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3120,7 +3120,7 @@ class App {
       setHud('hudAiPlan', shortRej, '#94a3b8');
     }
 
-    const swg = s.swing_engine || null;
+    const swg = s.swing_engine_state || s.swing_engine || null;
     if (swg) {
       const sSw = String(swg.signal || 'WAIT').toUpperCase();
       const scSw = Number(swg.score || 0);
@@ -3133,7 +3133,7 @@ class App {
       setHud('hudSwingMacro', swMacro, sSw !== 'WAIT' ? swCol : '#cbd5e1');
     }
 
-    // Row 2: All Engines 1–10 in Simple Readable Chips
+    // Row 2: All Engines 1–10 + Doji 3-Step in Simple Readable Chips
     const mr = s.market_regime || pp.market_regime || {};
     const regName = String(mr.regime || mr.regime_code || 'SIDEWAYS');
     setHud('hudRegime', regName, mr.color || '#facc15');
@@ -3165,6 +3165,26 @@ class App {
     const swrSig = String(swr.signal || 'WAIT').toUpperCase();
     const swrTxt = swrSig !== 'WAIT' ? `${swrSig} ${swr.sweep_type || 'SWEEP'}` : (swr.stage && swr.stage !== 'REGIME_BLOCKED' && swr.stage !== 'SCANNING' ? swr.stage : 'WAIT');
     setHud('hudSweep', swrTxt, swrSig === 'BUY' ? '#34d399' : (swrSig === 'SELL' ? '#f87171' : '#94a3b8'));
+
+    const dj = s.doji_origin_state || null;
+    if (dj) {
+      const djSig = String(dj.signal || 'WAIT').toUpperCase();
+      const djStg = String(dj.stage || 'SCANNING');
+      const zCnt = Array.isArray(dj.active_zones) ? dj.active_zones.length : 0;
+      let djTxt = zCnt > 0 ? `STEP 1 (${zCnt} ZON)` : 'WAIT';
+      let djCol = zCnt > 0 ? '#38bdf8' : '#94a3b8';
+      if (djSig === 'BUY' || djSig === 'SELL') {
+        djTxt = `${djSig} 3-STEP (${dj.score || 85})`;
+        djCol = djSig === 'BUY' ? '#00e676' : '#ff5252';
+      } else if (djStg === 'STEP3_WATCH_RETRACE') {
+        djTxt = `STEP 3 M1 BO (${dj.direction || ''})`;
+        djCol = '#facc15';
+      } else if (djStg === 'STEP2_M5_REJECT') {
+        djTxt = `STEP 2 M5 REJ (${dj.direction || ''})`;
+        djCol = '#fbbf24';
+      }
+      setHud('hudDojiOrigin', djTxt, djCol);
+    }
 
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
@@ -6254,17 +6274,22 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isSniperId = String(bs.id || '').startsWith('snp_') || String(bs.module_tier || '').toUpperCase() === 'SNIPER_S++';
           const isAiPrecId = String(bs.id || '').startsWith('aip_') || String(bs.module_tier || '').toUpperCase().startsWith('AI_PRECISION');
           const isSwingId = Boolean(bs.is_swing) || String(bs.id || '').startsWith('swg_') || String(bs.module_tier || '').toUpperCase() === 'SWING_H4_H1';
+          const isDojiOriginId = String(bs.id || '').startsWith('dj_') || String(bs.module_tier || '').toUpperCase() === 'DOJI_ORIGIN_A+';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
           } else if (isSwingId) {
             if (!sigType || !sigType.includes('[SWING')) {
               sigType = `🦅 [SWING H4→H1] ${bs.active_strategy_name || bs.zone || 'HTF PULLBACK'}`;
             }
+          } else if (isDojiOriginId) {
+            if (!sigType || !sigType.includes('[DOJI')) {
+              sigType = `🎯 [DOJI M15→M5→M1] ${bs.zone || '3-STEP ORIGIN'}`;
+            }
           } else if (isAiPrecId) {
             if (!sigType || !sigType.includes('AI PRECISION')) {
               sigType = `🧠 [AI PRECISION] ${bs.active_strategy_name || bs.zone || 'INSTITUTIONAL'}`;
             }
-          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
+          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[DOJI') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
             if (bs.zone) {
               sigType = `🎯 [BOOKMAP] ${bs.zone}`;
             } else if (sigType) {
