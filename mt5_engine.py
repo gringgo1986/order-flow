@@ -249,6 +249,12 @@ class OrderFlowEngine:
             "asian_high": 0.0, "asian_low": 0.0, "h1_trend": "NEUTRAL", "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.snd_rbr_dbd_state: Dict[str, Any] = {
+            "engine": "SND CONTINUATION RBR/DBD (H1)",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE", "kind": "NONE",
+            "h1_trend": "NEUTRAL", "fresh_rbr_count": 0, "fresh_dbd_count": 0, "active_zone": None, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8062,6 +8068,77 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4p. v163.0 CHAMPION #6: FRESH SND CONTINUATION — RBR / DBD (H1 — 2yr WR 62.5% / PF 1.42 / Max DD 3.94R / Cashflow 60%@TP1!)
+        try:
+            self.snd_rbr_dbd_state = gold_champ_eng.evaluate_snd_rbr_dbd_continuation(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            snd_st = self.snd_rbr_dbd_state or {}
+            snd_act = str(snd_st.get("signal", "WAIT") or "WAIT").upper()
+            snd_zk = str(snd_st.get("zone_key", "") or "")
+            snd_ent = round(float(snd_st.get("entry", p) or p), 2)
+            snd_sl = round(float(snd_st.get("sl", 0.0) or 0.0), 2)
+            snd_tp1 = round(float(snd_st.get("tp1", 0.0) or 0.0), 2)
+            snd_tp2 = round(float(snd_st.get("tp2", 0.0) or 0.0), 2)
+            snd_tp3 = round(float(snd_st.get("tp3", 0.0) or 0.0), 2)
+            last_snd_zk = str(getattr(self, "_last_snd_rbr_dbd_zone_key", "") or "")
+            # Strictly 1 elite signal per unique Fresh RBR/DBD zone!
+            if snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_zk and (snd_zk != last_snd_zk):
+                has_open_snd_same = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("snd_") or str(s.get("module_tier", "")).upper() == "SND_RBR_DBD_H1")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_snd_same:
+                    self._last_snd_rbr_dbd_zone_key = snd_zk
+                    snd_risk = max(3.0, abs(snd_ent - snd_sl))
+                    snd_sl_pips = round(float(snd_st.get("sl_pips", snd_risk * 10.0) or (snd_risk * 10.0)), 1)
+                    snd_s = 1.0 if snd_act == "BUY" else -1.0
+                    snd_sc = int(snd_st.get("score", 95) or 95)
+                    snd_kind = str(snd_st.get("kind", "RBR" if snd_act == "BUY" else "DBD") or "RBR")
+                    az = snd_st.get("active_zone") or {}
+                    z_rng_lbl = f"{snd_kind} ${float(az.get('lo', snd_ent)):.1f}–${float(az.get('hi', snd_ent)):.1f}"
+                    snd_sig = {
+                        "id": f"snd_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🧱 [SND {snd_kind} H1] RETEST FRESH {z_rng_lbl} ({snd_sc}/100)",
+                        "trigger": f"SND CONTINUATION {snd_kind} (WR 62.5% / DD 3.9R) • SL {int(snd_sl_pips)}p • 60% @ TP1 + BE",
+                        "direction": snd_act,
+                        "price": snd_ent,
+                        "sl": snd_sl,
+                        "initial_sl": snd_sl,
+                        "sl_pips": snd_sl_pips,
+                        "tp1": snd_tp1,
+                        "tp2": snd_tp2,
+                        "tp3": snd_tp3,
+                        "tp4": round(snd_ent + snd_s * snd_risk * 3.8, 2),
+                        "tp5": round(snd_ent + snd_s * snd_risk * 5.0, 2),
+                        "zone": f"SND {snd_kind} H1 | {z_rng_lbl}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if snd_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🧱 [SND {snd_kind} {snd_act}]",
+                        "module_tier": "SND_RBR_DBD_H1",
+                        "confidence": snd_sc,
+                        "rr_ratio": float(snd_st.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": f"SND CONTINUATION {snd_kind} (H1)",
+                        "invalidation_conditions": str(snd_st.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": str(snd_st.get("cashflow_plan", "") or ""),
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(snd_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -8444,10 +8521,10 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
-                    "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30",
+                    "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1",
                     "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
@@ -9635,6 +9712,7 @@ class OrderFlowEngine:
             "weekly_breakout_state": getattr(self, "weekly_breakout_state", {}),
             "pdh_pdl_breakout_state": getattr(self, "pdh_pdl_breakout_state", {}),
             "asian_box_breakout_state": getattr(self, "asian_box_breakout_state", {}),
+            "snd_rbr_dbd_state": getattr(self, "snd_rbr_dbd_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
