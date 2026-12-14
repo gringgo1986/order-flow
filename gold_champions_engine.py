@@ -577,3 +577,420 @@ def evaluate_weekly_breakout_sniper(
     else:
         out["stage"] = "WEEKLY_BO_WATCH"
     return out
+
+
+# ─── CHAMPION #4: PDH / PDL DAILY BREAKOUT CONTINUATION (H1) ─────────────────
+
+def evaluate_pdh_pdl_breakout(
+    h1_closed: List[Dict[str, Any]],
+    d1_closed: List[Dict[str, Any]],
+    live_price: float,
+    structural_levels: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    📅 PDH / PDL DAILY BREAKOUT CONTINUATION (H1 — Breakout Tournament Winner #1, v161.0):
+      - 2-Year Full (Mon–Fri, 10.7p): 199–204 trades (~2/wk) | PF 1.20–1.24 | +7,638p..+7,879p (+39.9R..+42.74R) | Sharpe 1.32–1.36
+      - 30% OOS                     :  60–62 trades          | PF 1.06–1.07 |   +748p..+936p   (+7.5R..+8.04R)  | OOS Max DD 5.07R
+      - Strictly closed H1 breakout > PDH + 0.25xATR (BUY) or < PDL - 0.25xATR (SELL) with H1 EMA50/200 + Body >= 0.45xATR + Order Flow.
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or 0.0), 2)
+    dt_now = datetime.fromtimestamp(now, tz=timezone.utc)
+    cur_day_key = dt_now.strftime("%Y-%m-%d")
+
+    out: Dict[str, Any] = {
+        "engine": "PDH/PDL DAILY BREAKOUT (H1)",
+        "signal": "WAIT",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "day_key": cur_day_key,
+        "pdh": 0.0,
+        "pdl": 0.0,
+        "h1_trend": "NEUTRAL",
+        "h1_atr14": 0.0,
+        "of_confirmed": False,
+        "score": 0,
+        "entry": 0.0,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.2,
+        "invalidation_rule": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if dt_now.weekday() >= 5:
+        out["stage"] = "WEEKEND_STANDBY"
+        out["reasons_blocked"].append("Hujung minggu (Sabtu/Ahad) — PDH/PDL aktif Isnin–Jumaat sahaja")
+        return out
+
+    if p <= 100.0 or len(h1_closed) < 55:
+        out["reasons_blocked"].append("Memuatkan lilin tertutup H1/D1 (min 55 bar)...")
+        return out
+
+    lv = structural_levels or {}
+    pdh = round(float(lv.get("pdh", 0.0) or 0.0), 2)
+    pdl = round(float(lv.get("pdl", 0.0) or 0.0), 2)
+    if pdh <= 100.0 or pdl <= 100.0:
+        src_bars = d1_closed if len(d1_closed) >= 3 else h1_closed
+        day_hl: Dict[str, List[float]] = {}
+        for b in src_bars:
+            bt = float(b.get("time", 0) or 0)
+            if bt > 1e11:
+                bt /= 1000.0
+            if bt <= 0:
+                continue
+            bdt = datetime.fromtimestamp(bt, tz=timezone.utc)
+            if bdt.weekday() >= 5:
+                continue
+            dk = bdt.strftime("%Y-%m-%d")
+            hi_b, lo_b = float(b.get("high", 0.0) or 0.0), float(b.get("low", 0.0) or 0.0)
+            if hi_b <= 100.0 or lo_b <= 100.0:
+                continue
+            if dk not in day_hl:
+                day_hl[dk] = [hi_b, lo_b]
+            else:
+                day_hl[dk][0] = max(day_hl[dk][0], hi_b)
+                day_hl[dk][1] = min(day_hl[dk][1], lo_b)
+        prev_days = sorted(d for d in day_hl.keys() if d < cur_day_key)
+        if prev_days:
+            pdh = round(day_hl[prev_days[-1]][0], 2)
+            pdl = round(day_hl[prev_days[-1]][1], 2)
+
+    out["pdh"] = pdh
+    out["pdl"] = pdl
+    if pdh <= 100.0 or pdl <= 100.0 or pdh <= pdl:
+        out["reasons_blocked"].append("Paras semalam (PDH/PDL) belum lengkap")
+        return out
+
+    closes = [float(b["close"]) for b in h1_closed]
+    e50 = _ema_series(closes, min(50, len(closes)))[-1]
+    e200 = _ema_series(closes, min(200, len(closes)))[-1]
+    atrs = _atr_series(h1_closed, 14)
+    atr_now = max(2.0, atrs[-1])
+    cur = h1_closed[-1]
+    c_cl = float(cur["close"])
+    c_op = float(cur["open"])
+    body = abs(c_cl - c_op)
+
+    bull_trend = c_cl > e200 and e50 > e200
+    bear_trend = c_cl < e200 and e50 < e200
+    h1_trend = "BULLISH" if bull_trend else ("BEARISH" if bear_trend else "NEUTRAL")
+    out["h1_trend"] = h1_trend
+    out["h1_atr14"] = round(atr_now, 2)
+
+    bo_dir = "NONE"
+    if bull_trend and c_cl > pdh + atr_now * 0.25 and body >= atr_now * 0.45:
+        bo_dir = "BUY"
+        out["reasons_accepted"].append(f"Lilin H1 tutup pecah PDH (${pdh:.2f}) + Trend H1 BULLISH (Body ${body:.2f})")
+    elif bear_trend and c_cl < pdl - atr_now * 0.25 and body >= atr_now * 0.45:
+        bo_dir = "SELL"
+        out["reasons_accepted"].append(f"Lilin H1 tutup pecah PDL (${pdl:.2f}) + Trend H1 BEARISH (Body ${body:.2f})")
+    else:
+        near_pdh = abs(p - pdh) <= atr_now * 0.9
+        near_pdl = abs(p - pdl) <= atr_now * 0.9
+        out["stage"] = "NEAR_PDH_WATCH" if near_pdh else ("NEAR_PDL_WATCH" if near_pdl else "INSIDE_DAILY_RANGE")
+        out["score"] = 45 if (near_pdh or near_pdl) else 15
+        out["reasons_blocked"].append(f"Harga dalam julat harian PDL ${pdl:.1f} – PDH ${pdh:.1f}")
+        return out
+
+    out["direction"] = bo_dir
+
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    h1_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    if bo_dir == "BUY":
+        of_ok = (h1_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+    else:
+        of_ok = (h1_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
+    out["of_confirmed"] = of_ok
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong breakout harian {bo_dir}")
+    else:
+        out["reasons_blocked"].append(f"Menunggu Order Flow Delta {bo_dir}")
+
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    if not news_ok:
+        out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+
+    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    out["score"] = min(100, score)
+
+    sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
+    if bo_dir == "BUY":
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.4, 2)
+        tp2 = round(p + sl_d * 2.2, 2)
+        tp3 = round(p + sl_d * 3.0, 2)
+        inv = f"Batal jika lilin H1 tutup masuk semula di bawah PDH (${pdh:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.4, 2)
+        tp2 = round(p - sl_d * 2.2, 2)
+        tp3 = round(p - sl_d * 3.0, 2)
+        inv = f"Batal jika lilin H1 tutup masuk semula di atas PDL (${pdl:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.2,
+        "invalidation_rule": inv,
+    })
+
+    if of_ok and news_ok and score >= 90:
+        out["signal"] = bo_dir
+        out["stage"] = f"CONFIRMED_PDH_{bo_dir}"
+    else:
+        out["stage"] = "PDH_BO_WATCH"
+    return out
+
+
+# ─── CHAMPION #5: ASIAN BOX BREAKOUT (00:00–07:00 UTC -> LONDON/NY • M30) ──────
+
+def _agg_m15_to_m30(m15_closed: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Aggregate closed M15 bars into genuine closed 30m bars (1800s buckets) when M30 cache is absent."""
+    buckets: Dict[int, Dict[str, Any]] = {}
+    for b in m15_closed:
+        bt = int(float(b.get("time", 0) or 0))
+        if bt > 10_000_000_000:
+            bt //= 1000
+        if bt <= 0:
+            continue
+        bk = (bt // 1800) * 1800
+        bv = float(b.get("buy_vol", 0.0) or 0.0)
+        sv = float(b.get("sell_vol", 0.0) or 0.0)
+        vol = float(b.get("volume", bv + sv) or 0.0)
+        if bk not in buckets:
+            buckets[bk] = {
+                "time": bk,
+                "open": float(b["open"]),
+                "high": float(b["high"]),
+                "low": float(b["low"]),
+                "close": float(b["close"]),
+                "volume": vol,
+                "buy_vol": bv,
+                "sell_vol": sv,
+                "delta": round(bv - sv, 3),
+                "_cnt": 1,
+            }
+        else:
+            cur = buckets[bk]
+            cur["high"] = max(cur["high"], float(b["high"]))
+            cur["low"] = min(cur["low"], float(b["low"]))
+            cur["close"] = float(b["close"])
+            cur["volume"] += vol
+            cur["buy_vol"] += bv
+            cur["sell_vol"] += sv
+            cur["delta"] = round(cur["buy_vol"] - cur["sell_vol"], 3)
+            cur["_cnt"] += 1
+    ordered = [buckets[k] for k in sorted(buckets.keys())]
+    # Keep only complete 2xM15 closed 30m bars (exclude partial trailing bucket)
+    if ordered and ordered[-1]["_cnt"] < 2:
+        ordered = ordered[:-1]
+    return ordered
+
+
+def evaluate_asian_box_breakout(
+    h1_closed: List[Dict[str, Any]],
+    m30_closed: List[Dict[str, Any]],
+    m15_closed: List[Dict[str, Any]],
+    live_price: float,
+    structural_levels: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    🌏 ASIAN BOX BREAKOUT (00:00–07:00 UTC -> LONDON/NY 3:00 PM–12:00 AM MYT • M30, v161.0):
+      - 2-Year Full (35,000 real 30m bars, 8.5p): 194 trades (~2/wk) | WR 41.2% | PF 1.15 | +2,838p (+11.41R)
+      - Recent 30% OOS                          :  59 trades         | WR 39.0% | PF 1.39 | +2,616p (+11.86R) | Max DD 5.48R | Sharpe 1.22
+      - Active strictly Mon–Fri 07:00–16:00 UTC (3:00 PM – 12:00 AM MYT), filling the London Open gap before NY Silver Bullet!
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or 0.0), 2)
+    dt_now = datetime.fromtimestamp(now, tz=timezone.utc)
+    cur_day_key = dt_now.strftime("%Y-%m-%d")
+    in_window = (dt_now.weekday() < 5) and (7 <= dt_now.hour < 16)
+
+    out: Dict[str, Any] = {
+        "engine": "ASIAN BOX BREAKOUT (3PM–12AM MYT • M30)",
+        "signal": "WAIT",
+        "stage": "SCANNING",
+        "in_window": in_window,
+        "direction": "NONE",
+        "day_key": cur_day_key,
+        "asian_high": 0.0,
+        "asian_low": 0.0,
+        "asian_range": 0.0,
+        "h1_trend": "NEUTRAL",
+        "h1_atr14": 0.0,
+        "of_confirmed": False,
+        "score": 0,
+        "entry": 0.0,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "invalidation_rule": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if dt_now.weekday() >= 5:
+        out["stage"] = "WEEKEND_STANDBY"
+        out["reasons_blocked"].append("Hujung minggu — Asian Box aktif Isnin–Jumaat (3PM–12AM MYT)")
+        return out
+
+    if not in_window:
+        out["stage"] = "BUILDING_ASIAN_BOX" if dt_now.hour < 7 else "STANDBY_AFTER_HOURS"
+        out["reasons_blocked"].append("Di luar waktu aktif London/NY (3:00 PM – 12:00 AM MYT)")
+        return out
+
+    if p <= 100.0 or len(h1_closed) < 55:
+        out["reasons_blocked"].append("Memuatkan lilin tertutup H1/M30...")
+        return out
+
+    m30_src = m30_closed if len(m30_closed) >= 6 else _agg_m15_to_m30(m15_closed)
+    if len(m30_src) < 4:
+        out["reasons_blocked"].append("Memuatkan lilin tertutup M30...")
+        return out
+
+    # Resolve genuine today's Asian Box (00:00–07:00 UTC)
+    lv = structural_levels or {}
+    ah = round(float(lv.get("asian_high", 0.0) or 0.0), 2)
+    al = round(float(lv.get("asian_low", 0.0) or 0.0), 2)
+    if ah <= 100.0 or al <= 100.0 or ah <= al:
+        box_src = m30_src if len(m30_src) >= 14 else h1_closed
+        hi_v, lo_v = 0.0, 999999.0
+        for b in box_src:
+            bt = float(b.get("time", 0) or 0)
+            if bt > 1e11:
+                bt /= 1000.0
+            if bt <= 0:
+                continue
+            bdt = datetime.fromtimestamp(bt, tz=timezone.utc)
+            if bdt.strftime("%Y-%m-%d") == cur_day_key and 0 <= bdt.hour < 7:
+                hi_v = max(hi_v, float(b.get("high", 0.0) or 0.0))
+                lo_v = min(lo_v, float(b.get("low", 999999.0) or 999999.0))
+        if hi_v > 100.0 and lo_v < 999999.0 and hi_v > lo_v:
+            ah, al = round(hi_v, 2), round(lo_v, 2)
+
+    out["asian_high"] = ah
+    out["asian_low"] = al
+    if ah <= 100.0 or al <= 100.0 or ah <= al:
+        out["stage"] = "WAITING_ASIAN_RANGE"
+        out["reasons_blocked"].append("Kotak Asia (00:00–07:00 UTC) hari ini belum lengkap")
+        return out
+
+    a_rng = round(ah - al, 2)
+    out["asian_range"] = a_rng
+
+    h1_closes = [float(b["close"]) for b in h1_closed]
+    e50 = _ema_series(h1_closes, min(50, len(h1_closes)))[-1]
+    e200 = _ema_series(h1_closes, min(200, len(h1_closes)))[-1]
+    atr_h1 = max(1.5, _atr_series(h1_closed, 14)[-1])
+    h1_cl = h1_closes[-1]
+    bull_h1 = h1_cl > e200 and e50 > e200
+    bear_h1 = h1_cl < e200 and e50 < e200
+    out["h1_trend"] = "BULLISH" if bull_h1 else ("BEARISH" if bear_h1 else "NEUTRAL")
+    out["h1_atr14"] = round(atr_h1, 2)
+
+    if not (atr_h1 * 0.5 <= a_rng <= atr_h1 * 3.5):
+        out["stage"] = "BOX_FILTERED_VOL"
+        out["reasons_blocked"].append(f"Lebar Kotak Asia (${a_rng:.1f}) di luar julat sihat 0.5x–3.5x ATR H1")
+        return out
+
+    cur_m30 = m30_src[-1]
+    m30_cl = float(cur_m30["close"])
+    bo_dir = "NONE"
+    if bull_h1 and m30_cl > ah + atr_h1 * 0.15:
+        bo_dir = "BUY"
+        out["reasons_accepted"].append(f"Lilin M30 tutup pecah Asian High (${ah:.2f}) + Trend H1 BULLISH")
+    elif bear_h1 and m30_cl < al - atr_h1 * 0.15:
+        bo_dir = "SELL"
+        out["reasons_accepted"].append(f"Lilin M30 tutup pecah Asian Low (${al:.2f}) + Trend H1 BEARISH")
+    else:
+        near_ah = abs(p - ah) <= atr_h1 * 0.75
+        near_al = abs(p - al) <= atr_h1 * 0.75
+        out["stage"] = "NEAR_ASIAN_H" if near_ah else ("NEAR_ASIAN_L" if near_al else "INSIDE_ASIAN_BOX")
+        out["score"] = 45 if (near_ah or near_al) else 20
+        out["reasons_blocked"].append(f"Menunggu lilin M30 tutup pecah Kotak Asia ${al:.1f}–${ah:.1f}")
+        return out
+
+    out["direction"] = bo_dir
+
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    m30_d = _bar_delta(cur_m30)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    if bo_dir == "BUY":
+        of_ok = (m30_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+    else:
+        of_ok = (m30_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
+    out["of_confirmed"] = of_ok
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong breakout Kotak Asia {bo_dir}")
+    else:
+        out["reasons_blocked"].append(f"Menunggu Order Flow Delta {bo_dir}")
+
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    if not news_ok:
+        out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+
+    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    out["score"] = min(100, score)
+
+    box_mid = (ah + al) / 2.0
+    if bo_dir == "BUY":
+        sl_d = max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, p - box_mid)))
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.3, 2)
+        tp2 = round(p + sl_d * 2.0, 2)
+        tp3 = round(p + sl_d * 2.5, 2)
+        inv = f"Batal jika lilin M30 tutup semula di bawah pertengahan Kotak Asia (${box_mid:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl_d = max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, box_mid - p)))
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.3, 2)
+        tp2 = round(p - sl_d * 2.0, 2)
+        tp3 = round(p - sl_d * 2.5, 2)
+        inv = f"Batal jika lilin M30 tutup semula di atas pertengahan Kotak Asia (${box_mid:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "invalidation_rule": inv,
+    })
+
+    if of_ok and news_ok and score >= 90:
+        out["signal"] = bo_dir
+        out["stage"] = f"CONFIRMED_ASIAN_{bo_dir}"
+    else:
+        out["stage"] = "ASIAN_BO_WATCH"
+    return out
