@@ -61,7 +61,7 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
-      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH'));
+      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || tier === 'PDH_PDL_BREAKOUT_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || idStr.startsWith('pdh_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL'));
       if (mode === 'SWING') {
         return isSwg;
       }
@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3223,6 +3223,32 @@ class App {
       setHud('hudWeeklyBo', wTxt, wCol);
     }
 
+    const pdhBo = s.pdh_pdl_breakout_state || null;
+    if (pdhBo) {
+      const pSig = String(pdhBo.signal || 'WAIT').toUpperCase();
+      const pStg = String(pdhBo.stage || 'SCANNING');
+      let pTxt = pStg === 'WEEKEND_STANDBY' ? 'WEEKEND' : (pStg === 'NEAR_PDH_WATCH' ? `NEAR PDH ($${Number(pdhBo.pdh || 0).toFixed(0)})` : (pStg === 'NEAR_PDL_WATCH' ? `NEAR PDL ($${Number(pdhBo.pdl || 0).toFixed(0)})` : 'IN RANGE'));
+      let pCol = (pStg === 'NEAR_PDH_WATCH' || pStg === 'NEAR_PDL_WATCH') ? '#facc15' : '#94a3b8';
+      if (pSig === 'BUY' || pSig === 'SELL') {
+        pTxt = `${pSig} ${pSig === 'BUY' ? 'PDH' : 'PDL'} (${pdhBo.score || 95})`;
+        pCol = pSig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudPdhBo', pTxt, pCol);
+    }
+
+    const asb = s.asian_box_breakout_state || null;
+    if (asb) {
+      const aSig = String(asb.signal || 'WAIT').toUpperCase();
+      const aStg = String(asb.stage || 'SCANNING');
+      let aTxt = !asb.in_window ? (aStg === 'BUILDING_ASIAN_BOX' ? 'BUILDING (8AM-3PM)' : 'STANDBY (3PM-12AM)') : (aStg === 'NEAR_ASIAN_H' ? `NEAR ASIA H ($${Number(asb.asian_high || 0).toFixed(0)})` : (aStg === 'NEAR_ASIAN_L' ? `NEAR ASIA L ($${Number(asb.asian_low || 0).toFixed(0)})` : 'LDN/NY WATCH'));
+      let aCol = !asb.in_window ? '#64748b' : ((aStg === 'NEAR_ASIAN_H' || aStg === 'NEAR_ASIAN_L') ? '#38bdf8' : '#cbd5e1');
+      if (aSig === 'BUY' || aSig === 'SELL') {
+        aTxt = `${aSig} ASIA (${asb.score || 95})`;
+        aCol = aSig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudAsianBo', aTxt, aCol);
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
@@ -6314,12 +6340,22 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isDojiOriginId = String(bs.id || '').startsWith('dj_') || String(bs.module_tier || '').toUpperCase() === 'DOJI_ORIGIN_A+';
           const isCtaId = String(bs.id || '').startsWith('cta_') || String(bs.module_tier || '').toUpperCase() === 'CTA_SQUEEZE_H1';
           const isWeeklyBoId = String(bs.id || '').startsWith('wkb_') || String(bs.module_tier || '').toUpperCase() === 'WEEKLY_BREAKOUT_H1';
+          const isPdhBoId = String(bs.id || '').startsWith('pdh_') || String(bs.module_tier || '').toUpperCase() === 'PDH_PDL_BREAKOUT_H1';
+          const isAsianBoId = String(bs.id || '').startsWith('asb_') || String(bs.module_tier || '').toUpperCase() === 'ASIAN_BOX_M30';
           const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
           } else if (isWeeklyBoId) {
             if (!sigType || !sigType.includes('[WEEKLY')) {
               sigType = `👑 [WEEKLY PWH/PWL H1] ${bs.zone || 'WEEKLY BREAKOUT'}`;
+            }
+          } else if (isPdhBoId) {
+            if (!sigType || !sigType.includes('[PDH/PDL')) {
+              sigType = `📅 [PDH/PDL BREAKOUT H1] ${bs.zone || 'DAILY BREAKOUT'}`;
+            }
+          } else if (isAsianBoId) {
+            if (!sigType || !sigType.includes('[ASIAN')) {
+              sigType = `🌏 [ASIAN BOX M30] ${bs.zone || 'ASIAN BREAKOUT'}`;
             }
           } else if (isCtaId) {
             if (!sigType || !sigType.includes('[CTA')) {
