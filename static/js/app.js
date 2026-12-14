@@ -61,7 +61,7 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
-      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE'));
+      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || tier === 'WEEKLY_BREAKOUT_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || idStr.startsWith('wkb_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH'));
       if (mode === 'SWING') {
         return isSwg;
       }
@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3210,6 +3210,19 @@ class App {
       setHud('hudNySilverBullet', nTxt, nCol);
     }
 
+    const wkb = s.weekly_breakout_state || null;
+    if (wkb) {
+      const wSig = String(wkb.signal || 'WAIT').toUpperCase();
+      const wStg = String(wkb.stage || 'SCANNING');
+      let wTxt = wStg === 'NEAR_PWH_WATCH' ? `NEAR PWH ($${Number(wkb.pwh || 0).toFixed(0)})` : (wStg === 'NEAR_PWL_WATCH' ? `NEAR PWL ($${Number(wkb.pwl || 0).toFixed(0)})` : 'IN RANGE');
+      let wCol = (wStg === 'NEAR_PWH_WATCH' || wStg === 'NEAR_PWL_WATCH') ? '#facc15' : '#94a3b8';
+      if (wSig === 'BUY' || wSig === 'SELL') {
+        wTxt = `${wSig} ${wSig === 'BUY' ? 'PWH' : 'PWL'} (${wkb.score || 95})`;
+        wCol = wSig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudWeeklyBo', wTxt, wCol);
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
@@ -6300,9 +6313,14 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isSwingId = Boolean(bs.is_swing) || String(bs.id || '').startsWith('swg_') || String(bs.module_tier || '').toUpperCase() === 'SWING_H4_H1';
           const isDojiOriginId = String(bs.id || '').startsWith('dj_') || String(bs.module_tier || '').toUpperCase() === 'DOJI_ORIGIN_A+';
           const isCtaId = String(bs.id || '').startsWith('cta_') || String(bs.module_tier || '').toUpperCase() === 'CTA_SQUEEZE_H1';
+          const isWeeklyBoId = String(bs.id || '').startsWith('wkb_') || String(bs.module_tier || '').toUpperCase() === 'WEEKLY_BREAKOUT_H1';
           const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
+          } else if (isWeeklyBoId) {
+            if (!sigType || !sigType.includes('[WEEKLY')) {
+              sigType = `👑 [WEEKLY PWH/PWL H1] ${bs.zone || 'WEEKLY BREAKOUT'}`;
+            }
           } else if (isCtaId) {
             if (!sigType || !sigType.includes('[CTA')) {
               sigType = `💥 [CTA SQUEEZE H1] ${bs.zone || 'DONCHIAN-20'}`;
@@ -6323,7 +6341,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             if (!sigType || !sigType.includes('AI PRECISION')) {
               sigType = `🧠 [AI PRECISION] ${bs.active_strategy_name || bs.zone || 'INSTITUTIONAL'}`;
             }
-          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[CTA') && !sigType.includes('[NY SILVER') && !sigType.includes('[DOJI') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
+          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[WEEKLY') && !sigType.includes('[CTA') && !sigType.includes('[NY SILVER') && !sigType.includes('[DOJI') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
             if (bs.zone) {
               sigType = `🎯 [BOOKMAP] ${bs.zone}`;
             } else if (sigType) {
