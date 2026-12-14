@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=160.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=161.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -284,6 +284,8 @@
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">CTA Squeeze: <b id="hudCtaSqueeze" style="color:#cbd5e1;">WAIT</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">NY Silver Bullet: <b id="hudNySilverBullet" style="color:#cbd5e1;">STANDBY</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Weekly PWH/L: <b id="hudWeeklyBo" style="color:#cbd5e1;">IN RANGE</b></span>
+          <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">PDH/L Daily: <b id="hudPdhBo" style="color:#cbd5e1;">IN RANGE</b></span>
+          <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Asian Box: <b id="hudAsianBo" style="color:#cbd5e1;">STANDBY</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Footprint/CVD: <b id="hudFootprint" style="color:#cbd5e1;">--</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">News/Vol: <b id="hudNews" style="color:#34d399;">SAFE</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Risk: <b id="hudRisk" style="color:#34d399;">SAFE (0/3)</b></span>
@@ -1153,16 +1155,16 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=160.0"></script>
-  <script src="/static/js/footprint.js?v=160.0"></script>
-  <script src="/static/js/dom.js?v=160.0"></script>
-  <script src="/static/js/app.js?v=160.0"></script>
+  <script src="/static/js/bookmap.js?v=161.0"></script>
+  <script src="/static/js/footprint.js?v=161.0"></script>
+  <script src="/static/js/dom.js?v=161.0"></script>
+  <script src="/static/js/app.js?v=161.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
     if ('serviceWorker' in navigator && !window.location.hostname.endsWith('.hf.space')) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=160.0').then(reg => {
+        navigator.serviceWorker.register('/sw.js?v=161.0').then(reg => {
           console.log('[PWA] Service Worker aktif:', reg.scope);
           // Check for immediate update
           reg.update();
