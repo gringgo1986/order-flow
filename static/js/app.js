@@ -1192,7 +1192,7 @@ class App {
       { id: 'btnCsToggleBo',  prop: 'csShowBreakout',    label: 'Zon Breakout-Retest H1/H4/H8' },
       { id: 'btnCsToggleLiq', prop: 'csShowSweeps',      label: 'Liquidity Pools & Sweeps' },
       { id: 'btnCsToggleTl',  prop: 'showAutoTrendline', label: 'Auto Trendline Halus' },
-      { id: 'btnCsTogglePat', prop: 'csShowPatterns',    label: 'Corak Lilin HTF (H1/H4/H8/D1)' },
+      { id: 'btnCsTogglePat', prop: 'csShowPatterns',    label: 'Corak Lilin Jepun Institusi (Semua TF M1–D1)' },
       { id: 'btnCsToggleChartPat', prop: 'csShowChartPatterns', label: 'Corak Struktur M / W / QM / H&S (H1/H4/D1)' },
     ];
     let savedLilinLayers = {};
