@@ -8108,13 +8108,15 @@ class OrderFlowEngine:
                     snd_s = 1.0 if snd_act == "BUY" else -1.0
                     snd_sc = int(snd_st.get("score", 95) or 95)
                     snd_kind = str(snd_st.get("kind", "RBR" if snd_act == "BUY" else "DBD") or "RBR")
+                    snd_liq = str(snd_st.get("liq_tag", "") or "")
+                    snd_kind_lbl = f"{snd_kind}+{snd_liq}" if snd_liq else snd_kind
                     az = snd_st.get("active_zone") or {}
-                    z_rng_lbl = f"{snd_kind} ${float(az.get('lo', snd_ent)):.1f}–${float(az.get('hi', snd_ent)):.1f}"
+                    z_rng_lbl = f"{snd_kind_lbl} ${float(az.get('lo', snd_ent)):.1f}–${float(az.get('hi', snd_ent)):.1f}"
                     snd_sig = {
                         "id": f"snd_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"🧱 [SND {snd_kind} H1] RETEST FRESH {z_rng_lbl} ({snd_sc}/100)",
-                        "trigger": f"SND CONTINUATION {snd_kind} (WR 62.5% / DD 3.9R) • SL {int(snd_sl_pips)}p • 60% @ TP1 + BE",
+                        "type": f"🧱 [SND {snd_kind_lbl} H1] RETEST FRESH {z_rng_lbl} ({snd_sc}/100)",
+                        "trigger": f"SND LIQUIDITY {snd_kind_lbl} (PF 1.60–1.92 / OOS WR 64–75%) • SL {int(snd_sl_pips)}p • 60% @ TP1 + BE",
                         "direction": snd_act,
                         "price": snd_ent,
                         "sl": snd_sl,
@@ -8125,13 +8127,13 @@ class OrderFlowEngine:
                         "tp3": snd_tp3,
                         "tp4": round(snd_ent + snd_s * snd_risk * 3.8, 2),
                         "tp5": round(snd_ent + snd_s * snd_risk * 5.0, 2),
-                        "zone": f"SND {snd_kind} H1 | {z_rng_lbl}",
+                        "zone": f"SND {snd_kind_lbl} H1 | {z_rng_lbl}",
                         "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if snd_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
-                        "badge": f"🧱 [SND {snd_kind} {snd_act}]",
+                        "badge": f"🧱 [SND {snd_kind_lbl} {snd_act}]",
                         "module_tier": "SND_RBR_DBD_H1",
                         "confidence": snd_sc,
                         "rr_ratio": float(snd_st.get("rr", 2.0) or 2.0),
-                        "active_strategy_name": f"SND CONTINUATION {snd_kind} (H1)",
+                        "active_strategy_name": f"SND LIQUIDITY {snd_kind_lbl} (H1)",
                         "invalidation_conditions": str(snd_st.get("invalidation_rule", "") or ""),
                         "cashflow_mode": True,
                         "cashflow_plan": str(snd_st.get("cashflow_plan", "") or ""),
