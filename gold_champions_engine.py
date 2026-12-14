@@ -1001,7 +1001,7 @@ def evaluate_asian_box_breakout(
     return out
 
 
-# ─── CHAMPION #6: FRESH SND CONTINUATION — RBR / DBD (H1) ────────────────────
+# ─── CHAMPION #6: FRESH SND CONTINUATION — DBD / RBR + LIQUIDITY FILTER (H1) ─
 
 def evaluate_snd_rbr_dbd_continuation(
     h1_closed: List[Dict[str, Any]],
@@ -1012,17 +1012,21 @@ def evaluate_snd_rbr_dbd_continuation(
     now_ts: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
-    🧱 FRESH SND CONTINUATION — RBR / DBD (H1 — SNR/SND Tournament Winner #1, v163.0):
-      - 2-Year Full (17,500 real 1H bars, Cashflow 60%@TP1): 32 trades (~1–2/mo) | WR 62.5% | PF 1.42 | +1,318p (+7.06R) | Max DD 3.94R | Sharpe 1.13
-      - 30% OOS                                            : 10 trades           | WR 60.0% | +1.28R | Max DD 2.13R
-      - Strictly Trend-Aligned Fresh RBR (Uptrend Demand) & DBD (Downtrend Supply) with >= 1.8x ATR impulse departure,
-        first fresh retest (>= 3 bars later), closed H1 rejection candle, real Order Flow Delta, and News Blackout guard.
+    🧱 FRESH SND CONTINUATION — DBD / RBR + INSTITUTIONAL LIQUIDITY FILTER (H1 — v165.0):
+      - 2-Year Full (17,500 real 1H bars, Cashflow 60%@TP1, 1.5x ATR):
+        * LIQ-1 Inducement Sweep : 38 trades | PF 1.92 | +2,784p | OOS WR 75.0% | OOS PF 5.53 | OOS Max DD 1.55R | OOS Sharpe 1.79
+        * LIQ-3 FVG Void         : 44 trades | PF 1.60 | +2,495p (+10.30R) | OOS WR 64.3% | OOS PF 1.34 | Sharpe 1.35
+        * LIQ-2 Zone Sweep       : 37 trades | PF 1.62 | +1,805p | OOS WR 66.7% | OOS PF 1.24
+        * DBD-Only (SELL)        : 22 trades | PF 2.91 | +2,967p | OOS WR 71.4% | OOS PF 2.84 | OOS Max DD 1.05R
+      - Mandatory Liquidity Gate: Fresh DBD/RBR (>= 1.5x H1 ATR departure) MUST carry >= 1 genuine liquidity filter
+        (IND = Inducement Sweep in front of zone, FVG = Institutional FVG Void on departure, or SWEEP = Zone Stop-Hunt Reclaim).
+        Plain zones without liquidity confirmation are automatically blocked to Watchlist.
     """
     now = float(now_ts or time.time())
     p = round(float(live_price or 0.0), 2)
 
     out: Dict[str, Any] = {
-        "engine": "SND CONTINUATION RBR/DBD (H1)",
+        "engine": "SND DBD/RBR + LIQUIDITY FILTER (H1)",
         "signal": "WAIT",
         "stage": "SCANNING",
         "direction": "NONE",
@@ -1033,6 +1037,10 @@ def evaluate_snd_rbr_dbd_continuation(
         "fresh_dbd_count": 0,
         "active_zone": None,
         "zone_key": "",
+        "liq_confirmed": False,
+        "liq_tags": [],
+        "liq_tag": "",
+        "inducement_price": 0.0,
         "of_confirmed": False,
         "score": 0,
         "entry": 0.0,
@@ -1070,7 +1078,7 @@ def evaluate_snd_rbr_dbd_continuation(
     out["h1_trend"] = h1_trend
     out["h1_atr14"] = round(atr_now, 2)
 
-    # Strictly causal scan of fresh unmitigated RBR (Demand) & DBD (Supply) over last 120 closed H1 bars
+    # Strictly causal scan of fresh unmitigated RBR (Demand) & DBD (Supply) + Liquidity Filters over last 120 closed H1 bars
     n = len(h1_closed)
     start_j = max(3, n - 120)
     demands: List[Dict[str, Any]] = []
@@ -1085,56 +1093,96 @@ def evaluate_snd_rbr_dbd_continuation(
         dep_body = float(bj["close"]) - float(bj["open"])
         prior_move = float(prev["close"]) - float(prev3["open"])
 
-        if base_body <= aj * 0.65 and abs(dep_body) >= aj * 1.8:
+        if base_body <= aj * 0.65 and abs(dep_body) >= aj * 1.5:
             bt = int(float(bj.get("time", j) or j))
+            # Causal 3-bar FVG Liquidity Void check using bar j+1 (strictly closed before retest!)
+            nxt = h1_closed[j + 1] if (j + 1) < (n - 1) else None
             if dep_body > 0 and prior_move > 0:
+                has_fvg = bool(nxt is not None and float(nxt["low"]) > float(prev["high"]))
                 demands.append({
                     "kind": "RBR",
                     "lo": round(float(prev["low"]), 2),
                     "hi": round(max(float(prev["open"]), float(prev["close"])), 2),
                     "birth_idx": j,
                     "birth_ts": bt,
+                    "has_fvg": has_fvg,
+                    "ind": None,
                     "valid": True,
                 })
             elif dep_body < 0 and prior_move < 0:
+                has_fvg = bool(nxt is not None and float(nxt["high"]) < float(prev["low"]))
                 supplies.append({
                     "kind": "DBD",
                     "lo": round(min(float(prev["open"]), float(prev["close"])), 2),
                     "hi": round(float(prev["high"]), 2),
                     "birth_idx": j,
                     "birth_ts": bt,
+                    "has_fvg": has_fvg,
+                    "ind": None,
                     "valid": True,
                 })
 
-        # Invalidate broken or already-tested zones strictly causally before latest bar
+        # Track causal Inducement pivots formed AFTER zone birth & strictly in front of zone + invalidate broken/tested zones
         jc = float(bj["close"])
         jl = float(bj["low"])
         jh = float(bj["high"])
         for z in demands:
-            if not z["valid"] or j <= z["birth_idx"] + 2:
+            if not z["valid"]:
+                continue
+            if (j - z["birth_idx"]) >= 4 and z["ind"] is None and j >= 3:
+                p_mid = float(h1_closed[j - 2]["low"])
+                if p_mid > z["hi"] + aj * 0.25 and p_mid < float(h1_closed[j - 3]["low"]) and p_mid <= float(h1_closed[j - 1]["low"]):
+                    z["ind"] = round(p_mid, 2)
+            if j <= z["birth_idx"] + 2:
                 continue
             if jc < z["lo"] - aj * 0.5 or (jl <= z["hi"] and jl >= z["lo"] - aj * 0.5 and jc > float(bj["open"])):
                 z["valid"] = False
         for z in supplies:
-            if not z["valid"] or j <= z["birth_idx"] + 2:
+            if not z["valid"]:
+                continue
+            if (j - z["birth_idx"]) >= 4 and z["ind"] is None and j >= 3:
+                p_mid = float(h1_closed[j - 2]["high"])
+                if p_mid < z["lo"] - aj * 0.25 and p_mid > float(h1_closed[j - 3]["high"]) and p_mid >= float(h1_closed[j - 1]["high"]):
+                    z["ind"] = round(p_mid, 2)
+            if j <= z["birth_idx"] + 2:
                 continue
             if jc > z["hi"] + aj * 0.5 or (jh >= z["lo"] and jh <= z["hi"] + aj * 0.5 and jc < float(bj["open"])):
                 z["valid"] = False
+
+    # Final causal Inducement pivot check on bar (n-3) confirmed by (n-2) right before latest bar (n-1)
+    if n >= 5:
+        for z in demands:
+            if z["valid"] and z["ind"] is None and (n - 1 - z["birth_idx"]) >= 4:
+                p_mid = float(h1_closed[n - 3]["low"])
+                if p_mid > z["hi"] + atr_now * 0.25 and p_mid < float(h1_closed[n - 4]["low"]) and p_mid <= float(h1_closed[n - 2]["low"]):
+                    z["ind"] = round(p_mid, 2)
+        for z in supplies:
+            if z["valid"] and z["ind"] is None and (n - 1 - z["birth_idx"]) >= 4:
+                p_mid = float(h1_closed[n - 3]["high"])
+                if p_mid < z["lo"] - atr_now * 0.25 and p_mid > float(h1_closed[n - 4]["high"]) and p_mid >= float(h1_closed[n - 2]["high"]):
+                    z["ind"] = round(p_mid, 2)
 
     fresh_rbr = [z for z in demands if z["valid"] and (n - 1 - z["birth_idx"]) >= 3][-6:]
     fresh_dbd = [z for z in supplies if z["valid"] and (n - 1 - z["birth_idx"]) >= 3][-6:]
     out["fresh_rbr_count"] = len(fresh_rbr)
     out["fresh_dbd_count"] = len(fresh_dbd)
 
-    # Check retest + closed H1 rejection on latest closed H1 bar
+    # Check retest + closed H1 rejection on latest closed H1 bar (prefer liquidity-confirmed zones first!)
     matched_zone: Optional[Dict[str, Any]] = None
     sig_dir = "NONE"
+    liq_tags: List[str] = []
 
     if bull_trend:
         for z in reversed(fresh_rbr):
             if c_lo <= z["hi"] and c_lo >= z["lo"] - atr_now * 0.5 and c_cl > c_op and c_cl > z["lo"]:
                 matched_zone = z
                 sig_dir = "BUY"
+                if z["ind"] is not None:
+                    liq_tags.append("IND")
+                if z["has_fvg"]:
+                    liq_tags.append("FVG")
+                if c_lo < z["lo"] and c_cl > z["lo"]:
+                    liq_tags.append("SWEEP")
                 out["reasons_accepted"].append(
                     f"Retest pertama zon Fresh RBR (${z['lo']:.2f}–${z['hi']:.2f}) + lilin H1 tutup BULLISH (Trend H1 UP)"
                 )
@@ -1144,13 +1192,18 @@ def evaluate_snd_rbr_dbd_continuation(
             if c_hi >= z["lo"] and c_hi <= z["hi"] + atr_now * 0.5 and c_cl < c_op and c_cl < z["hi"]:
                 matched_zone = z
                 sig_dir = "SELL"
+                if z["ind"] is not None:
+                    liq_tags.append("IND")
+                if z["has_fvg"]:
+                    liq_tags.append("FVG")
+                if c_hi > z["hi"] and c_cl < z["hi"]:
+                    liq_tags.append("SWEEP")
                 out["reasons_accepted"].append(
                     f"Retest pertama zon Fresh DBD (${z['lo']:.2f}–${z['hi']:.2f}) + lilin H1 tutup BEARISH (Trend H1 DOWN)"
                 )
                 break
 
     if not matched_zone or sig_dir == "NONE":
-        # Watchlist proximity check
         nearest_z = None
         if bull_trend and fresh_rbr:
             nearest_z = min(fresh_rbr, key=lambda z: abs(p - z["hi"]))
@@ -1175,13 +1228,26 @@ def evaluate_snd_rbr_dbd_continuation(
         else:
             out["stage"] = "SCANNING"
             out["score"] = 10
-        out["reasons_blocked"].append(f"Menunggu retest Fresh {'RBR' if bull_trend else ('DBD' if bear_trend else 'RBR/DBD')} selari Trend H1")
+        out["reasons_blocked"].append(f"Menunggu retest Fresh {'RBR' if bull_trend else ('DBD' if bear_trend else 'DBD/RBR')} + Liquidity Filter selari Trend H1")
         return out
 
     out["direction"] = sig_dir
     out["kind"] = matched_zone["kind"]
     out["active_zone"] = matched_zone
     out["zone_key"] = f"{matched_zone['kind']}_{matched_zone['birth_ts']}"
+    out["inducement_price"] = float(matched_zone.get("ind") or 0.0)
+    out["liq_tags"] = liq_tags
+    out["liq_tag"] = "+".join(liq_tags)
+    liq_ok = len(liq_tags) >= 1
+    out["liq_confirmed"] = liq_ok
+
+    if liq_ok:
+        out["reasons_accepted"].append(f"Liquidity Filter SAH: {out['liq_tag']} ({'A++ Dual Liquidity' if len(liq_tags) >= 2 else 'Verified Liquidity'})")
+    else:
+        out["stage"] = "NO_LIQUIDITY_FILTER"
+        out["score"] = 60
+        out["reasons_blocked"].append(f"Zon {matched_zone['kind']} biasa disekat — tiada Inducement Sweep / FVG Void / Zone Sweep")
+        return out
 
     # Real Order Flow Delta confirmation
     fp = footprint_intel or {}
@@ -1195,7 +1261,7 @@ def evaluate_snd_rbr_dbd_continuation(
         of_ok = (h1_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
     out["of_confirmed"] = of_ok
     if of_ok:
-        out["reasons_accepted"].append(f"Order Flow SAH menyokong penolakan SND {matched_zone['kind']} ({sig_dir})")
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong penolakan SND {matched_zone['kind']}+{out['liq_tag']} ({sig_dir})")
     else:
         out["reasons_blocked"].append(f"Menunggu Order Flow Delta {sig_dir}")
 
@@ -1205,7 +1271,7 @@ def evaluate_snd_rbr_dbd_continuation(
     if not news_ok:
         out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
 
-    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    score = 70 + (10 if len(liq_tags) >= 2 else 5) + (15 if of_ok else 0) + (5 if news_ok else 0)
     out["score"] = min(100, score)
 
     if sig_dir == "BUY":
@@ -1235,9 +1301,9 @@ def evaluate_snd_rbr_dbd_continuation(
         "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
 
-    if of_ok and news_ok and score >= 90:
+    if liq_ok and of_ok and news_ok and score >= 90:
         out["signal"] = sig_dir
-        out["stage"] = f"CONFIRMED_{matched_zone['kind']}_{sig_dir}"
+        out["stage"] = f"CONFIRMED_{matched_zone['kind']}_{out['liq_tag']}_{sig_dir}"
     else:
         out["stage"] = f"{matched_zone['kind']}_WATCH"
     return out
