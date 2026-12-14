@@ -199,20 +199,21 @@ def evaluate_cta_squeeze_breakout(
         score += 5
     out["score"] = min(100, score)
 
-    # Adaptive H1 ATR Risk Plan (matches 2-yr backtest: 2.0x ATR SL, BE @ 1.4R, TP3 @ 3.2R!)
+    # Adaptive H1 ATR Risk Plan (v162.0 Cashflow High-WR: 2.0x ATR SL, 60% Bank @ TP1 +1.0R + BE +8p, 40% Runner @ TP3 3.2R!)
     sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
     if bo_dir == "BUY":
         sl = round(p - sl_d, 2)
-        tp1 = round(p + sl_d * 1.4, 2)
-        tp2 = round(p + sl_d * 2.4, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.2, 2)
         tp3 = round(p + sl_d * 3.2, 2)
         inv = f"Batal jika lilin H1 tutup kembali di bawah ${hi20:.2f} atau bawah SL ${sl:.2f}"
     else:
         sl = round(p + sl_d, 2)
-        tp1 = round(p - sl_d * 1.4, 2)
-        tp2 = round(p - sl_d * 2.4, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.2, 2)
         tp3 = round(p - sl_d * 3.2, 2)
         inv = f"Batal jika lilin H1 tutup kembali di atas ${lo20:.2f} atau atas SL ${sl:.2f}"
+    out["cashflow_plan"] = f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}"
 
     out.update({
         "entry": p,
@@ -378,19 +379,19 @@ def evaluate_ny_silver_bullet(
     score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
     out["score"] = min(100, score)
 
-    # Adaptive Structural SL (30–80p) + TP1 1.3R (BE) / TP2 2.5R / TP3 3.5R
+    # Adaptive Structural SL (30–80p) + v162.0 Cashflow TP1 1.0R (60% Bank + BE +8p) / TP2 2.5R / TP3 3.5R
     if d == "BUY":
         raw_sl = fresh_fvg["bot"] - atr5 * 0.50
         sl_d = max(3.00, min(8.00, p - raw_sl))
         sl = round(p - sl_d, 2)
-        tp1 = round(p + sl_d * 1.3, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
         tp2 = round(p + sl_d * 2.5, 2)
         tp3 = round(p + sl_d * 3.5, 2)
     else:
         raw_sl = fresh_fvg["top"] + atr5 * 0.50
         sl_d = max(3.00, min(8.00, raw_sl - p))
         sl = round(p + sl_d, 2)
-        tp1 = round(p - sl_d * 1.3, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
         tp2 = round(p - sl_d * 2.5, 2)
         tp3 = round(p - sl_d * 3.5, 2)
 
@@ -402,6 +403,7 @@ def evaluate_ny_silver_bullet(
         "tp2": tp2,
         "tp3": tp3,
         "rr": 2.5,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
 
     if of_ok and news_ok and score >= 90:
@@ -549,13 +551,13 @@ def evaluate_weekly_breakout_sniper(
     sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
     if bo_dir == "BUY":
         sl = round(p - sl_d, 2)
-        tp1 = round(p + sl_d * 1.4, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
         tp2 = round(p + sl_d * 2.4, 2)
         tp3 = round(p + sl_d * 3.2, 2)
         inv = f"Batal jika lilin H1 tutup masuk semula di bawah PWH (${pwh:.2f}) atau SL ${sl:.2f}"
     else:
         sl = round(p + sl_d, 2)
-        tp1 = round(p - sl_d * 1.4, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
         tp2 = round(p - sl_d * 2.4, 2)
         tp3 = round(p - sl_d * 3.2, 2)
         inv = f"Batal jika lilin H1 tutup masuk semula di atas PWL (${pwl:.2f}) atau SL ${sl:.2f}"
@@ -569,6 +571,7 @@ def evaluate_weekly_breakout_sniper(
         "tp3": tp3,
         "rr": 2.4,
         "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
 
     if of_ok and news_ok and score >= 90:
@@ -730,13 +733,13 @@ def evaluate_pdh_pdl_breakout(
     sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
     if bo_dir == "BUY":
         sl = round(p - sl_d, 2)
-        tp1 = round(p + sl_d * 1.4, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
         tp2 = round(p + sl_d * 2.2, 2)
         tp3 = round(p + sl_d * 3.0, 2)
         inv = f"Batal jika lilin H1 tutup masuk semula di bawah PDH (${pdh:.2f}) atau SL ${sl:.2f}"
     else:
         sl = round(p + sl_d, 2)
-        tp1 = round(p - sl_d * 1.4, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
         tp2 = round(p - sl_d * 2.2, 2)
         tp3 = round(p - sl_d * 3.0, 2)
         inv = f"Batal jika lilin H1 tutup masuk semula di atas PDL (${pdl:.2f}) atau SL ${sl:.2f}"
@@ -750,6 +753,7 @@ def evaluate_pdh_pdl_breakout(
         "tp3": tp3,
         "rr": 2.2,
         "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
 
     if of_ok and news_ok and score >= 90:
@@ -965,14 +969,14 @@ def evaluate_asian_box_breakout(
     if bo_dir == "BUY":
         sl_d = max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, p - box_mid)))
         sl = round(p - sl_d, 2)
-        tp1 = round(p + sl_d * 1.3, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
         tp2 = round(p + sl_d * 2.0, 2)
         tp3 = round(p + sl_d * 2.5, 2)
         inv = f"Batal jika lilin M30 tutup semula di bawah pertengahan Kotak Asia (${box_mid:.2f}) atau SL ${sl:.2f}"
     else:
         sl_d = max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, box_mid - p)))
         sl = round(p + sl_d, 2)
-        tp1 = round(p - sl_d * 1.3, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
         tp2 = round(p - sl_d * 2.0, 2)
         tp3 = round(p - sl_d * 2.5, 2)
         inv = f"Batal jika lilin M30 tutup semula di atas pertengahan Kotak Asia (${box_mid:.2f}) atau SL ${sl:.2f}"
@@ -986,6 +990,7 @@ def evaluate_asian_box_breakout(
         "tp3": tp3,
         "rr": 2.0,
         "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
 
     if of_ok and news_ok and score >= 90:
