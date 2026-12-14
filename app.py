@@ -1710,11 +1710,12 @@ def swing_endpoint():
 
 @app.get("/api/gold_champions")
 def gold_champions_endpoint():
-    """v158.0: Empirical Gold Tournament Champions (CTA Volatility Squeeze H1 + NY Silver Bullet M5)"""
+    """v159.0: Empirical Gold Tournament Champions (CTA Squeeze H1 + NY Silver Bullet M5 + Weekly PWH/PWL Sniper H1)"""
     return {
         "status": "success",
         "cta_squeeze_state": getattr(engine, "cta_squeeze_state", {}),
         "ny_silver_bullet_state": getattr(engine, "ny_silver_bullet_state", {}),
+        "weekly_breakout_state": getattr(engine, "weekly_breakout_state", {}),
     }
 
 @app.get("/api/doji_origin")
