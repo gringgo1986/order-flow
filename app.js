@@ -61,7 +61,7 @@ class App {
       const tier = String(sig.module_tier || sig.moduleTier || '').toUpperCase();
       const t = String(sig.type || sig.badge || '').toUpperCase();
       const idStr = String(sig.id || '').toLowerCase();
-      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || idStr.startsWith('swg_') || t.includes('[SWING'));
+      const isSwg = Boolean(sig.is_swing || sig.isSwing || tier === 'SWING_H4_H1' || tier === 'CTA_SQUEEZE_H1' || idStr.startsWith('swg_') || idStr.startsWith('cta_') || t.includes('[SWING') || t.includes('[CTA SQUEEZE'));
       if (mode === 'SWING') {
         return isSwg;
       }
@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3186,6 +3186,30 @@ class App {
       setHud('hudDojiOrigin', djTxt, djCol);
     }
 
+    const cta = s.cta_squeeze_state || null;
+    if (cta) {
+      const cSig = String(cta.signal || 'WAIT').toUpperCase();
+      let cTxt = cta.squeeze_active ? `SQUEEZE (${Number(cta.squeeze_ratio || 0.8).toFixed(2)}×)` : `WAIT (${Number(cta.squeeze_ratio || 1.0).toFixed(2)}×)`;
+      let cCol = cta.squeeze_active ? '#facc15' : '#94a3b8';
+      if (cSig === 'BUY' || cSig === 'SELL') {
+        cTxt = `${cSig} BREAKOUT (${cta.score || 85})`;
+        cCol = cSig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudCtaSqueeze', cTxt, cCol);
+    }
+
+    const nysb = s.ny_silver_bullet_state || null;
+    if (nysb) {
+      const nSig = String(nysb.signal || 'WAIT').toUpperCase();
+      let nTxt = !nysb.in_window ? 'STANDBY (9PM-12AM)' : (nysb.active_fvg ? `NY FVG (${nysb.direction || ''})` : 'NY ACTIVE');
+      let nCol = !nysb.in_window ? '#64748b' : (nysb.active_fvg ? '#38bdf8' : '#cbd5e1');
+      if (nSig === 'BUY' || nSig === 'SELL') {
+        nTxt = `${nSig} NY FVG (${nysb.score || 95})`;
+        nCol = nSig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudNySilverBullet', nTxt, nCol);
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
@@ -6275,8 +6299,18 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isAiPrecId = String(bs.id || '').startsWith('aip_') || String(bs.module_tier || '').toUpperCase().startsWith('AI_PRECISION');
           const isSwingId = Boolean(bs.is_swing) || String(bs.id || '').startsWith('swg_') || String(bs.module_tier || '').toUpperCase() === 'SWING_H4_H1';
           const isDojiOriginId = String(bs.id || '').startsWith('dj_') || String(bs.module_tier || '').toUpperCase() === 'DOJI_ORIGIN_A+';
+          const isCtaId = String(bs.id || '').startsWith('cta_') || String(bs.module_tier || '').toUpperCase() === 'CTA_SQUEEZE_H1';
+          const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
+          } else if (isCtaId) {
+            if (!sigType || !sigType.includes('[CTA')) {
+              sigType = `💥 [CTA SQUEEZE H1] ${bs.zone || 'DONCHIAN-20'}`;
+            }
+          } else if (isNysbId) {
+            if (!sigType || !sigType.includes('[NY SILVER')) {
+              sigType = `⚡ [NY SILVER BULLET] ${bs.zone || 'M5 FVG'}`;
+            }
           } else if (isSwingId) {
             if (!sigType || !sigType.includes('[SWING')) {
               sigType = `🦅 [SWING H4→H1] ${bs.active_strategy_name || bs.zone || 'HTF PULLBACK'}`;
@@ -6289,7 +6323,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             if (!sigType || !sigType.includes('AI PRECISION')) {
               sigType = `🧠 [AI PRECISION] ${bs.active_strategy_name || bs.zone || 'INSTITUTIONAL'}`;
             }
-          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[DOJI') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
+          } else if (!sigType || ['ICEBERG BID ABSORPTION', 'TRAPPED SELLERS AT LOW', 'ICEBERG ASK ABSORPTION', 'TRAPPED BUYERS AT HIGH', 'BULLISH CVD DIVERGENCE', 'BEARISH CVD DIVERGENCE', 'LIQUIDITY RAID & SWEEP'].includes(sigType) || (!sigType.includes('[SNIPER') && !sigType.includes('[AI PRECISION') && !sigType.includes('[SWING') && !sigType.includes('[CTA') && !sigType.includes('[NY SILVER') && !sigType.includes('[DOJI') && !sigType.includes('[5-MODUL') && !sigType.includes('[BOOKMAP') && !sigType.includes('[SNR VALID]') && !sigType.includes('[LILIN') && !sigType.includes('[DOM') && !sigType.includes('[FOOTPRINT]') && !sigType.includes('[CLUSTER]') && !sigType.includes('[KONFLUENS'))) {
             if (bs.zone) {
               sigType = `🎯 [BOOKMAP] ${bs.zone}`;
             } else if (sigType) {
@@ -6297,7 +6331,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             } else {
               sigType = `🎯 [BOOKMAP] DEMAND/SUPPLY`;
             }
-          } else if (!sigType.startsWith('🦅') && !sigType.startsWith('🧠') && !sigType.startsWith('💎') && !sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
+          } else if (!sigType.startsWith('💥') && !sigType.startsWith('🦅') && !sigType.startsWith('🧠') && !sigType.startsWith('💎') && !sigType.startsWith('👑') && !sigType.startsWith('⭐') && !sigType.startsWith('🎯') && !sigType.startsWith('🏆') && !sigType.startsWith('⚡')) {
             sigType = `🎯 ${sigType}`;
           }
           this.addSignal({
