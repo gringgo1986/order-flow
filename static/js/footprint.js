@@ -6831,6 +6831,88 @@ class FootprintRenderer {
       ctx.restore();
     }
 
+    // 9.5C. v157.0 M15 DOJI ORIGIN 3-STEP ZONES (Step 1 M15 Doji BOS -> Step 2 M5 Reject -> Step 3 M1 BO on M1/M5/M15!)
+    const djState = (snapshot && snapshot.doji_origin_state) ? snapshot.doji_origin_state : null;
+    const djZones = (djState && Array.isArray(djState.active_zones)) ? djState.active_zones : [];
+    if ((curTfPat === 'M1' || curTfPat === 'M5' || curTfPat === 'M15') && (this.csShowPatterns !== false) && djZones.length > 0 && candles.length >= 6) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
+      ctx.clip();
+      const maxDjH = Math.max(24, Math.round((mainChartBottom - mainChartTop) * 0.18));
+
+      for (const z of djZones) {
+        if (!(z.top > z.bot)) continue;
+        let yTop = Math.max(mainChartTop + 2, pToY(z.top));
+        let yBot = Math.min(mainChartBottom - 2, pToY(z.bot));
+        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
+        if ((yBot - yTop) > maxDjH) {
+          if (z.dir === 'SELL') yBot = yTop + maxDjH;
+          else yTop = yBot - maxDjH;
+        }
+        const boxH = Math.max(6, yBot - yTop);
+
+        // Locate zone origin bar X (or start cleanly from left margin if origin is off-screen left)
+        let xLeft = 6;
+        if (z.origin_time) {
+          let bestIdx = -1, bestDiff = Infinity;
+          for (let k = 0; k < candles.length; k++) {
+            let ct = Number(candles[k].time || 0);
+            if (ct > 10000000000) ct = Math.floor(ct / 1000);
+            const df = Math.abs(ct - Number(z.origin_time));
+            if (df < bestDiff) { bestDiff = df; bestIdx = k; }
+          }
+          if (bestIdx >= 0 && bestDiff <= 1800) {
+            xLeft = Math.max(4, Math.round(getBarX(bestIdx) - slotW * 0.45));
+          }
+        }
+        const xRight = chartW - 3;
+        const boxW = xRight - xLeft;
+        if (boxW < 24) continue;
+
+        const isSellZ = (z.dir === 'SELL');
+        const isSt3 = !!z.step3_bo;
+        const isSt2 = !!z.step2_touched;
+        const borderCol = isSt3 ? '#facc15' : (isSt2 ? '#fbbf24' : (isSellZ ? '#fb7185' : '#34d399'));
+        const fillCol = isSt3
+          ? 'rgba(250, 204, 21, 0.16)'
+          : (isSt2
+            ? 'rgba(251, 191, 36, 0.14)'
+            : (isSellZ ? 'rgba(148, 163, 184, 0.16)' : 'rgba(16, 185, 129, 0.13)'));
+
+        ctx.fillStyle = fillCol;
+        ctx.fillRect(xLeft, yTop, boxW, boxH);
+
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = isSt3 ? 1.8 : (isSt2 ? 1.4 : 1.0);
+        ctx.setLineDash(isSt2 || isSt3 ? [] : [4, 3]);
+        ctx.strokeRect(xLeft + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(3, boxH - 1));
+        ctx.setLineDash([]);
+
+        const tagTxt = isSt3
+          ? `🔥 STEP 3 M1 BO ${z.dir} ($${Number(z.bot).toFixed(1)}-${Number(z.top).toFixed(1)})`
+          : (isSt2
+            ? `⚡ STEP 2 M5 REJECT ${z.dir} ($${Number(z.bot).toFixed(1)}-${Number(z.top).toFixed(1)})`
+            : `📦 M15 DOJI ORIGIN ${z.dir} [STEP 1] $${Number(z.bot).toFixed(1)}-${Number(z.top).toFixed(1)}`);
+
+        ctx.font = 'bold 7.3px "JetBrains Mono", monospace';
+        const tw = Math.ceil(ctx.measureText(tagTxt).width) + 10;
+        const bh = 13;
+        const bx = Math.max(xLeft + 2, xRight - tw - 2);
+        const by = isSellZ ? Math.max(mainChartTop + 3, yTop + 2) : Math.min(mainChartBottom - bh - 3, Math.max(yTop + 2, yBot - bh - 2));
+        ctx.fillStyle = isSt3 ? 'rgba(69, 26, 3, 0.94)' : (isSellZ ? 'rgba(30, 41, 59, 0.92)' : 'rgba(6, 78, 59, 0.92)');
+        ctx.fillRect(bx, by, tw, bh);
+        ctx.strokeStyle = borderCol;
+        ctx.lineWidth = 0.85;
+        ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, bh - 1);
+        ctx.fillStyle = isSt3 ? '#fde047' : (isSt2 ? '#fde68a' : (isSellZ ? '#fecdd3' : '#a7f3d0'));
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tagTxt, bx + tw / 2, by + bh / 2 + 0.5);
+      }
+      ctx.restore();
+    }
+
     // 9.55. v151.0 INSTITUTIONAL CHART PATTERNS (Double Top M, Double Bottom W, Quasimodo QM, Head & Shoulders — H1/H4/D1 ONLY!)
     const curTfCp = String(this.timeframe || 'M1').toUpperCase();
     const cpMap = (snapshot && snapshot.chart_patterns) ? snapshot.chart_patterns : null;
