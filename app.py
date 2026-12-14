@@ -1710,7 +1710,7 @@ def swing_endpoint():
 
 @app.get("/api/gold_champions")
 def gold_champions_endpoint():
-    """v161.0: Empirical Gold Tournament Champions (CTA Squeeze H1 + NY Silver Bullet M5 + Weekly PWH/PWL H1 + PDH/PDL Daily H1 + Asian Box M30)"""
+    """v163.0: Empirical Gold Tournament Champions (CTA Squeeze H1 + NY Silver Bullet M5 + Weekly PWH/PWL H1 + PDH/PDL Daily H1 + Asian Box M30 + SND RBR/DBD H1)"""
     return {
         "status": "success",
         "cta_squeeze_state": getattr(engine, "cta_squeeze_state", {}),
@@ -1718,6 +1718,7 @@ def gold_champions_endpoint():
         "weekly_breakout_state": getattr(engine, "weekly_breakout_state", {}),
         "pdh_pdl_breakout_state": getattr(engine, "pdh_pdl_breakout_state", {}),
         "asian_box_breakout_state": getattr(engine, "asian_box_breakout_state", {}),
+        "snd_rbr_dbd_state": getattr(engine, "snd_rbr_dbd_state", {}),
     }
 
 @app.get("/api/doji_origin")
