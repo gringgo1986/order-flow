@@ -1167,7 +1167,77 @@ def evaluate_snd_rbr_dbd_continuation(
     out["fresh_rbr_count"] = len(fresh_rbr)
     out["fresh_dbd_count"] = len(fresh_dbd)
 
-    # Check retest + closed H1 rejection on latest closed H1 bar (prefer liquidity-confirmed zones first!)
+    # Check RBR-LAUNCH (v166.0 RBR-6 Champion: WR 65.1% / OOS 76.9% / PF 1.57 / OOS PF 2.80 / Sharpe 1.69!)
+    if bull_trend and n >= 12:
+        p1 = h1_closed[-2]
+        p3 = h1_closed[-4]
+        base_b = abs(float(p1["close"]) - float(p1["open"]))
+        dep_b = c_cl - c_op
+        prior_rally = float(p1["close"]) - float(p3["open"])
+        hi10 = max(float(x["high"]) for x in h1_closed[-11:-1])
+        if base_b <= atr_now * 0.65 and dep_b >= atr_now * 1.5 and prior_rally > 0 and c_cl > hi10:
+            cur_ts = int(float(cur.get("time", int(now)) or int(now)))
+            z_launch = {
+                "kind": "RBR-LAUNCH",
+                "lo": round(float(p1["low"]), 2),
+                "hi": round(max(float(p1["open"]), float(p1["close"])), 2),
+                "birth_idx": n - 1,
+                "birth_ts": cur_ts,
+                "has_fvg": False,
+                "ind": None,
+                "valid": True,
+            }
+            out["direction"] = "BUY"
+            out["kind"] = "RBR-LAUNCH"
+            out["active_zone"] = z_launch
+            out["zone_key"] = f"RBR_LAUNCH_{cur_ts}"
+            out["liq_tags"] = ["BOS"]
+            out["liq_tag"] = "BOS"
+            out["liq_confirmed"] = True
+            out["reasons_accepted"].append(
+                f"Pelancaran RBR-LAUNCH H1 ({dep_b/atr_now:.1f}x ATR) dari Base (${z_launch['lo']:.2f}–${z_launch['hi']:.2f}) + pecah 10-Bar High BOS > ${hi10:.2f}"
+            )
+            fp = footprint_intel or {}
+            ofi = ofi_state or {}
+            h1_d = _bar_delta(cur)
+            fp_d = float(fp.get("delta", 0.0) or 0.0)
+            ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+            of_ok = (h1_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+            out["of_confirmed"] = of_ok
+            if of_ok:
+                out["reasons_accepted"].append("Order Flow SAH menyokong pelancaran RBR-LAUNCH BUY")
+            else:
+                out["reasons_blocked"].append("Menunggu Order Flow Delta BUY")
+            np7 = news_protection or {}
+            news_ok = not bool(np7.get("news_blocked", False))
+            if not news_ok:
+                out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+            score = 75 + (5 if dep_b >= atr_now * 2.0 else 0) + (15 if of_ok else 0) + (5 if news_ok else 0)
+            out["score"] = min(100, score)
+            sl_d = max(atr_now * 1.6, min(atr_now * 3.0, max(0.5, p - float(p1["low"]) + atr_now * 0.3)))
+            sl = round(p - sl_d, 2)
+            tp1 = round(p + sl_d * 1.0, 2)
+            tp2 = round(p + sl_d * 2.0, 2)
+            tp3 = round(p + sl_d * 3.0, 2)
+            out.update({
+                "entry": p,
+                "sl": sl,
+                "sl_pips": round(sl_d * 10.0, 1),
+                "tp1": tp1,
+                "tp2": tp2,
+                "tp3": tp3,
+                "rr": 2.0,
+                "invalidation_rule": f"Batal jika lilin H1 tutup pecah bawah Base RBR (${z_launch['lo']:.2f}) atau SL ${sl:.2f}",
+                "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
+            })
+            if of_ok and news_ok and score >= 90:
+                out["signal"] = "BUY"
+                out["stage"] = "CONFIRMED_RBR_LAUNCH_BUY"
+            else:
+                out["stage"] = "RBR_LAUNCH_WATCH"
+            return out
+
+    # Check retest + closed H1 rejection on latest closed H1 bar (v166.0: RBR uses IND/FVG only; SWEEP removed from RBR after 2yr PF 0.68 proof!)
     matched_zone: Optional[Dict[str, Any]] = None
     sig_dir = "NONE"
     liq_tags: List[str] = []
@@ -1181,8 +1251,6 @@ def evaluate_snd_rbr_dbd_continuation(
                     liq_tags.append("IND")
                 if z["has_fvg"]:
                     liq_tags.append("FVG")
-                if c_lo < z["lo"] and c_cl > z["lo"]:
-                    liq_tags.append("SWEEP")
                 out["reasons_accepted"].append(
                     f"Retest pertama zon Fresh RBR (${z['lo']:.2f}–${z['hi']:.2f}) + lilin H1 tutup BULLISH (Trend H1 UP)"
                 )
