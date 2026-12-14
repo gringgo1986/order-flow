@@ -1181,15 +1181,20 @@ def validate_and_expire_signals(
             sig["validation_note"] = f"TP{highest_tp} already reached — manage runner, do not re-enter"
             continue
 
-        # v152.0 + v159.0: Multi-Day Swing, CTA H1 & Weekly PWH/PWL Breakout signals use a 5-day (120h) lifecycle & H1 CHOCH-only check
+        # v152.0 + v159.0 + v161.0: Multi-Day Swing, CTA H1, Weekly PWH/PWL & PDH/PDL Breakout signals use a 5-day (120h) lifecycle & H1 CHOCH-only check
         is_swing_sig = bool(
             sig.get("is_swing")
-            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_"))
-            or str(sig.get("module_tier", "")).upper() in ("SWING_H4_H1", "CTA_SQUEEZE_H1", "WEEKLY_BREAKOUT_H1")
+            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_", "pdh_"))
+            or str(sig.get("module_tier", "")).upper() in ("SWING_H4_H1", "CTA_SQUEEZE_H1", "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1")
         )
-        eff_max_stale = 432000.0 if is_swing_sig else max_stale_age_sec
+        # v161.0: Asian Box M30 Breakout runs across London/NY session (6h / 21600s lifecycle instead of 45m scalping expiry)
+        is_session_m30_sig = bool(
+            str(sig.get("id", "")).startswith("asb_")
+            or str(sig.get("module_tier", "")).upper() == "ASIAN_BOX_M30"
+        )
+        eff_max_stale = 432000.0 if is_swing_sig else (21600.0 if is_session_m30_sig else max_stale_age_sec)
 
-        # 5. Stale expiry: > 45 minutes intraday (or > 5 days for Swing) without reaching TP1
+        # 5. Stale expiry: > 45 minutes intraday (or > 6h M30 session / > 5 days for Swing) without reaching TP1
         dist_from_entry = abs(p - entry)
         if age_sec > eff_max_stale:
             sig["status"] = "EXPIRED_STALE"
@@ -1197,6 +1202,8 @@ def validate_and_expire_signals(
             sig["is_valid_entry"] = False
             if is_swing_sig:
                 sig["validation_note"] = f"Auto-expired: Swing stale ({int(age_sec // 3600)}h > 120h / 5-day limit)"
+            elif is_session_m30_sig:
+                sig["validation_note"] = f"Auto-expired: Asian Box M30 stale ({int(age_sec // 3600)}h > 6h session limit)"
             else:
                 sig["validation_note"] = f"Auto-expired: stale ({int(age_sec // 60)}m > 45m limit)"
             sig["closed_at"] = int(now_ts)
@@ -1204,10 +1211,10 @@ def validate_and_expire_signals(
             stats["expired_stale"] += 1
             continue
 
-        # 6. Opposing Market Structure Invalidation (Intraday: M5/H1 after >= 2m; Swing: H1 CHOCH only after >= 4h)
-        opp_m5 = (not is_swing_sig) and ((is_buy and m5_u == "BEARISH MSS") or ((not is_buy) and m5_u == "BULLISH MSS"))
+        # 6. Opposing Market Structure Invalidation (Intraday: M5/H1 after >= 2m; M30 Session: H1 CHOCH after >= 1h; Swing: H1 CHOCH only after >= 4h)
+        opp_m5 = (not is_swing_sig) and (not is_session_m30_sig) and ((is_buy and m5_u == "BEARISH MSS") or ((not is_buy) and m5_u == "BULLISH MSS"))
         opp_h1 = (is_buy and h1_u == "BEARISH_CHOCH") or ((not is_buy) and h1_u == "BULLISH_CHOCH")
-        min_struct_grace = 14400.0 if is_swing_sig else 120.0
+        min_struct_grace = 14400.0 if is_swing_sig else (3600.0 if is_session_m30_sig else 120.0)
         if age_sec >= min_struct_grace and (opp_m5 or opp_h1):
             sig["status"] = "EXPIRED_STRUCTURE"
             sig["is_closed"] = True
