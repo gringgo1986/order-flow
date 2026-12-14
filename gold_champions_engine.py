@@ -21,7 +21,7 @@ conservative SL-first, full broker friction 10.7p / 7.7p):
 """
 import time
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 
 def _ema_series(vals: List[float], period: int) -> List[float]:
@@ -1817,4 +1817,255 @@ def evaluate_ma_fractal_break(
         out["stage"] = f"CONFIRMED_MAF_{tf}_{sig_dir}"
     else:
         out["stage"] = f"MAF_{tf}_WATCH"
+    return out
+
+
+# ─── CHAMPION #10 & #11: ATR EXPANSION + VOLUME PROFILE VAH/VAL ESCAPE (+ MACD) ─
+
+def _macd_hist_series(closes: List[float], fast: int = 12, slow: int = 26, sig: int = 9) -> List[float]:
+    if not closes:
+        return []
+    ef = _ema_series(closes, fast)
+    es = _ema_series(closes, slow)
+    macd_l = [ef[i] - es[i] for i in range(len(closes))]
+    sig_l = _ema_series(macd_l, sig)
+    return [macd_l[i] - sig_l[i] for i in range(len(closes))]
+
+
+def _rolling_volume_profile(window_bars: List[Dict[str, Any]], num_bins: int = 24) -> Tuple[float, float, float]:
+    """Strictly causal 70% Value Area Volume Profile over prior closed bars -> (poc, val, vah)."""
+    lo = min(float(b["low"]) for b in window_bars)
+    hi = max(float(b["high"]) for b in window_bars)
+    if hi - lo < 0.20:
+        mid = (hi + lo) / 2.0
+        return round(mid, 2), round(lo, 2), round(hi, 2)
+    step = (hi - lo) / float(num_bins)
+    bins = [0.0] * num_bins
+    for b in window_bars:
+        tp = (float(b["high"]) + float(b["low"]) + float(b["close"])) / 3.0
+        idx = min(num_bins - 1, max(0, int((tp - lo) / step)))
+        vol = float(b.get("volume", 0.0) or 0.0)
+        if vol <= 0.0:
+            vol = float(b.get("buy_vol", 0.0) or 0.0) + float(b.get("sell_vol", 0.0) or 0.0)
+        bins[idx] += max(0.01, vol)
+    poc_idx = max(range(num_bins), key=lambda k: bins[k])
+    poc = lo + (poc_idx + 0.5) * step
+    tot_v = sum(bins)
+    target_v = tot_v * 0.70
+    acc = bins[poc_idx]
+    li = ri = poc_idx
+    while acc < target_v and (li > 0 or ri < num_bins - 1):
+        lv = bins[li - 1] if li > 0 else -1.0
+        rv = bins[ri + 1] if ri < num_bins - 1 else -1.0
+        if rv >= lv and ri < num_bins - 1:
+            ri += 1
+            acc += bins[ri]
+        elif li > 0:
+            li -= 1
+            acc += bins[li]
+        else:
+            break
+    val = lo + li * step
+    vah = lo + (ri + 1) * step
+    return round(poc, 2), round(val, 2), round(vah, 2)
+
+
+def evaluate_vp_atr_escape(
+    bars_closed: List[Dict[str, Any]],
+    live_price: float,
+    timeframe: str = "H1",
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    📊 ATR EXPANSION + VOLUME PROFILE VAH/VAL ESCAPE (+ MACD ON H1) — Auction Market Champions (v169.0):
+      - H4 (ATVP-3: 30-Bar Rolling VP 70% VAH/VAL Escape + ATR Expansion >= 1.35x + POC SL):
+          2yr Full:  54 trades | WR 55.6% | PF 1.66 | +8,044p (+13.10R) | Max DD 6.01R | Sharpe 1.47
+          30% OOS :  17 trades | WR 52.9% | PF 1.22 | +1,053p  (+2.39R) | Max DD 3.97R
+      - H1 (ATVP-4 Hybrid: 36-Bar Rolling VP VAH/VAL Escape + ATR Expansion >= 1.35x + MACD Hist Acceleration):
+          2yr Full: 154 trades | WR 53.2% | PF 1.20 | +4,056p (+11.14R) | Max DD 11.91R
+          30% OOS :  47 trades | WR 59.6% | PF 1.66 | +3,028p  (+6.29R) | Max DD  4.47R
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or 0.0), 2)
+    tf = str(timeframe or "H1").upper()
+    is_h4 = (tf == "H4")
+    vp_lookback = 30 if is_h4 else 36
+    require_macd = (not is_h4)  # H1 uses Hybrid VP + MACD (ATVP-4); H4 uses Pure VP Escape (ATVP-3)
+
+    out: Dict[str, Any] = {
+        "engine": f"VP VAH/VAL ESCAPE {'+ MACD ' if require_macd else ''}({tf})",
+        "timeframe": tf,
+        "signal": "WAIT",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "trend": "NEUTRAL",
+        "atr14": 0.0,
+        "tr_ratio": 0.0,
+        "poc": 0.0,
+        "val": 0.0,
+        "vah": 0.0,
+        "macd_hist": 0.0,
+        "macd_accelerating": False,
+        "bar_key": "",
+        "of_confirmed": False,
+        "score": 0,
+        "entry": 0.0,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "invalidation_rule": "",
+        "cashflow_plan": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if p <= 100.0 or len(bars_closed) < max(55, vp_lookback + 5):
+        out["reasons_blocked"].append(f"Memuatkan lilin tertutup {tf} (min {max(55, vp_lookback + 5)} bar)...")
+        return out
+
+    closes = [float(b["close"]) for b in bars_closed]
+    e50 = _ema_series(closes, 50)[-1]
+    e200 = _ema_series(closes, min(200, len(closes)))[-1]
+    atrs = _atr_series(bars_closed, 14)
+    hist = _macd_hist_series(closes, 12, 26, 9)
+
+    atr_now = max(4.0 if is_h4 else 2.0, atrs[-1])
+    cur = bars_closed[-1]
+    prev = bars_closed[-2]
+    c_op = float(cur["open"])
+    c_hi = float(cur["high"])
+    c_lo = float(cur["low"])
+    c_cl = float(cur["close"])
+    p_cl = float(prev["close"])
+
+    cur_tr = max(c_hi - c_lo, abs(c_hi - p_cl), abs(c_lo - p_cl))
+    tr_ratio = round(cur_tr / atr_now, 2)
+    body = c_cl - c_op
+
+    # Strictly causal Volume Profile over the prior `vp_lookback` closed bars BEFORE `cur`
+    poc, val, vah = _rolling_volume_profile(bars_closed[-(vp_lookback + 1):-1], num_bins=24)
+
+    bull_tr = (c_cl > e200) and (e50 > e200)
+    bear_tr = (c_cl < e200) and (e50 < e200)
+    h_now = round(hist[-1], 3)
+    h_prev = round(hist[-2], 3) if len(hist) >= 2 else 0.0
+    macd_bull = (hist[-1] > 0.0) and (hist[-1] > h_prev)
+    macd_bear = (hist[-1] < 0.0) and (hist[-1] < h_prev)
+
+    out.update({
+        "trend": "BULLISH" if bull_tr else ("BEARISH" if bear_tr else "NEUTRAL"),
+        "atr14": round(atr_now, 2),
+        "tr_ratio": tr_ratio,
+        "poc": poc,
+        "val": val,
+        "vah": vah,
+        "macd_hist": h_now,
+        "macd_accelerating": bool(macd_bull or macd_bear),
+    })
+
+    atr_exp_ok = (cur_tr >= atr_now * 1.35) and (abs(body) >= atr_now * 0.85)
+    bull_escape = (p_cl <= vah) and (c_cl > vah + atr_now * 0.15) and (body > 0.0)
+    bear_escape = (p_cl >= val) and (c_cl < val - atr_now * 0.15) and (body < 0.0)
+
+    sig_dir = "NONE"
+    if bull_escape and atr_exp_ok and bull_tr:
+        if require_macd and (not macd_bull):
+            out["stage"] = "MACD_FILTERED"
+            out["score"] = 55
+            out["reasons_blocked"].append(f"Pecah VAH (${vah:.1f}) disekat — Histogram MACD ({h_now:+.2f}) belum memecut positif")
+            return out
+        sig_dir = "BUY"
+        out["reasons_accepted"].append(
+            f"ATR Expansion ({tr_ratio:.2f}x) pecah keluar 70% VAH (${vah:.2f}) | POC ${poc:.2f}"
+            + (f" + MACD Hist +{h_now:.2f}" if require_macd else "")
+        )
+    elif bear_escape and atr_exp_ok and bear_tr:
+        if require_macd and (not macd_bear):
+            out["stage"] = "MACD_FILTERED"
+            out["score"] = 55
+            out["reasons_blocked"].append(f"Pecah VAL (${val:.1f}) disekat — Histogram MACD ({h_now:+.2f}) belum memecut negatif")
+            return out
+        sig_dir = "SELL"
+        out["reasons_accepted"].append(
+            f"ATR Expansion ({tr_ratio:.2f}x) pecah keluar 70% VAL (${val:.2f}) | POC ${poc:.2f}"
+            + (f" + MACD Hist {h_now:.2f}" if require_macd else "")
+        )
+    else:
+        in_va = (val <= p <= vah)
+        out["stage"] = "INSIDE_VALUE_AREA" if in_va else "OUTSIDE_VA_WATCH"
+        out["score"] = 20 if in_va else 45
+        out["reasons_blocked"].append(
+            f"Harga dalam/sekitar Value Area 70% (VAL ${val:.1f} – POC ${poc:.1f} – VAH ${vah:.1f}) | ATR {tr_ratio:.2f}x"
+        )
+        return out
+
+    out["direction"] = sig_dir
+    bar_ts = int(float(cur.get("time", int(now)) or int(now)))
+    out["bar_key"] = f"VPE_{tf}_{sig_dir}_{bar_ts}"
+
+    # Real Order Flow Delta confirmation
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    bar_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    if sig_dir == "BUY":
+        of_ok = (bar_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+    else:
+        of_ok = (bar_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
+    out["of_confirmed"] = of_ok
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong pelepasan Value Area {tf} {sig_dir}")
+    else:
+        out["reasons_blocked"].append(f"Menunggu Order Flow Delta {sig_dir}")
+
+    # News Blackout Guard
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    if not news_ok:
+        out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+
+    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    out["score"] = min(100, score)
+
+    # Structural SL anchored behind Volume Profile POC (clamped 1.6x–3.0x ATR)
+    if sig_dir == "BUY":
+        sl_d = max(atr_now * 1.6, min(atr_now * 3.0, max(atr_now * 1.8, p - poc)))
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.0, 2)
+        tp3 = round(p + sl_d * 3.0, 2)
+        inv = f"Batal jika lilin {tf} tutup kembali ke dalam POC (${poc:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl_d = max(atr_now * 1.6, min(atr_now * 3.0, max(atr_now * 1.8, poc - p)))
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.0, 2)
+        tp3 = round(p - sl_d * 3.0, 2)
+        inv = f"Batal jika lilin {tf} tutup kembali ke dalam POC (${poc:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
+    })
+
+    if of_ok and news_ok and score >= 90:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_VPE_{tf}_{sig_dir}"
+    else:
+        out["stage"] = f"VPE_{tf}_WATCH"
     return out
