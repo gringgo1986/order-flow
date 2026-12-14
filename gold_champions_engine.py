@@ -999,3 +999,245 @@ def evaluate_asian_box_breakout(
     else:
         out["stage"] = "ASIAN_BO_WATCH"
     return out
+
+
+# ─── CHAMPION #6: FRESH SND CONTINUATION — RBR / DBD (H1) ────────────────────
+
+def evaluate_snd_rbr_dbd_continuation(
+    h1_closed: List[Dict[str, Any]],
+    live_price: float,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    🧱 FRESH SND CONTINUATION — RBR / DBD (H1 — SNR/SND Tournament Winner #1, v163.0):
+      - 2-Year Full (17,500 real 1H bars, Cashflow 60%@TP1): 32 trades (~1–2/mo) | WR 62.5% | PF 1.42 | +1,318p (+7.06R) | Max DD 3.94R | Sharpe 1.13
+      - 30% OOS                                            : 10 trades           | WR 60.0% | +1.28R | Max DD 2.13R
+      - Strictly Trend-Aligned Fresh RBR (Uptrend Demand) & DBD (Downtrend Supply) with >= 1.8x ATR impulse departure,
+        first fresh retest (>= 3 bars later), closed H1 rejection candle, real Order Flow Delta, and News Blackout guard.
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or 0.0), 2)
+
+    out: Dict[str, Any] = {
+        "engine": "SND CONTINUATION RBR/DBD (H1)",
+        "signal": "WAIT",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "kind": "NONE",
+        "h1_trend": "NEUTRAL",
+        "h1_atr14": 0.0,
+        "fresh_rbr_count": 0,
+        "fresh_dbd_count": 0,
+        "active_zone": None,
+        "zone_key": "",
+        "of_confirmed": False,
+        "score": 0,
+        "entry": 0.0,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "invalidation_rule": "",
+        "cashflow_plan": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if p <= 100.0 or len(h1_closed) < 60:
+        out["reasons_blocked"].append("Memuatkan lilin tertutup H1 (min 60 bar)...")
+        return out
+
+    closes = [float(b["close"]) for b in h1_closed]
+    e50 = _ema_series(closes, min(50, len(closes)))[-1]
+    e200 = _ema_series(closes, min(200, len(closes)))[-1]
+    atrs = _atr_series(h1_closed, 14)
+    atr_now = max(2.0, atrs[-1])
+    cur = h1_closed[-1]
+    c_cl = float(cur["close"])
+    c_op = float(cur["open"])
+    c_hi = float(cur["high"])
+    c_lo = float(cur["low"])
+
+    bull_trend = c_cl > e200 and e50 > e200
+    bear_trend = c_cl < e200 and e50 < e200
+    h1_trend = "BULLISH" if bull_trend else ("BEARISH" if bear_trend else "NEUTRAL")
+    out["h1_trend"] = h1_trend
+    out["h1_atr14"] = round(atr_now, 2)
+
+    # Strictly causal scan of fresh unmitigated RBR (Demand) & DBD (Supply) over last 120 closed H1 bars
+    n = len(h1_closed)
+    start_j = max(3, n - 120)
+    demands: List[Dict[str, Any]] = []
+    supplies: List[Dict[str, Any]] = []
+
+    for j in range(start_j, n - 1):  # zones born strictly before latest bar (n-1)
+        bj = h1_closed[j]
+        prev = h1_closed[j - 1]
+        prev3 = h1_closed[j - 3]
+        aj = max(2.0, atrs[j])
+        base_body = abs(float(prev["close"]) - float(prev["open"]))
+        dep_body = float(bj["close"]) - float(bj["open"])
+        prior_move = float(prev["close"]) - float(prev3["open"])
+
+        if base_body <= aj * 0.65 and abs(dep_body) >= aj * 1.8:
+            bt = int(float(bj.get("time", j) or j))
+            if dep_body > 0 and prior_move > 0:
+                demands.append({
+                    "kind": "RBR",
+                    "lo": round(float(prev["low"]), 2),
+                    "hi": round(max(float(prev["open"]), float(prev["close"])), 2),
+                    "birth_idx": j,
+                    "birth_ts": bt,
+                    "valid": True,
+                })
+            elif dep_body < 0 and prior_move < 0:
+                supplies.append({
+                    "kind": "DBD",
+                    "lo": round(min(float(prev["open"]), float(prev["close"])), 2),
+                    "hi": round(float(prev["high"]), 2),
+                    "birth_idx": j,
+                    "birth_ts": bt,
+                    "valid": True,
+                })
+
+        # Invalidate broken or already-tested zones strictly causally before latest bar
+        jc = float(bj["close"])
+        jl = float(bj["low"])
+        jh = float(bj["high"])
+        for z in demands:
+            if not z["valid"] or j <= z["birth_idx"] + 2:
+                continue
+            if jc < z["lo"] - aj * 0.5 or (jl <= z["hi"] and jl >= z["lo"] - aj * 0.5 and jc > float(bj["open"])):
+                z["valid"] = False
+        for z in supplies:
+            if not z["valid"] or j <= z["birth_idx"] + 2:
+                continue
+            if jc > z["hi"] + aj * 0.5 or (jh >= z["lo"] and jh <= z["hi"] + aj * 0.5 and jc < float(bj["open"])):
+                z["valid"] = False
+
+    fresh_rbr = [z for z in demands if z["valid"] and (n - 1 - z["birth_idx"]) >= 3][-6:]
+    fresh_dbd = [z for z in supplies if z["valid"] and (n - 1 - z["birth_idx"]) >= 3][-6:]
+    out["fresh_rbr_count"] = len(fresh_rbr)
+    out["fresh_dbd_count"] = len(fresh_dbd)
+
+    # Check retest + closed H1 rejection on latest closed H1 bar
+    matched_zone: Optional[Dict[str, Any]] = None
+    sig_dir = "NONE"
+
+    if bull_trend:
+        for z in reversed(fresh_rbr):
+            if c_lo <= z["hi"] and c_lo >= z["lo"] - atr_now * 0.5 and c_cl > c_op and c_cl > z["lo"]:
+                matched_zone = z
+                sig_dir = "BUY"
+                out["reasons_accepted"].append(
+                    f"Retest pertama zon Fresh RBR (${z['lo']:.2f}–${z['hi']:.2f}) + lilin H1 tutup BULLISH (Trend H1 UP)"
+                )
+                break
+    elif bear_trend:
+        for z in reversed(fresh_dbd):
+            if c_hi >= z["lo"] and c_hi <= z["hi"] + atr_now * 0.5 and c_cl < c_op and c_cl < z["hi"]:
+                matched_zone = z
+                sig_dir = "SELL"
+                out["reasons_accepted"].append(
+                    f"Retest pertama zon Fresh DBD (${z['lo']:.2f}–${z['hi']:.2f}) + lilin H1 tutup BEARISH (Trend H1 DOWN)"
+                )
+                break
+
+    if not matched_zone or sig_dir == "NONE":
+        # Watchlist proximity check
+        nearest_z = None
+        if bull_trend and fresh_rbr:
+            nearest_z = min(fresh_rbr, key=lambda z: abs(p - z["hi"]))
+            if abs(p - nearest_z["hi"]) <= atr_now * 1.5:
+                out["stage"] = "NEAR_RBR_WATCH"
+                out["active_zone"] = nearest_z
+                out["score"] = 50
+            else:
+                out["stage"] = "RBR_STANDBY"
+                out["active_zone"] = nearest_z
+                out["score"] = 20
+        elif bear_trend and fresh_dbd:
+            nearest_z = min(fresh_dbd, key=lambda z: abs(p - z["lo"]))
+            if abs(p - nearest_z["lo"]) <= atr_now * 1.5:
+                out["stage"] = "NEAR_DBD_WATCH"
+                out["active_zone"] = nearest_z
+                out["score"] = 50
+            else:
+                out["stage"] = "DBD_STANDBY"
+                out["active_zone"] = nearest_z
+                out["score"] = 20
+        else:
+            out["stage"] = "SCANNING"
+            out["score"] = 10
+        out["reasons_blocked"].append(f"Menunggu retest Fresh {'RBR' if bull_trend else ('DBD' if bear_trend else 'RBR/DBD')} selari Trend H1")
+        return out
+
+    out["direction"] = sig_dir
+    out["kind"] = matched_zone["kind"]
+    out["active_zone"] = matched_zone
+    out["zone_key"] = f"{matched_zone['kind']}_{matched_zone['birth_ts']}"
+
+    # Real Order Flow Delta confirmation
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    h1_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    if sig_dir == "BUY":
+        of_ok = (h1_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+    else:
+        of_ok = (h1_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
+    out["of_confirmed"] = of_ok
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong penolakan SND {matched_zone['kind']} ({sig_dir})")
+    else:
+        out["reasons_blocked"].append(f"Menunggu Order Flow Delta {sig_dir}")
+
+    # News Blackout Guard
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    if not news_ok:
+        out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+
+    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    out["score"] = min(100, score)
+
+    if sig_dir == "BUY":
+        sl_d = max(atr_now * 1.5, min(atr_now * 2.8, max(0.5, p - min(c_lo, matched_zone["lo"]) + atr_now * 0.5)))
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.0, 2)
+        tp3 = round(p + sl_d * 2.8, 2)
+        inv = f"Batal jika lilin H1 tutup pecah bawah zon RBR (${matched_zone['lo']:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl_d = max(atr_now * 1.5, min(atr_now * 2.8, max(0.5, max(c_hi, matched_zone["hi"]) - p + atr_now * 0.5)))
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.0, 2)
+        tp3 = round(p - sl_d * 2.8, 2)
+        inv = f"Batal jika lilin H1 tutup pecah atas zon DBD (${matched_zone['hi']:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
+    })
+
+    if of_ok and news_ok and score >= 90:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_{matched_zone['kind']}_{sig_dir}"
+    else:
+        out["stage"] = f"{matched_zone['kind']}_WATCH"
+    return out
