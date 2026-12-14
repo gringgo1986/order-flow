@@ -3254,12 +3254,14 @@ class App {
       const sSig = String(snd.signal || 'WAIT').toUpperCase();
       const sStg = String(snd.stage || 'SCANNING');
       const az = snd.active_zone || null;
-      let sTxt = sStg === 'NEAR_RBR_WATCH' && az ? `NEAR RBR ($${Number(az.hi || 0).toFixed(0)})`
+      const lTag = snd.liq_tag ? `+${snd.liq_tag}` : '';
+      let sTxt = sStg === 'NO_LIQUIDITY_FILTER' ? 'BLOCKED (NO LIQ)'
+        : (sStg === 'NEAR_RBR_WATCH' && az ? `NEAR RBR ($${Number(az.hi || 0).toFixed(0)})`
         : (sStg === 'NEAR_DBD_WATCH' && az ? `NEAR DBD ($${Number(az.lo || 0).toFixed(0)})`
-        : ((snd.fresh_rbr_count || snd.fresh_dbd_count) ? `${snd.fresh_rbr_count || 0} RBR / ${snd.fresh_dbd_count || 0} DBD` : 'SCANNING'));
-      let sCol = (sStg === 'NEAR_RBR_WATCH' || sStg === 'NEAR_DBD_WATCH') ? '#facc15' : '#94a3b8';
+        : ((snd.fresh_rbr_count || snd.fresh_dbd_count) ? `${snd.fresh_rbr_count || 0} RBR / ${snd.fresh_dbd_count || 0} DBD` : 'SCANNING')));
+      let sCol = sStg === 'NO_LIQUIDITY_FILTER' ? '#f59e0b' : ((sStg === 'NEAR_RBR_WATCH' || sStg === 'NEAR_DBD_WATCH') ? '#facc15' : '#94a3b8');
       if (sSig === 'BUY' || sSig === 'SELL') {
-        sTxt = `${sSig} ${snd.kind || (sSig === 'BUY' ? 'RBR' : 'DBD')} (${snd.score || 95})`;
+        sTxt = `${sSig} ${snd.kind || (sSig === 'BUY' ? 'RBR' : 'DBD')}${lTag} (${snd.score || 95})`;
         sCol = sSig === 'BUY' ? '#00e676' : '#ff5252';
       }
       setHud('hudSndRbrDbd', sTxt, sCol);
