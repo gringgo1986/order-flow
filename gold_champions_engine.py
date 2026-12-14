@@ -1241,3 +1241,183 @@ def evaluate_snd_rbr_dbd_continuation(
     else:
         out["stage"] = f"{matched_zone['kind']}_WATCH"
     return out
+
+
+# ─── CHAMPION #7: MARUBOZU DISPLACEMENT + ORDER BLOCK MOMENTUM RIDE (H1) ─────
+
+def evaluate_marubozu_ob_ride(
+    h1_closed: List[Dict[str, Any]],
+    live_price: float,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    ⚡ MARUBOZU DISPLACEMENT + ORDER BLOCK MOMENTUM RIDE (H1 — MOB-6 Winner, v164.0):
+      - 2-Year Full (17,500 real 1H bars, Cashflow 60%@TP1): 53 trades (~2/mo) | WR 56.6% | PF 1.48 | +3,390p (+8.39R) | Max DD 6.06R
+      - 30% OOS                                            : 16 trades         | WR 62.5% | PF 1.45 | +1,180p (+6.46R) | Max DD 3.34R | Sharpe 1.31
+      - Logic: Closed H1 Marubozu (body/range >= 78%, body >= 1.6x ATR) immediately launching off an opposing Order Block candle,
+        breaking 10-bar High/Low (BOS) with H1 EMA50/200 Trend + Order Flow Delta + News Blackout guard.
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or 0.0), 2)
+
+    out: Dict[str, Any] = {
+        "engine": "MARUBOZU OB RIDE (H1)",
+        "signal": "WAIT",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "bar_key": "",
+        "h1_trend": "NEUTRAL",
+        "h1_atr14": 0.0,
+        "body_ratio": 0.0,
+        "body_atr_mult": 0.0,
+        "ob_high": 0.0,
+        "ob_low": 0.0,
+        "bos_level": 0.0,
+        "of_confirmed": False,
+        "score": 0,
+        "entry": 0.0,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "invalidation_rule": "",
+        "cashflow_plan": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if p <= 100.0 or len(h1_closed) < 60:
+        out["reasons_blocked"].append("Memuatkan lilin tertutup H1 (min 60 bar)...")
+        return out
+
+    closes = [float(b["close"]) for b in h1_closed]
+    e50 = _ema_series(closes, min(50, len(closes)))[-1]
+    e200 = _ema_series(closes, min(200, len(closes)))[-1]
+    atrs = _atr_series(h1_closed, 14)
+    atr_now = max(2.0, atrs[-1])
+
+    cur = h1_closed[-1]
+    prev = h1_closed[-2]
+    c_op = float(cur["open"])
+    c_hi = float(cur["high"])
+    c_lo = float(cur["low"])
+    c_cl = float(cur["close"])
+    p_op = float(prev["open"])
+    p_hi = float(prev["high"])
+    p_lo = float(prev["low"])
+    p_cl = float(prev["close"])
+
+    rng = max(0.01, c_hi - c_lo)
+    body = c_cl - c_op
+    body_ratio = round(abs(body) / rng, 3)
+    body_atr_mult = round(abs(body) / atr_now, 2)
+
+    bull_trend = c_cl > e200 and e50 > e200
+    bear_trend = c_cl < e200 and e50 < e200
+    h1_trend = "BULLISH" if bull_trend else ("BEARISH" if bear_trend else "NEUTRAL")
+
+    hi10 = max(float(x["high"]) for x in h1_closed[-11:-1])
+    lo10 = min(float(x["low"]) for x in h1_closed[-11:-1])
+
+    out["h1_trend"] = h1_trend
+    out["h1_atr14"] = round(atr_now, 2)
+    out["body_ratio"] = body_ratio
+    out["body_atr_mult"] = body_atr_mult
+    out["ob_high"] = round(p_hi, 2)
+    out["ob_low"] = round(p_lo, 2)
+
+    is_maru = (body_ratio >= 0.78) and (body_atr_mult >= 1.60)
+    sig_dir = "NONE"
+
+    if is_maru and body > 0 and p_cl < p_op and c_cl > hi10 and bull_trend:
+        sig_dir = "BUY"
+        out["bos_level"] = round(hi10, 2)
+        out["reasons_accepted"].append(
+            f"H1 Bullish Marubozu ({int(body_ratio * 100)}% body, {body_atr_mult:.1f}x ATR) dari Bearish OB (${p_lo:.2f}–${p_hi:.2f}) + BOS > ${hi10:.2f}"
+        )
+    elif is_maru and body < 0 and p_cl > p_op and c_cl < lo10 and bear_trend:
+        sig_dir = "SELL"
+        out["bos_level"] = round(lo10, 2)
+        out["reasons_accepted"].append(
+            f"H1 Bearish Marubozu ({int(body_ratio * 100)}% body, {body_atr_mult:.1f}x ATR) dari Bullish OB (${p_lo:.2f}–${p_hi:.2f}) + BOS < ${lo10:.2f}"
+        )
+    else:
+        if body_ratio >= 0.65 and body_atr_mult >= 1.15:
+            out["stage"] = "DISPLACEMENT_BUILDING"
+            out["score"] = 45
+        else:
+            out["stage"] = "SCANNING"
+            out["score"] = 15
+        out["reasons_blocked"].append(
+            f"Menunggu H1 Marubozu (≥78% body & ≥1.6x ATR) + OB Lawan + 10-Bar BOS (semasa: {int(body_ratio * 100)}% / {body_atr_mult:.1f}x)"
+        )
+        return out
+
+    out["direction"] = sig_dir
+    bar_ts = int(float(cur.get("time", int(now)) or int(now)))
+    out["bar_key"] = f"MOB_{sig_dir}_{bar_ts}"
+
+    # Real Order Flow Delta confirmation
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    h1_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    if sig_dir == "BUY":
+        of_ok = (h1_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)
+    else:
+        of_ok = (h1_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st)
+    out["of_confirmed"] = of_ok
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow SAH menyokong letupan Marubozu {sig_dir}")
+    else:
+        out["reasons_blocked"].append(f"Menunggu Order Flow Delta {sig_dir}")
+
+    # News Blackout Guard
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    if not news_ok:
+        out["reasons_blocked"].append(f"Engine 7 News Blackout aktif: {np7.get('active_event', 'USD High-Impact')}")
+
+    score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
+    out["score"] = min(100, score)
+
+    if sig_dir == "BUY":
+        sl_d = max(atr_now * 1.6, min(atr_now * 3.0, max(0.5, p - p_lo + atr_now * 0.3)))
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.0, 2)
+        tp3 = round(p + sl_d * 3.0, 2)
+        inv = f"Batal jika lilin H1 tutup pecah bawah Order Block (${p_lo:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl_d = max(atr_now * 1.6, min(atr_now * 3.0, max(0.5, p_hi - p + atr_now * 0.3)))
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.0, 2)
+        tp3 = round(p - sl_d * 3.0, 2)
+        inv = f"Batal jika lilin H1 tutup pecah atas Order Block (${p_hi:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 60% @ TP1 (${tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
+    })
+
+    if of_ok and news_ok and score >= 90:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_MARUBOZU_{sig_dir}"
+    else:
+        out["stage"] = "MARUBOZU_WATCH"
+    return out
