@@ -1708,6 +1708,14 @@ def swing_endpoint():
         "backtest_2yr": bt_rpt,
     }
 
+@app.get("/api/doji_origin")
+def doji_origin_endpoint():
+    """v157.0: DOJI ORIGIN 3-STEP ENGINE (M15 Doji Origin BOS -> M5 Doji Reject -> M1 BO Retrace)"""
+    return {
+        "status": "success",
+        "doji_origin_state": getattr(engine, "doji_origin_state", {}),
+    }
+
 @app.get("/api/chart_patterns")
 def chart_patterns_endpoint():
     """v151.0: Institutional Chart Patterns (Double Top M / Double Bottom W / Quasimodo QM / H&S) + 2-Year Backtest"""
