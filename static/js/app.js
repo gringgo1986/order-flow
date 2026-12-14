@@ -7043,7 +7043,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         this._pushAutoTradeConfig({ filter_mode: selSideFilter.value });
         const v = selSideFilter.value;
         this.showToast(v === 'SNIPER'
-          ? '💎 Auto-Trade MT5: Mod SNIPER S++ (6-Kunci Zero-Float • SL 35p • Auto-BE +30p)'
+          ? '💎 Auto-Trade MT5: Mod SNIPER S++ (6-Kunci Institusi • SL Adaptif 45-55p • Auto-BE +50p)'
           : (v === 'A_PLUS'
             ? '⭐ Auto-Trade MT5: Mod A_PLUS (SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
             : '🎯 Auto-Trade MT5: Mod ALL (Semua Kategori Modul Aktif)'));
@@ -7090,7 +7090,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           : (nextM === 'AI_PRECISION'
             ? '🧠 Paparan Aplikasi: Signal AI PRECISION Sahaja (11-Enjin Institusi Gred A / A+ Premium)'
             : (nextM === 'SNIPER'
-              ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Zero-Float • SL 35p • BE +30p)'
+              ? '💎 Paparan Aplikasi: Signal SNIPER S++ Sahaja (6-Kunci Institusi • SL Adaptif 45-55p • BE +50p)'
               : (nextM === 'A_PLUS'
                 ? '⭐ Paparan Aplikasi: Signal A+ Sahaja (SWING / AI PRECISION / SNIPER S++ / 5-MODUL S+ / KONFLUENS A+ / BOOKMAP A+)'
                 : '📡 Paparan Aplikasi: Signal ALL (Semua Kategori Modul Dipaparkan)'))));
