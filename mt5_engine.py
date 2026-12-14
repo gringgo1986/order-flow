@@ -273,6 +273,18 @@ class OrderFlowEngine:
             "trend": "NEUTRAL", "adx14": 0.0, "bounce_ok": False, "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.vp_escape_h1_state: Dict[str, Any] = {
+            "engine": "VP VAH/VAL ESCAPE + MACD (H1)", "timeframe": "H1",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "trend": "NEUTRAL", "poc": 0.0, "val": 0.0, "vah": 0.0, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.vp_escape_h4_state: Dict[str, Any] = {
+            "engine": "VP VAH/VAL ESCAPE (H4)", "timeframe": "H4",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "trend": "NEUTRAL", "poc": 0.0, "val": 0.0, "vah": 0.0, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8305,6 +8317,81 @@ class OrderFlowEngine:
             except Exception:
                 pass
 
+        # 4s. v169.0 CHAMPIONS #10 & #11: ATR EXPANSION + VOLUME PROFILE VAH/VAL ESCAPE (+ MACD ON H1)
+        for _vp_tf, _vp_bars, _vp_attr, _vp_last_attr, _vp_prefix, _vp_tier, _vp_stat in (
+            ("H1", h1_closed, "vp_escape_h1_state", "_last_vpe_h1_key", "vpe1_", "VP_ESCAPE_H1", "OOS WR 59.6% / PF 1.66 + MACD"),
+            ("H4", h4_closed, "vp_escape_h4_state", "_last_vpe_h4_key", "vpe4_", "VP_ESCAPE_H4", "PF 1.66 / SHARPE 1.47 / +8044p"),
+        ):
+            try:
+                _v_st = gold_champ_eng.evaluate_vp_atr_escape(
+                    bars_closed=_vp_bars,
+                    live_price=p,
+                    timeframe=_vp_tf,
+                    footprint_intel=self.footprint_intel,
+                    ofi_state=getattr(self, "ofi_state", None),
+                    news_protection=getattr(self, "news_protection_state", None),
+                    now_ts=now,
+                )
+                setattr(self, _vp_attr, _v_st)
+                _v_act = str(_v_st.get("signal", "WAIT") or "WAIT").upper()
+                _v_bk = str(_v_st.get("bar_key", "") or "")
+                _v_ent = round(float(_v_st.get("entry", p) or p), 2)
+                _v_sl = round(float(_v_st.get("sl", 0.0) or 0.0), 2)
+                _v_tp1 = round(float(_v_st.get("tp1", 0.0) or 0.0), 2)
+                _v_tp2 = round(float(_v_st.get("tp2", 0.0) or 0.0), 2)
+                _v_tp3 = round(float(_v_st.get("tp3", 0.0) or 0.0), 2)
+                _last_vbk = str(getattr(self, _vp_last_attr, "") or "")
+                # Strictly 1 signal per unique Volume Profile VAH/VAL Escape candle!
+                if _v_act in ("BUY", "SELL") and _v_sl > 100.0 and _v_tp2 > 100.0 and _v_bk and (_v_bk != _last_vbk):
+                    has_open_v = any(
+                        (not s.get("is_closed"))
+                        and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                        and (str(s.get("id", "")).startswith(_vp_prefix) or str(s.get("module_tier", "")).upper() == _vp_tier)
+                        for s in self.bookmap_signals
+                    )
+                    if not has_open_v:
+                        setattr(self, _vp_last_attr, _v_bk)
+                        _v_risk = max(3.0, abs(_v_ent - _v_sl))
+                        _v_sl_pips = round(float(_v_st.get("sl_pips", _v_risk * 10.0) or (_v_risk * 10.0)), 1)
+                        _v_s = 1.0 if _v_act == "BUY" else -1.0
+                        _v_sc = int(_v_st.get("score", 95) or 95)
+                        _b_lbl = f"VAH ${float(_v_st.get('vah', 0.0)):.1f}" if _v_act == "BUY" else f"VAL ${float(_v_st.get('val', 0.0)):.1f}"
+                        _poc_lbl = f"POC ${float(_v_st.get('poc', 0.0)):.1f}"
+                        _v_sig = {
+                            "id": f"{_vp_prefix}{now_ms}",
+                            "timestamp": int(now),
+                            "type": f"📊 [VP ESCAPE {_vp_tf}] PECAH {_b_lbl} • {_poc_lbl} ({_v_sc}/100)",
+                            "trigger": f"VP ESCAPE {_vp_tf} ({_vp_stat}) • SL {int(_v_sl_pips)}p • 60% @ TP1 + BE",
+                            "direction": _v_act,
+                            "price": _v_ent,
+                            "sl": _v_sl,
+                            "initial_sl": _v_sl,
+                            "sl_pips": _v_sl_pips,
+                            "tp1": _v_tp1,
+                            "tp2": _v_tp2,
+                            "tp3": _v_tp3,
+                            "tp4": round(_v_ent + _v_s * _v_risk * 4.0, 2),
+                            "tp5": round(_v_ent + _v_s * _v_risk * 5.0, 2),
+                            "zone": f"VP ESCAPE {_vp_tf} | {_b_lbl} | {_poc_lbl}",
+                            "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if _v_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                            "badge": f"📊 [VP {_vp_tf} {_v_act}]",
+                            "module_tier": _vp_tier,
+                            "confidence": _v_sc,
+                            "rr_ratio": float(_v_st.get("rr", 2.0) or 2.0),
+                            "active_strategy_name": str(_v_st.get("engine", f"VP VAH/VAL ESCAPE ({_vp_tf})") or f"VP VAH/VAL ESCAPE ({_vp_tf})"),
+                            "invalidation_conditions": str(_v_st.get("invalidation_rule", "") or ""),
+                            "cashflow_mode": True,
+                            "cashflow_plan": str(_v_st.get("cashflow_plan", "") or ""),
+                            "is_swing": True,
+                            "status": "ACTIVE",
+                            "_lbl_clean": True,
+                        }
+                        self.bookmap_signals.append(_v_sig)
+                        if len(self.bookmap_signals) > 500:
+                            self.bookmap_signals.pop(0)
+            except Exception:
+                pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -8687,11 +8774,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -9882,6 +9969,8 @@ class OrderFlowEngine:
             "marubozu_ob_state": getattr(self, "marubozu_ob_state", {}),
             "ma_fractal_h1_state": getattr(self, "ma_fractal_h1_state", {}),
             "ma_fractal_h4_state": getattr(self, "ma_fractal_h4_state", {}),
+            "vp_escape_h1_state": getattr(self, "vp_escape_h1_state", {}),
+            "vp_escape_h4_state": getattr(self, "vp_escape_h4_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
