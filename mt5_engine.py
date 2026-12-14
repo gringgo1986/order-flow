@@ -261,6 +261,18 @@ class OrderFlowEngine:
             "h1_trend": "NEUTRAL", "body_ratio": 0.0, "body_atr_mult": 0.0, "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.ma_fractal_h1_state: Dict[str, Any] = {
+            "engine": "MA FRACTAL BREAK (H1)", "timeframe": "H1",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "trend": "NEUTRAL", "adx14": 0.0, "bounce_ok": False, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
+        self.ma_fractal_h4_state: Dict[str, Any] = {
+            "engine": "MA FRACTAL BREAK (H4)", "timeframe": "H4",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "trend": "NEUTRAL", "adx14": 0.0, "bounce_ok": False, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8219,6 +8231,80 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4r. v168.0 CHAMPIONS #8 & #9: MA BOUNCE + BILL WILLIAMS FRACTAL BREAK (H1 Sharpe 2.25 & H4 Sharpe 2.68!)
+        for _maf_tf, _maf_bars, _maf_attr, _maf_last_attr, _maf_prefix, _maf_tier, _maf_icon, _maf_stat in (
+            ("H1", h1_closed, "ma_fractal_h1_state", "_last_maf_h1_key", "maf1_", "MA_FRACTAL_H1", "🌀", "SHARPE 2.25 / OOS PF 1.72"),
+            ("H4", h4_closed, "ma_fractal_h4_state", "_last_maf_h4_key", "maf4_", "MA_FRACTAL_H4", "🦅", "SHARPE 2.68 / PF 1.69"),
+        ):
+            try:
+                _m_st = gold_champ_eng.evaluate_ma_fractal_break(
+                    bars_closed=_maf_bars,
+                    live_price=p,
+                    timeframe=_maf_tf,
+                    footprint_intel=self.footprint_intel,
+                    ofi_state=getattr(self, "ofi_state", None),
+                    news_protection=getattr(self, "news_protection_state", None),
+                    now_ts=now,
+                )
+                setattr(self, _maf_attr, _m_st)
+                _m_act = str(_m_st.get("signal", "WAIT") or "WAIT").upper()
+                _m_fk = str(_m_st.get("fractal_key", "") or "")
+                _m_ent = round(float(_m_st.get("entry", p) or p), 2)
+                _m_sl = round(float(_m_st.get("sl", 0.0) or 0.0), 2)
+                _m_tp1 = round(float(_m_st.get("tp1", 0.0) or 0.0), 2)
+                _m_tp2 = round(float(_m_st.get("tp2", 0.0) or 0.0), 2)
+                _m_tp3 = round(float(_m_st.get("tp3", 0.0) or 0.0), 2)
+                _last_fk = str(getattr(self, _maf_last_attr, "") or "")
+                # Strictly 1 signal per unique broken Bill Williams Fractal!
+                if _m_act in ("BUY", "SELL") and _m_sl > 100.0 and _m_tp2 > 100.0 and _m_fk and (_m_fk != _last_fk):
+                    has_open_m = any(
+                        (not s.get("is_closed"))
+                        and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                        and (str(s.get("id", "")).startswith(_maf_prefix) or str(s.get("module_tier", "")).upper() == _maf_tier)
+                        for s in self.bookmap_signals
+                    )
+                    if not has_open_m:
+                        setattr(self, _maf_last_attr, _m_fk)
+                        _m_risk = max(3.0, abs(_m_ent - _m_sl))
+                        _m_sl_pips = round(float(_m_st.get("sl_pips", _m_risk * 10.0) or (_m_risk * 10.0)), 1)
+                        _m_s = 1.0 if _m_act == "BUY" else -1.0
+                        _m_sc = int(_m_st.get("score", 95) or 95)
+                        _f_lvl = float(_m_st.get("fractal_high" if _m_act == "BUY" else "fractal_low", _m_ent) or _m_ent)
+                        _m_sig = {
+                            "id": f"{_maf_prefix}{now_ms}",
+                            "timestamp": int(now),
+                            "type": f"{_maf_icon} [MA FRACTAL {_maf_tf}] EMA BOUNCE + FRAKTAL ${_f_lvl:.1f} ({_m_sc}/100)",
+                            "trigger": f"MA FRACTAL {_maf_tf} ({_maf_stat}) • SL {int(_m_sl_pips)}p • 60% @ TP1 + BE",
+                            "direction": _m_act,
+                            "price": _m_ent,
+                            "sl": _m_sl,
+                            "initial_sl": _m_sl,
+                            "sl_pips": _m_sl_pips,
+                            "tp1": _m_tp1,
+                            "tp2": _m_tp2,
+                            "tp3": _m_tp3,
+                            "tp4": round(_m_ent + _m_s * _m_risk * 4.0, 2),
+                            "tp5": round(_m_ent + _m_s * _m_risk * 5.0, 2),
+                            "zone": f"MA FRACTAL {_maf_tf} | FRAKTAL ${_f_lvl:.1f}",
+                            "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if _m_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                            "badge": f"{_maf_icon} [MA-FRAC {_maf_tf} {_m_act}]",
+                            "module_tier": _maf_tier,
+                            "confidence": _m_sc,
+                            "rr_ratio": float(_m_st.get("rr", 2.0) or 2.0),
+                            "active_strategy_name": f"MA FRACTAL BREAK ({_maf_tf})",
+                            "invalidation_conditions": str(_m_st.get("invalidation_rule", "") or ""),
+                            "cashflow_mode": True,
+                            "cashflow_plan": str(_m_st.get("cashflow_plan", "") or ""),
+                            "is_swing": True,
+                            "status": "ACTIVE",
+                            "_lbl_clean": True,
+                        }
+                        self.bookmap_signals.append(_m_sig)
+                        if len(self.bookmap_signals) > 500:
+                            self.bookmap_signals.pop(0)
+            except Exception:
+                pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -8601,11 +8687,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -9794,6 +9880,8 @@ class OrderFlowEngine:
             "asian_box_breakout_state": getattr(self, "asian_box_breakout_state", {}),
             "snd_rbr_dbd_state": getattr(self, "snd_rbr_dbd_state", {}),
             "marubozu_ob_state": getattr(self, "marubozu_ob_state", {}),
+            "ma_fractal_h1_state": getattr(self, "ma_fractal_h1_state", {}),
+            "ma_fractal_h4_state": getattr(self, "ma_fractal_h4_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
