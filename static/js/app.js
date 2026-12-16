@@ -5001,14 +5001,14 @@ class App {
       if (btnTog) btnTog.textContent = shouldExpand ? '▾ Lipat' : '▸ Buka Kalkulator';
     }
     // v175.0: Show Engine 7 Blackout Tier + Live Spread in Card 1 Freeze Status
-    const elFreeze = document.getElementById('newsFreezeStatus');
-    if (elFreeze) {
+    const elFreezeV175 = document.getElementById('newsFreezeStatus');
+    if (elFreezeV175) {
       const spVal = Number(mn.spread_live || (this.lastState && this.lastState.spread) || 0.5).toFixed(2);
       const neTier = (mn.next_event && mn.next_event.tier === 'MEGA') ? '±30m MEGA' : '±15m HIGH';
-      elFreeze.textContent = mn.is_active
+      elFreezeV175.textContent = mn.is_active
         ? `🚨 ENGINE 7 BLACKOUT AKTIF (${neTier}) • Spread Live: $${spVal}`
         : `🛡️ Engine 7 Blackout: Bersedia (${neTier}) • Spread Live: $${spVal}`;
-      elFreeze.style.color = mn.is_active ? '#f87171' : '#34d399';
+      elFreezeV175.style.color = mn.is_active ? '#f87171' : '#34d399';
     }
     if (elAccAvg) {
       elAccAvg.textContent = Number(acc.avg_move_pips || 0) > 0 ? `±${acc.avg_move_pips} pips / acara` : 'Belum ada data';
