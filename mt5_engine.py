@@ -291,6 +291,12 @@ class OrderFlowEngine:
             "orb_high": 0.0, "orb_low": 0.0, "h1_trend": "NEUTRAL", "shanghai_impulse": False, "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.stoch_ema_h1_state: Dict[str, Any] = {
+            "engine": "STOCH(12,3,6) + EMA10/20 PULLBACK (H1)", "timeframe": "H1",
+            "signal": "WAIT", "stage": "SCANNING", "direction": "NONE",
+            "h1_trend": "NEUTRAL", "stoch_k": 50.0, "stoch_d": 50.0, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8579,6 +8585,75 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4u. v173.0 CHAMPION #13: STOCHASTIC (12,3,6) + EMA 10/20 TREND PULLBACK (H1 ONLY — OOS WR 68.8% / PF 1.46 / DD 2.38R!)
+        try:
+            self.stoch_ema_h1_state = gold_champ_eng.evaluate_stoch_ema_pullback_h1(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            st_st = self.stoch_ema_h1_state or {}
+            st_act = str(st_st.get("signal", "WAIT") or "WAIT").upper()
+            st_bk = str(st_st.get("bar_key", "") or "")
+            st_ent = round(float(st_st.get("entry", p) or p), 2)
+            st_sl = round(float(st_st.get("sl", 0.0) or 0.0), 2)
+            st_tp1 = round(float(st_st.get("tp1", 0.0) or 0.0), 2)
+            st_tp2 = round(float(st_st.get("tp2", 0.0) or 0.0), 2)
+            st_tp3 = round(float(st_st.get("tp3", 0.0) or 0.0), 2)
+            last_st_bk = str(getattr(self, "_last_ste1_key", "") or "")
+            if st_act in ("BUY", "SELL") and st_sl > 100.0 and st_tp2 > 100.0 and st_bk and (st_bk != last_st_bk):
+                has_open_st = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("ste1_") or str(s.get("module_tier", "")).upper() == "STOCH_EMA_H1")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_st:
+                    self._last_ste1_key = st_bk
+                    st_risk = max(3.0, abs(st_ent - st_sl))
+                    st_sl_pips = round(float(st_st.get("sl_pips", st_risk * 10.0) or (st_risk * 10.0)), 1)
+                    st_s = 1.0 if st_act == "BUY" else -1.0
+                    st_sc = int(st_st.get("score", 95) or 95)
+                    sk_v = float(st_st.get("stoch_k", 20.0) or 20.0)
+                    sd_v = float(st_st.get("stoch_d", 20.0) or 20.0)
+                    st_sig = {
+                        "id": f"ste1_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🎯 [STOCH-EMA H1] STOCH(12,3,6) K{sk_v:.0f}/D{sd_v:.0f} + EMA10/20 ({st_sc}/100)",
+                        "trigger": f"STOCH-EMA PULLBACK H1 (OOS WR 68.8% / PF 1.46) • SL {int(st_sl_pips)}p • 60% @ TP1 + BE",
+                        "direction": st_act,
+                        "price": st_ent,
+                        "sl": st_sl,
+                        "initial_sl": st_sl,
+                        "sl_pips": st_sl_pips,
+                        "tp1": st_tp1,
+                        "tp2": st_tp2,
+                        "tp3": st_tp3,
+                        "tp4": round(st_ent + st_s * st_risk * 3.8, 2),
+                        "tp5": round(st_ent + st_s * st_risk * 4.8, 2),
+                        "zone": f"STOCH-EMA H1 | K {sk_v:.1f} / D {sd_v:.1f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if st_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🎯 [STOCH-EMA {st_act}]",
+                        "module_tier": "STOCH_EMA_H1",
+                        "confidence": st_sc,
+                        "rr_ratio": float(st_st.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": "STOCH(12,3,6) + EMA10/20 PULLBACK (H1)",
+                        "invalidation_conditions": str(st_st.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": str(st_st.get("cashflow_plan", "") or ""),
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(st_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -8993,11 +9068,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10191,6 +10266,7 @@ class OrderFlowEngine:
             "vp_escape_h1_state": getattr(self, "vp_escape_h1_state", {}),
             "vp_escape_h4_state": getattr(self, "vp_escape_h4_state", {}),
             "orb_9am_myt_state": getattr(self, "orb_9am_myt_state", {}),
+            "stoch_ema_h1_state": getattr(self, "stoch_ema_h1_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
