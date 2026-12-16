@@ -1618,6 +1618,8 @@ def macro_news_endpoint(refresh: int = 0):
         "status": "success",
         "news_shield": shield,
         "macro_news": mn,
+        "macro_yields": getattr(engine, "macro_yields_state", {}),
+        "session_dst": __import__("gold_champions_engine").get_session_dst_info(),
     }
 
 @app.get("/api/precision")
