@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=177.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=178.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -296,6 +296,7 @@
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">MA Fractal: <b id="hudMaFractal" style="color:#cbd5e1;">SCANNING</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">VP Escape: <b id="hudVpEscape" style="color:#cbd5e1;">IN VA</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Stoch-EMA H1: <b id="hudStochEma" style="color:#cbd5e1;">SCAN</b></span>
+          <span id="hudSopMtfWrap" title="SOP GRINGGO MTF: H1/H4 Arah -> M15 Retest -> M5 Bookmap/Footprint/DOM -> News/Spread Gate" style="background:rgba(15,23,42,0.95); border:1px solid #eab308; border-radius:4px; padding:1px 6px; color:#fde047;">🛡️ SOP MTF: <b id="hudSopMtf" style="color:#cbd5e1;">H1✗ M15✗ M5-OF✗</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Footprint/CVD: <b id="hudFootprint" style="color:#cbd5e1;">--</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">News/Vol: <b id="hudNews" style="color:#34d399;">SAFE</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">DXY/10Y: <b id="hudMacroYields" style="color:#cbd5e1;">--</b></span>
@@ -1165,10 +1166,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=177.0"></script>
-  <script src="/static/js/footprint.js?v=177.0"></script>
-  <script src="/static/js/dom.js?v=177.0"></script>
-  <script src="/static/js/app.js?v=177.0"></script>
+  <script src="/static/js/bookmap.js?v=178.0"></script>
+  <script src="/static/js/footprint.js?v=178.0"></script>
+  <script src="/static/js/dom.js?v=178.0"></script>
+  <script src="/static/js/app.js?v=178.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
