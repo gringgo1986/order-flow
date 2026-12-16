@@ -1184,10 +1184,10 @@ def validate_and_expire_signals(
         # v152.0..v169.0: Multi-Day Swing, CTA, Weekly, PDH/PDL, SND, Marubozu OB, MA Fractal & VP Escape H1/H4 signals use a 5-day (120h) lifecycle & H1 CHOCH-only check
         is_swing_sig = bool(
             sig.get("is_swing")
-            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_", "pdh_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_"))
+            or str(sig.get("id", "")).startswith(("swg_", "cta_", "wkb_", "pdh_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "ste1_"))
             or str(sig.get("module_tier", "")).upper() in (
                 "SWING_H4_H1", "CTA_SQUEEZE_H1", "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1",
-                "SND_RBR_DBD_H1", "MARUBOZU_OB_H1", "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4",
+                "SND_RBR_DBD_H1", "MARUBOZU_OB_H1", "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "STOCH_EMA_H1",
             )
         )
         # v161.0 + v172.0: Asian Box M30 & ORB 9AM MYT run across their full session (6h / 21600s lifecycle instead of 45m scalping expiry)
