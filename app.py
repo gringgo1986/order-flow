@@ -612,8 +612,8 @@ async def background_tick_stream():
         except Exception as e:
             print(f"[Loop Error] {e}")
 
-        # v133.8 Adaptive Idle Throttle: 0.55s silky stream when users online, 1.20s ultra-low-CPU idle when 0 users online!
-        await asyncio.sleep(0.55 if connected_clients else 1.20)
+        # v176.0 Smooth 24/7 Bookmap Cadence: 0.55s silky stream when users online, 0.80s dense background recording when 0 users online (prevents stretched heatmap bands on wakeup!)
+        await asyncio.sleep(0.55 if connected_clients else 0.80)
 
 # --- Authentication & Membership SaaS Endpoints ---
 
