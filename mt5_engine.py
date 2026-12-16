@@ -297,6 +297,14 @@ class OrderFlowEngine:
             "h1_trend": "NEUTRAL", "stoch_k": 50.0, "stoch_d": 50.0, "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.sop_gringgo_mtf_state: Dict[str, Any] = {
+            "strategy_name": "SOP GRINGGO MTF (H1→M15→M5)",
+            "signal": "NONE", "direction": "NONE", "stage": "SCANNING", "score": 0,
+            "l1_ok": False, "l2_ok": False, "l3_ok": False, "l4_ok": False,
+            "l1_detail": "MENUNGGU DATA", "l2_detail": "MENUNGGU", "l3_detail": "OF 0/3", "l4_detail": "SAFE",
+            "of_hits": 0, "of_tags": [], "hud_summary": "H1✗ M15✗ M5-OF✗ (0/3)",
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8715,6 +8723,82 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # v178.0 CHAMPION #13: SOP GRINGGO MTF (H1/H4 Arah -> M15 Struktur -> M5 Order Flow Bookmap/Footprint/DOM)
+        try:
+            self.sop_gringgo_mtf_state = gold_champ_eng.evaluate_sop_gringgo_mtf(
+                h4_closed=h4_closed,
+                h1_closed=h1_closed,
+                m15_closed=m15_closed,
+                m5_closed=m5_closed,
+                live_price=p,
+                snr_levels=getattr(self, "snr_levels", None),
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                live_vwap=float(self.current_vwap or 0.0),
+                utc_ts=now,
+            )
+            sop_st = self.sop_gringgo_mtf_state or {}
+            sop_act = str(sop_st.get("signal", "NONE") or "NONE").upper()
+            sop_bk = str(sop_st.get("bar_key", "") or "")
+            sop_ent = round(float(sop_st.get("entry", p) or p), 2)
+            sop_sl = round(float(sop_st.get("sl", 0.0) or 0.0), 2)
+            sop_tp1 = round(float(sop_st.get("tp1", 0.0) or 0.0), 2)
+            sop_tp2 = round(float(sop_st.get("tp2", 0.0) or 0.0), 2)
+            sop_tp3 = round(float(sop_st.get("tp3", 0.0) or 0.0), 2)
+            last_sop_bk = str(getattr(self, "_last_sopmtf_key", "") or "")
+            if sop_act in ("BUY", "SELL") and sop_sl > 100.0 and sop_tp2 > 100.0 and sop_bk and (sop_bk != last_sop_bk):
+                has_open_sop = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("sopmtf_") or str(s.get("module_tier", "")).upper() == "SOP_GRINGGO_MTF")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_sop:
+                    self._last_sopmtf_key = sop_bk
+                    sop_risk = max(3.0, abs(sop_ent - sop_sl))
+                    sop_sl_pips = round(float(sop_st.get("sl_pips", sop_risk * 10.0) or (sop_risk * 10.0)), 1)
+                    sop_s = 1.0 if sop_act == "BUY" else -1.0
+                    sop_sc = int(sop_st.get("score", 90) or 90)
+                    of_tags_s = " ".join(sop_st.get("of_tags") or []) or "OF✓"
+                    snr_tag_s = str(sop_st.get("snr_tag") or "ZON H1")
+                    sop_sig = {
+                        "id": f"sopmtf_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🛡️ [SOP GRINGGO MTF] H1→M15→M5 {sop_act} ({of_tags_s} • {sop_sc}/100)",
+                        "trigger": f"SOP 4-LANGKAH SAH: {sop_st.get('l1_detail', 'H1✓')} | {sop_st.get('l2_detail', 'M15✓')} | {sop_st.get('l3_detail', 'M5 OF✓')} • SL {int(sop_sl_pips)}p • 50% @ TP1 + BE",
+                        "direction": sop_act,
+                        "price": sop_ent,
+                        "sl": sop_sl,
+                        "initial_sl": sop_sl,
+                        "sl_pips": sop_sl_pips,
+                        "tp1": sop_tp1,
+                        "tp2": sop_tp2,
+                        "tp3": sop_tp3,
+                        "tp4": round(sop_ent + sop_s * sop_risk * 3.8, 2),
+                        "tp5": round(sop_ent + sop_s * sop_risk * 4.8, 2),
+                        "zone": f"SOP MTF | {snr_tag_s} • {of_tags_s}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sop_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🛡️ [SOP MTF {sop_act}]",
+                        "module_tier": "SOP_GRINGGO_MTF",
+                        "confidence": sop_sc,
+                        "rr_ratio": float(sop_st.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": "SOP GRINGGO MTF (H1→M15→M5)",
+                        "invalidation_conditions": str(sop_st.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": str(sop_st.get("cashflow_plan", "") or ""),
+                        "is_swing": False,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(sop_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9129,11 +9213,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -9413,8 +9497,8 @@ class OrderFlowEngine:
             return ("SNIPER S++" in t_str) or str(sig.get("id", "")).startswith("snp_")
         if filter_mode == "A_PLUS":
             if m_tier:
-                return m_tier in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+")
-            return ("SNIPER S++" in t_str) or ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str)
+                return m_tier in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+", "SOP_GRINGGO_MTF")
+            return ("SNIPER S++" in t_str) or ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str) or ("SOP GRINGGO MTF" in t_str)
         return True
 
     def _process_auto_trade_signals(self, p: float, now: float):
@@ -10328,6 +10412,7 @@ class OrderFlowEngine:
             "vp_escape_h4_state": getattr(self, "vp_escape_h4_state", {}),
             "orb_9am_myt_state": getattr(self, "orb_9am_myt_state", {}),
             "stoch_ema_h1_state": getattr(self, "stoch_ema_h1_state", {}),
+            "sop_gringgo_mtf_state": getattr(self, "sop_gringgo_mtf_state", {}),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
             "data_feed_badge": (
