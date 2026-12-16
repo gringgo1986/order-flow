@@ -305,6 +305,8 @@ class OrderFlowEngine:
         self._ff_high_impact_usd: List[Dict[str, Any]] = []
         self._ff_last_fetch_ts = 0.0
         self._ff_fetching = False
+        self._news_archive_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news_history_archive.json")
+        self._news_archive: Dict[str, Dict[str, Any]] = self._load_news_archive()
         self._price_10s_buffer: List[Dict[str, float]] = []
         self._last_news_block_log_time = 0.0
 
@@ -4647,6 +4649,42 @@ class OrderFlowEngine:
             "price_text": price_text,
         }
 
+    @staticmethod
+    def _news_archive_key(ev_ts: float, title: str) -> str:
+        return f"{int(round(float(ev_ts or 0.0)))}_{str(title or '').strip().lower()}"
+
+    def _load_news_archive(self) -> Dict[str, Dict[str, Any]]:
+        """v170.0: Load permanent cumulative archive of completed USD High-Impact news events."""
+        path = getattr(self, "_news_archive_file", "")
+        if not path or not os.path.exists(path):
+            return {}
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return {str(k): v for k, v in data.items() if isinstance(v, dict) and float(v.get("ts", 0) or 0) > 0}
+        except Exception as e:
+            print(f"[NewsArchive v170.0] Load warning: {e}")
+        return {}
+
+    def _save_news_archive(self) -> None:
+        """v170.0: Persist cumulative completed USD High-Impact news archive to disk (max 500 events)."""
+        path = getattr(self, "_news_archive_file", "")
+        arc = getattr(self, "_news_archive", None)
+        if not path or not isinstance(arc, dict):
+            return
+        try:
+            if len(arc) > 500:
+                sorted_items = sorted(arc.items(), key=lambda kv: float(kv[1].get("ts", 0) or 0))[-500:]
+                arc = dict(sorted_items)
+                self._news_archive = arc
+            tmp = f"{path}.tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(arc, f, ensure_ascii=False, indent=2)
+            os.replace(tmp, path)
+        except Exception as e:
+            print(f"[NewsArchive v170.0] Save warning: {e}")
+
     def _evaluate_macro_news_engine(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
         v134.1 Institutional XAUUSD Macro News Engine — 100% REAL Forex Factory Feed + 3-Layer BUY/SELL Analysis + Real Pips Audit:
@@ -4949,6 +4987,68 @@ class OrderFlowEngine:
                     min_abs_diff = abs(int(item["diff_sec"]))
                     nearest_ev = item
 
+        # v170.0 Permanent Cumulative News Archive:
+        # 1) Lock & save every newly completed & audited USD High-Impact event from the current week
+        archive = getattr(self, "_news_archive", None)
+        if archive is None:
+            archive = self._load_news_archive()
+            self._news_archive = archive
+        current_keys = set()
+        archive_dirty = False
+        for item in schedule_out:
+            k = self._news_archive_key(item.get("ts", 0.0), item.get("title", ""))
+            current_keys.add(k)
+            if item.get("status") == "DONE" and isinstance(item.get("audit"), dict) and item["audit"].get("audited"):
+                prev_rec = archive.get(k)
+                snap = dict(item)
+                snap["archived"] = True
+                if (
+                    prev_rec is None
+                    or prev_rec.get("audit", {}).get("pips_text") != snap["audit"].get("pips_text")
+                    or prev_rec.get("audit", {}).get("verdict") != snap["audit"].get("verdict")
+                ):
+                    archive[k] = snap
+                    archive_dirty = True
+        if archive_dirty:
+            self._save_news_archive()
+
+        # 2) Merge all archived past completed events (from previous weeks) into schedule_out & cumulative accuracy
+        archived_merged_count = 0
+        for k, rec in archive.items():
+            if k in current_keys:
+                continue
+            ev_ts_a = float(rec.get("ts", 0.0) or 0.0)
+            if ev_ts_a <= 0 or ev_ts_a >= now_ts - 1800.0:
+                continue
+            a_item = dict(rec)
+            diff_s = int(round(ev_ts_a - now_ts))
+            a_item["status"] = "DONE"
+            a_item["countdown_text"] = "Selesai"
+            a_item["is_today"] = False
+            a_item["diff_sec"] = diff_s
+            a_item["diff_mins"] = int(round(diff_s / 60.0))
+            a_item["archived"] = True
+            schedule_out.append(a_item)
+            archived_merged_count += 1
+            a_aud = a_item.get("audit") or {}
+            if a_aud.get("audited"):
+                v_code = a_aud.get("verdict")
+                if v_code == "BETUL":
+                    audit_correct += 1
+                elif v_code == "SALAH":
+                    audit_wrong += 1
+                elif v_code == "NEUTRAL_MOVE":
+                    audit_flat += 1
+                pk = int(a_aud.get("peak_pips", 0) or 0)
+                ts_key = int(ev_ts_a)
+                if ts_key not in seen_ts_moves or pk > seen_ts_moves[ts_key]:
+                    seen_ts_moves[ts_key] = pk
+                if pk > max_move_pips:
+                    max_move_pips = pk
+                    max_move_title = str(a_item.get("title", "USD News"))
+
+        schedule_out.sort(key=lambda x: float(x.get("ts", 0.0) or 0.0))
+
         if nearest_ev is None and schedule_out:
             nearest_ev = schedule_out[-1]
 
@@ -5125,6 +5225,7 @@ class OrderFlowEngine:
             "updated_myt": f"{now_myt.strftime('%d %b %Y')}, {now_myt.strftime('%I:%M:%S %p').lstrip('0')} MYT",
             "timezone": "MYT (UTC+8)",
             "total_week_high": len(schedule_out),
+            "archived_count": archived_merged_count,
             "today_count": today_count,
             "upcoming_count": upcoming_count,
             "status_phase": next_status,
