@@ -2566,3 +2566,297 @@ def evaluate_stoch_ema_pullback_h1(
     else:
         out["stage"] = f"STE1_{sig_dir}_WATCH"
     return out
+
+
+# ─── CHAMPION #13 (v178.0): SOP GRINGGO MTF (H1/H4 ARAH -> M15 STRUKTUR -> M5 ORDER FLOW) ───
+
+def evaluate_sop_gringgo_mtf(
+    h4_closed: List[Dict[str, Any]],
+    h1_closed: List[Dict[str, Any]],
+    m15_closed: List[Dict[str, Any]],
+    m5_closed: List[Dict[str, Any]],
+    live_price: float,
+    snr_levels: Optional[List[Dict[str, Any]]] = None,
+    bookmap_intel: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    live_vwap: float = 0.0,
+    utc_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v178.0 SOP GRINGGO MTF — Standard Operating Procedure Rasmi Berdasarkan Kajian Ketepatan Semua Modul:
+      Langkah 1 (H1/H4 Arah & Zon Utama): Trend H1 (EMA20/EMA50) + tidak lawan trend H4 kuat + zon nilai (SNR H1/H4 atau EMA/VWAP).
+      Langkah 2 (M15 Struktur & Pullback): Pullback/retest ke EMA20 M15 atau zon nilai + lilin pengesahan/rejection, tanpa overextended (<=2.2x ATR).
+      Langkah 3 (M5 Order Flow Sniper): >= 2 daripada 3 pengesahan real-time (Bookmap Bank Wall, Footprint/OFI Delta, DOM Imbalance >=53%).
+      Langkah 4 (Risiko & News Gate): Engine 7 News SAFE + Spread normal (<= $0.85) + SL/TP Dinamik (1.0R / 2.0R / 3.0R).
+    """
+    now = float(utc_ts if utc_ts is not None else time.time())
+    p = round(float(live_price or 0.0), 2)
+    out: Dict[str, Any] = {
+        "strategy_name": "SOP GRINGGO MTF (H1→M15→M5)",
+        "signal": "NONE",
+        "direction": "NONE",
+        "stage": "SCANNING",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "bar_key": "",
+        "l1_ok": False,
+        "l2_ok": False,
+        "l3_ok": False,
+        "l4_ok": False,
+        "l1_detail": "MENUNGGU DATA",
+        "l2_detail": "MENUNGGU",
+        "l3_detail": "OF 0/3",
+        "l4_detail": "SAFE",
+        "of_hits": 0,
+        "of_tags": [],
+        "snr_tag": "",
+        "h1_trend": "NEUTRAL",
+        "h4_trend": "NEUTRAL",
+        "hud_summary": "L1✗ MENUNGGU DATA",
+        "invalidation_rule": "",
+        "cashflow_plan": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+    }
+
+    if (not h1_closed) or len(h1_closed) < 55 or (not m15_closed) or len(m15_closed) < 25 or p <= 100.0:
+        out["reasons_blocked"].append("Data lilin H1/M15 belum mencukupi untuk SOP GRINGGO MTF")
+        return out
+
+    # ── LANGKAH 1: H1/H4 ARAH & ZON UTAMA (35 mata) ──
+    h1_cl = [float(b["close"]) for b in h1_closed]
+    h1_e20 = _ema_series(h1_cl, 20)[-1]
+    h1_e50 = _ema_series(h1_cl, 50)[-1]
+    atr_h1 = max(2.5, _atr_series(h1_closed, 14)[-1])
+
+    h1_dir = "NONE"
+    if h1_e20 > h1_e50 and p >= h1_e50 - atr_h1 * 0.35:
+        h1_dir = "BUY"
+        out["h1_trend"] = "BULLISH"
+    elif h1_e20 < h1_e50 and p <= h1_e50 + atr_h1 * 0.35:
+        h1_dir = "SELL"
+        out["h1_trend"] = "BEARISH"
+    else:
+        out["h1_trend"] = "SIDEWAY"
+
+    h4_trend = "NEUTRAL"
+    if h4_closed and len(h4_closed) >= 50:
+        h4_cl = [float(b["close"]) for b in h4_closed]
+        h4_e20 = _ema_series(h4_cl, 20)[-1]
+        h4_e50 = _ema_series(h4_cl, 50)[-1]
+        if h4_e20 > h4_e50 and h4_cl[-1] > h4_e50:
+            h4_trend = "BULLISH"
+        elif h4_e20 < h4_e50 and h4_cl[-1] < h4_e50:
+            h4_trend = "BEARISH"
+    out["h4_trend"] = h4_trend
+
+    # Semak zon SNR H1/H4 terdekat
+    near_snr_tag = ""
+    near_snr_dist = 999.0
+    if isinstance(snr_levels, list):
+        for lv in snr_levels:
+            try:
+                lv_p = float(lv.get("price", 0.0) or 0.0)
+                if lv_p <= 100.0:
+                    continue
+                tf_lbl = str(lv.get("tf", lv.get("timeframe", "")) or "").upper()
+                kind = str(lv.get("type", lv.get("role", "")) or "").upper()
+                if not any(t in tf_lbl for t in ("H1", "H4", "H8", "D1")):
+                    continue
+                d_abs = abs(p - lv_p)
+                if h1_dir == "BUY" and any(k in kind for k in ("SUP", "RBS", "DEMAND")):
+                    if d_abs < near_snr_dist:
+                        near_snr_dist = d_abs
+                        near_snr_tag = f"{tf_lbl} {kind} ${lv_p:.2f}"
+                elif h1_dir == "SELL" and any(k in kind for k in ("RES", "SBR", "SUPPLY")):
+                    if d_abs < near_snr_dist:
+                        near_snr_dist = d_abs
+                        near_snr_tag = f"{tf_lbl} {kind} ${lv_p:.2f}"
+            except Exception:
+                continue
+
+    h4_conflict = (h1_dir == "BUY" and h4_trend == "BEARISH") or (h1_dir == "SELL" and h4_trend == "BULLISH")
+    at_snr_zone = bool(near_snr_tag and near_snr_dist <= atr_h1 * 1.45)
+    near_h1_val = (abs(p - h1_e20) <= atr_h1 * 1.5) or (live_vwap > 100.0 and abs(p - live_vwap) <= atr_h1 * 1.2)
+
+    l1_ok = (h1_dir in ("BUY", "SELL")) and ((not h4_conflict) or at_snr_zone) and (at_snr_zone or near_h1_val)
+    out["l1_ok"] = l1_ok
+    out["direction"] = h1_dir
+    out["snr_tag"] = near_snr_tag if at_snr_zone else f"H1 EMA20 ${h1_e20:.2f}"
+
+    if l1_ok:
+        out["l1_detail"] = f"H1 {out['h1_trend']}" + (f" + {near_snr_tag}" if at_snr_zone else " + ZON NILAI")
+        out["reasons_accepted"].append(f"L1 ✓ {out['l1_detail']} (H4: {h4_trend})")
+    else:
+        if h1_dir == "NONE":
+            out["l1_detail"] = "H1 SIDEWAY"
+            out["reasons_blocked"].append("L1 ✗ Trend H1 belum jelas (EMA20/EMA50 mendatar)")
+        elif h4_conflict and not at_snr_zone:
+            out["l1_detail"] = f"H1 LAWAN H4 ({h4_trend})"
+            out["reasons_blocked"].append(f"L1 ✗ H1 {out['h1_trend']} melawan H4 {h4_trend} tanpa zon SNR H1/H4")
+        else:
+            out["l1_detail"] = "JAUH DARI ZON H1"
+            out["reasons_blocked"].append("L1 ✗ Harga terlalu jauh dari zon nilai H1/SNR")
+
+    # ── LANGKAH 2: M15 STRUKTUR & PULLBACK (25 mata) ──
+    m15_cl = [float(b["close"]) for b in m15_closed]
+    m15_e20 = _ema_series(m15_cl, 20)[-1]
+    atr_m15 = max(1.8, _atr_series(m15_closed, 14)[-1])
+    c15 = m15_closed[-1]
+    c15_o = float(c15["open"])
+    c15_h = float(c15["high"])
+    c15_l = float(c15["low"])
+    c15_c = float(c15["close"])
+    c15_rng = max(0.01, c15_h - c15_l)
+    recent_m15 = m15_closed[-3:]
+
+    dist_m15_ema = abs(p - m15_e20)
+    not_overextended = dist_m15_ema <= atr_m15 * 2.2
+
+    l2_ok = False
+    if h1_dir == "BUY":
+        touched_pb = any(float(b["low"]) <= m15_e20 + atr_m15 * 0.65 for b in recent_m15) or at_snr_zone
+        lower_wick = (min(c15_o, c15_c) - c15_l) / c15_rng
+        confirm_c15 = (c15_c > c15_o) or (lower_wick >= 0.35 and c15_c >= c15_l + c15_rng * 0.52)
+        l2_ok = not_overextended and touched_pb and confirm_c15
+        if l2_ok:
+            out["l2_detail"] = "M15 RETEST + BULL CONFIRM"
+            out["reasons_accepted"].append(f"L2 ✓ M15 pullback bersih ke EMA20 (${m15_e20:.2f}) + lilin bullish/rejection")
+        else:
+            out["l2_detail"] = "OVEREXTENDED" if not not_overextended else ("TUNGGU PULLBACK M15" if not touched_pb else "TUNGGU LILIN M15 BULL")
+            out["reasons_blocked"].append(f"L2 ✗ {out['l2_detail']}")
+    elif h1_dir == "SELL":
+        touched_pb = any(float(b["high"]) >= m15_e20 - atr_m15 * 0.65 for b in recent_m15) or at_snr_zone
+        upper_wick = (c15_h - max(c15_o, c15_c)) / c15_rng
+        confirm_c15 = (c15_c < c15_o) or (upper_wick >= 0.35 and c15_c <= c15_h - c15_rng * 0.52)
+        l2_ok = not_overextended and touched_pb and confirm_c15
+        if l2_ok:
+            out["l2_detail"] = "M15 RETEST + BEAR CONFIRM"
+            out["reasons_accepted"].append(f"L2 ✓ M15 pullback bersih ke EMA20 (${m15_e20:.2f}) + lilin bearish/rejection")
+        else:
+            out["l2_detail"] = "OVEREXTENDED" if not not_overextended else ("TUNGGU PULLBACK M15" if not touched_pb else "TUNGGU LILIN M15 BEAR")
+            out["reasons_blocked"].append(f"L2 ✗ {out['l2_detail']}")
+    out["l2_ok"] = l2_ok
+
+    # ── LANGKAH 3: M5 ORDER FLOW — BOOKMAP + FOOTPRINT + DOM (30 mata, >= 2/3) ──
+    bm = bookmap_intel or {}
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+
+    bid_oz = float(bm.get("dom_bid_oz", 0.0) or 0.0)
+    ask_oz = float(bm.get("dom_ask_oz", 0.0) or 0.0)
+    tot_oz = max(0.01, bid_oz + ask_oz)
+    bid_pct = (bid_oz / tot_oz) * 100.0 if (bid_oz + ask_oz) > 0 else 50.0
+    ask_pct = 100.0 - bid_pct
+
+    bm_bias = str(bm.get("bias", bm.get("bookmap_bias", "")) or "").upper()
+    nb_wall = float(bm.get("nearest_bid_wall_lots", bm.get("bid_wall_lots", 0.0)) or 0.0)
+    na_wall = float(bm.get("nearest_ask_wall_lots", bm.get("ask_wall_lots", 0.0)) or 0.0)
+    fp_delta = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    m5_d = _bar_delta(m5_closed[-1]) if m5_closed else 0.0
+
+    of_tags: List[str] = []
+    if h1_dir == "BUY":
+        bm_ok = (nb_wall >= 15.0) or (bid_oz >= 18.0 and bid_oz > ask_oz) or ("BULL" in bm_bias or "BUY" in bm_bias)
+        fp_ok = (fp_delta > 0.20) or ("BUY" in ofi_st) or (m5_d > 0.0)
+        dom_ok = bid_pct >= 53.0
+    elif h1_dir == "SELL":
+        bm_ok = (na_wall >= 15.0) or (ask_oz >= 18.0 and ask_oz > bid_oz) or ("BEAR" in bm_bias or "SELL" in bm_bias)
+        fp_ok = (fp_delta < -0.20) or ("SELL" in ofi_st) or (m5_d < 0.0)
+        dom_ok = ask_pct >= 53.0
+    else:
+        bm_ok = fp_ok = dom_ok = False
+
+    if bm_ok:
+        of_tags.append("BM✓")
+    if fp_ok:
+        of_tags.append("FP✓")
+    if dom_ok:
+        of_tags.append("DOM✓")
+
+    of_hits = len(of_tags)
+    l3_ok = (h1_dir in ("BUY", "SELL")) and (of_hits >= 2)
+    out["of_hits"] = of_hits
+    out["of_tags"] = of_tags
+    out["l3_ok"] = l3_ok
+    out["l3_detail"] = f"M5 OF {of_hits}/3 ({' '.join(of_tags) if of_tags else 'NEUTRAL'})"
+    if l3_ok:
+        out["reasons_accepted"].append(f"L3 ✓ {out['l3_detail']} (Bid {bid_pct:.0f}% / Ask {ask_pct:.0f}%)")
+    else:
+        out["reasons_blocked"].append(f"L3 ✗ Menunggu ≥2/3 Order Flow M5 ({out['l3_detail']})")
+
+    # ── LANGKAH 4: KAWALAN RISIKO & NEWS GATE (10 mata) ──
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    sp_val = float(spread or 0.50)
+    spread_ok = sp_val <= 0.85
+    l4_ok = news_ok and spread_ok
+    out["l4_ok"] = l4_ok
+    if l4_ok:
+        out["l4_detail"] = f"SAFE (Sp ${sp_val:.2f})"
+        out["reasons_accepted"].append(f"L4 ✓ News SAFE & Spread normal (${sp_val:.2f})")
+    else:
+        out["l4_detail"] = "NEWS BLACKOUT" if not news_ok else f"SPREAD TINGGI (${sp_val:.2f})"
+        out["reasons_blocked"].append(f"L4 ✗ {out['l4_detail']}")
+
+    # Kira skor penuh 0-100
+    score = (35 if l1_ok else (15 if h1_dir in ("BUY", "SELL") else 0)) \
+          + (25 if l2_ok else 0) \
+          + (30 if of_hits >= 3 else (24 if of_hits == 2 else (10 if of_hits == 1 else 0))) \
+          + (10 if l4_ok else 0)
+    out["score"] = min(100, int(score))
+
+    # SL/TP Dinamik berdasarkan ATR M15 (45–95 pips)
+    sl_d = round(max(4.5, min(9.5, atr_m15 * 1.35)), 2)
+    if h1_dir == "BUY":
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.0, 2)
+        tp3 = round(p + sl_d * 3.0, 2)
+        inv = f"Batal jika M15 tutup di bawah SL ${sl:.2f} atau trend H1 bertukar BEARISH"
+    elif h1_dir == "SELL":
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.0, 2)
+        tp3 = round(p - sl_d * 3.0, 2)
+        inv = f"Batal jika M15 tutup di atas SL ${sl:.2f} atau trend H1 bertukar BULLISH"
+    else:
+        sl = tp1 = tp2 = tp3 = 0.0
+        inv = ""
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1) if sl > 0 else 0.0,
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 50% @ TP1 (${tp1:.2f} / +1.0R) → BE +5p → 50% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}" if sl > 0 else "",
+    })
+
+    m15_ts = int(float(c15.get("time", int(now)) or int(now)))
+    out["bar_key"] = f"SOPMTF_{h1_dir}_{m15_ts}" if h1_dir in ("BUY", "SELL") else ""
+
+    if l1_ok and l2_ok and l3_ok and l4_ok and out["score"] >= 85:
+        out["signal"] = h1_dir
+        out["stage"] = f"CONFIRMED_SOP_{h1_dir}"
+        out["hud_summary"] = f"⚡ {h1_dir} SAH ({out['score']}/100 • {' '.join(of_tags)})"
+    else:
+        t1 = "✓" if l1_ok else "✗"
+        t2 = "✓" if l2_ok else "✗"
+        t3 = "✓" if l3_ok else "✗"
+        out["stage"] = "SOP_READY_WAIT_OF" if (l1_ok and l2_ok and not l3_ok) else "SCANNING"
+        out["hud_summary"] = f"H1{t1} M15{t2} M5-OF{t3} ({of_hits}/3)"
+    return out
