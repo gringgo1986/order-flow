@@ -3088,7 +3088,7 @@ class OrderFlowEngine:
             }
             self.heatmap_history.append(snapshot)
             self._sync_to_cloud_db_if_needed(now)
-            max_hm = min(650, int(getattr(self, "max_heatmap_records", 650)))
+            max_hm = max(900, int(getattr(self, "max_heatmap_records", 900)))
             if len(self.heatmap_history) > max_hm:
                 self.heatmap_history = self.heatmap_history[-max_hm:]
         elif self.heatmap_history:
@@ -10280,7 +10280,7 @@ class OrderFlowEngine:
                     "mid_price": h_slice.get("mid_price", self.last_price or 3650.0),
                     "bids": {k: v for k, v in h_slice.get("bids", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0},
                     "asks": {k: v for k, v in h_slice.get("asks", {}).items() if float(v) >= 0.25 and abs(float(k) - (self.last_price or 3650.0)) <= 12.0}
-                } for h_slice in (self.heatmap_history[-320::2] if len(self.heatmap_history) > 160 else self.heatmap_history[-160:])]
+                } for h_slice in self.heatmap_history[-360:]]
                 if self.heatmap_history else []
             ) if initial else (
                 [{
