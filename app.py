@@ -1725,6 +1725,7 @@ def gold_champions_endpoint():
         "vp_escape_h1_state": getattr(engine, "vp_escape_h1_state", {}),
         "vp_escape_h4_state": getattr(engine, "vp_escape_h4_state", {}),
         "orb_9am_myt_state": getattr(engine, "orb_9am_myt_state", {}),
+        "stoch_ema_h1_state": getattr(engine, "stoch_ema_h1_state", {}),
     }
 
 @app.get("/api/doji_origin")
