@@ -3347,6 +3347,31 @@ class App {
       setHud('hudStochEma', stTxt, stCol);
     }
 
+    // v174.0: Honest Data Feed Badge + Live Macro DXY/US10Y + Auto-DST Session Clock
+    if (s.data_feed_badge) {
+      const dfEl = document.getElementById('txtDataFeedBadge');
+      const dfWrap = document.getElementById('dataFeedBadge');
+      if (dfEl) dfEl.textContent = `📡 ${s.data_feed_badge.label || 'SPOT + EXCH VOL'}`;
+      if (dfWrap && s.data_feed_badge.volume_type) {
+        dfWrap.title = `Sumber Data Telus: ${s.data_feed_badge.volume_type} (COMEX Verified: ${s.data_feed_badge.comex_verified ? 'YA' : 'TIDAK'})`;
+      }
+    }
+    const my = s.macro_yields || null;
+    if (my && my.data_ok && (my.dxy || my.us10y)) {
+      const dxyT = my.dxy ? `DXY ${Number(my.dxy).toFixed(2)} (${my.dxy_chg_pct >= 0 ? '+' : ''}${Number(my.dxy_chg_pct || 0).toFixed(2)}%)` : '';
+      const tnxT = my.us10y ? `10Y ${Number(my.us10y).toFixed(2)}%` : '';
+      const myCol = String(my.gold_bias || '').includes('BUY') || String(my.gold_bias || '').includes('BULLISH')
+        ? '#34d399'
+        : (String(my.gold_bias || '').includes('SELL') || String(my.gold_bias || '').includes('BEARISH') ? '#f87171' : '#cbd5e1');
+      setHud('hudMacroYields', [dxyT, tnxT].filter(Boolean).join(' • '), myCol);
+    } else {
+      setHud('hudMacroYields', 'LOADING...', '#94a3b8');
+    }
+    const dst = s.session_dst || null;
+    if (dst && dst.summary) {
+      setHud('hudSessionDst', `${dst.summary} (${dst.ny_time || '--'} NY)`, '#7dd3fc');
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
