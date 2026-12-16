@@ -1190,10 +1190,10 @@ def validate_and_expire_signals(
                 "SND_RBR_DBD_H1", "MARUBOZU_OB_H1", "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4",
             )
         )
-        # v161.0: Asian Box M30 Breakout runs across London/NY session (6h / 21600s lifecycle instead of 45m scalping expiry)
+        # v161.0 + v172.0: Asian Box M30 & ORB 9AM MYT run across their full session (6h / 21600s lifecycle instead of 45m scalping expiry)
         is_session_m30_sig = bool(
-            str(sig.get("id", "")).startswith("asb_")
-            or str(sig.get("module_tier", "")).upper() == "ASIAN_BOX_M30"
+            str(sig.get("id", "")).startswith(("asb_", "orb9_"))
+            or str(sig.get("module_tier", "")).upper() in ("ASIAN_BOX_M30", "ORB_9AM_MYT")
         )
         eff_max_stale = 432000.0 if is_swing_sig else (21600.0 if is_session_m30_sig else max_stale_age_sec)
 
