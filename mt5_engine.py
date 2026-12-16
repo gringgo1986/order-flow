@@ -8081,14 +8081,17 @@ class OrderFlowEngine:
             pdh_tp2 = round(float(pdh_st.get("tp2", 0.0) or 0.0), 2)
             pdh_tp3 = round(float(pdh_st.get("tp3", 0.0) or 0.0), 2)
             last_pdh_day = str(getattr(self, "_last_pdh_bo_day", "") or "")
-            # Strictly 1 elite PDH/PDL Daily Breakout signal per UTC trading day!
+            # Strictly 1 elite PDH/PDL Daily Breakout signal per UTC trading day (survives restarts via bookmap_signals check)!
             if pdh_act in ("BUY", "SELL") and pdh_sl > 100.0 and pdh_tp2 > 100.0 and pdh_day and (pdh_day != last_pdh_day):
-                has_open_pdh_same = any(
+                has_pdh_today = self._has_engine_signal_today(self.bookmap_signals, ("pdh_",), ("PDH_PDL_BREAKOUT_H1",), pdh_day)
+                has_open_pdh_same = has_pdh_today or any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
                     and (str(s.get("id", "")).startswith("pdh_") or str(s.get("module_tier", "")).upper() == "PDH_PDL_BREAKOUT_H1")
                     for s in self.bookmap_signals
                 )
+                if has_pdh_today:
+                    self._last_pdh_bo_day = pdh_day
                 if not has_open_pdh_same:
                     self._last_pdh_bo_day = pdh_day
                     pdh_risk = max(3.0, abs(pdh_ent - pdh_sl))
@@ -8151,14 +8154,17 @@ class OrderFlowEngine:
             asb_tp2 = round(float(asb_st.get("tp2", 0.0) or 0.0), 2)
             asb_tp3 = round(float(asb_st.get("tp3", 0.0) or 0.0), 2)
             last_asb_day = str(getattr(self, "_last_asian_bo_day", "") or "")
-            # Strictly 1 Asian Box Breakout signal per UTC trading day (London/NY 3PM–12AM MYT)!
+            # Strictly 1 Asian Box Breakout signal per UTC trading day (survives restarts via bookmap_signals check)!
             if asb_act in ("BUY", "SELL") and asb_sl > 100.0 and asb_tp2 > 100.0 and asb_day and (asb_day != last_asb_day):
-                has_open_asb_same = any(
+                has_asb_today = self._has_engine_signal_today(self.bookmap_signals, ("asb_",), ("ASIAN_BOX_M30",), asb_day)
+                has_open_asb_same = has_asb_today or any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
                     and (str(s.get("id", "")).startswith("asb_") or str(s.get("module_tier", "")).upper() == "ASIAN_BOX_M30")
                     for s in self.bookmap_signals
                 )
+                if has_asb_today:
+                    self._last_asian_bo_day = asb_day
                 if not has_open_asb_same:
                     self._last_asian_bo_day = asb_day
                     asb_risk = max(2.5, abs(asb_ent - asb_sl))
@@ -8668,14 +8674,46 @@ class OrderFlowEngine:
         if ft_changed:
             self._save_forward_test_journal()
 
+    @staticmethod
+    def _is_xauusd_weekend_closed(now_ts: float) -> bool:
+        """v171.0 Weekend Market-Closed Guard: Spot XAUUSD is closed Fri 21:00 UTC (Sat 5AM MYT) -> Sun 22:00 UTC (Mon 6AM MYT)."""
+        from datetime import timezone as _tz
+        dt = datetime.fromtimestamp(float(now_ts or time.time()), tz=_tz.utc)
+        wd = dt.weekday()  # 4=Fri, 5=Sat, 6=Sun
+        return (wd == 4 and dt.hour >= 21) or (wd == 5) or (wd == 6 and dt.hour < 22)
+
+    @staticmethod
+    def _has_engine_signal_today(signals: List[Dict[str, Any]], prefixes: tuple, tiers: tuple, utc_day_key: str) -> bool:
+        """v171.0 Restart-Safe 1-Signal/Day Guard: Checks historical bookmap_signals on the same UTC date."""
+        if not utc_day_key or not signals:
+            return False
+        from datetime import timezone as _tz
+        for s in signals:
+            sid = str(s.get("id", "") or "").lower()
+            stier = str(s.get("module_tier", "") or "").upper()
+            if not (sid.startswith(prefixes) or stier in tiers):
+                continue
+            ts_val = float(s.get("timestamp", 0) or 0)
+            if ts_val > 1e12:
+                ts_val /= 1000.0
+            if ts_val <= 0:
+                continue
+            if datetime.fromtimestamp(ts_val, tz=_tz.utc).strftime("%Y-%m-%d") == utc_day_key:
+                return True
+        return False
+
     def _evaluate_bookmap_signals(self) -> List[Dict[str, Any]]:
         """
-        v122.0 + v140.0 Master Signal Engine — STRICT 5-MODULE CROSS-VERIFICATION + Precision Sniper Engine + Phase 6 Validation:
+        v122.0 + v140.0 + v171.0 Master Signal Engine — STRICT 5-MODULE CROSS-VERIFICATION + Precision Sniper Engine + Phase 6 Validation + Weekend Guard:
         """
         now = time.time()
         now_ms = int(now * 1000)
         p = self.last_price if self.last_price > 0 else (self.current_bid if self.current_bid > 0 else 0.0)
         if p <= 100.0:
+            return self.bookmap_signals
+
+        # v171.0 Weekend Market-Closed Guard: Never generate dead signals when XAUUSD spot market is closed!
+        if self._is_xauusd_weekend_closed(now):
             return self.bookmap_signals
 
         # v140.0: Evaluate Real Bookmap/Footprint Intelligence & Multi-TF 100-Pt Precision Setup
