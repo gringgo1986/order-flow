@@ -236,6 +236,64 @@ def evaluate_cta_squeeze_breakout(
 
 # ─── CHAMPION #2: NY SILVER BULLET (13:00–16:00 UTC) FVG RETEST (M5) ─────────
 
+def _is_us_dst(dt_utc: datetime) -> bool:
+    """Exact pure-Python US DST check (2nd Sunday of March 07:00 UTC -> 1st Sunday of November 06:00 UTC)."""
+    y = dt_utc.year
+    # 2nd Sunday of March
+    mar1 = datetime(y, 3, 1, tzinfo=timezone.utc)
+    first_sun_mar = 1 + (6 - mar1.weekday()) % 7
+    dst_start = datetime(y, 3, first_sun_mar + 7, 7, 0, tzinfo=timezone.utc)
+    # 1st Sunday of November
+    nov1 = datetime(y, 11, 1, tzinfo=timezone.utc)
+    first_sun_nov = 1 + (6 - nov1.weekday()) % 7
+    dst_end = datetime(y, 11, first_sun_nov, 6, 0, tzinfo=timezone.utc)
+    return dst_start <= dt_utc < dst_end
+
+
+def _is_uk_dst(dt_utc: datetime) -> bool:
+    """Exact pure-Python UK/London DST check (last Sunday of March 01:00 UTC -> last Sunday of October 01:00 UTC)."""
+    y = dt_utc.year
+    mar31 = datetime(y, 3, 31, tzinfo=timezone.utc)
+    last_sun_mar = 31 - ((mar31.weekday() + 1) % 7)
+    dst_start = datetime(y, 3, last_sun_mar, 1, 0, tzinfo=timezone.utc)
+    oct31 = datetime(y, 10, 31, tzinfo=timezone.utc)
+    last_sun_oct = 31 - ((oct31.weekday() + 1) % 7)
+    dst_end = datetime(y, 10, last_sun_oct, 1, 0, tzinfo=timezone.utc)
+    return dst_start <= dt_utc < dst_end
+
+
+def get_session_dst_info(now_ts: Optional[float] = None) -> Dict[str, Any]:
+    """v174.0: Automatic DST-aware London & New York session clock & active window metadata."""
+    from datetime import timedelta as _td
+    now = float(now_ts or time.time())
+    dt_utc = datetime.fromtimestamp(now, tz=timezone.utc)
+    uk_dst = _is_uk_dst(dt_utc)
+    us_dst = _is_us_dst(dt_utc)
+    ldn_off = 1 if uk_dst else 0
+    ny_off = -4 if us_dst else -5
+    dt_ldn = dt_utc + _td(hours=ldn_off)
+    dt_ny = dt_utc + _td(hours=ny_off)
+    # NY Silver Bullet = 09:00–12:00 NY local (EDT: 13–16 UTC / 9PM–12AM MYT; EST: 14–17 UTC / 10PM–1AM MYT)
+    ny_sb_start_utc = 13 if us_dst else 14
+    ny_sb_end_utc = 16 if us_dst else 17
+    # London Open = 08:00 London local (BST: 07:00 UTC / 3PM MYT; GMT: 08:00 UTC / 4PM MYT)
+    ldn_open_utc = 7 if uk_dst else 8
+    return {
+        "uk_dst": uk_dst,
+        "us_dst": us_dst,
+        "london_tz": "BST" if uk_dst else "GMT",
+        "ny_tz": "EDT" if us_dst else "EST",
+        "london_time": dt_ldn.strftime("%H:%M"),
+        "ny_time": dt_ny.strftime("%H:%M"),
+        "london_open_utc": ldn_open_utc,
+        "ny_sb_start_utc": ny_sb_start_utc,
+        "ny_sb_end_utc": ny_sb_end_utc,
+        "ny_sb_myt_label": "9PM–12AM MYT (EDT)" if us_dst else "10PM–1AM MYT (EST)",
+        "asian_bo_myt_label": f"{(ldn_open_utc + 8) % 24}:00–{(ny_sb_end_utc + 8) % 24:02d}:00 MYT",
+        "summary": f"LDN {'BST' if uk_dst else 'GMT'} • NY {'EDT' if us_dst else 'EST'}",
+    }
+
+
 def evaluate_ny_silver_bullet(
     h1_closed: List[Dict[str, Any]],
     m5_closed: List[Dict[str, Any]],
@@ -248,14 +306,16 @@ def evaluate_ny_silver_bullet(
     now = float(now_ts or time.time())
     p = round(float(live_price or 0.0), 2)
     dt_utc = datetime.fromtimestamp(now, tz=timezone.utc)
-    in_window = (13 <= dt_utc.hour < 16)  # 13:00–16:00 UTC = 9:00 PM–12:00 AM MYT!
+    dst_info = get_session_dst_info(now)
+    sb_s, sb_e = int(dst_info["ny_sb_start_utc"]), int(dst_info["ny_sb_end_utc"])
+    in_window = (dt_utc.weekday() < 5) and (sb_s <= dt_utc.hour < sb_e)
 
     out: Dict[str, Any] = {
-        "engine": "NY SILVER BULLET (9PM–12AM MYT • M5 FVG)",
+        "engine": f"NY SILVER BULLET ({dst_info['ny_sb_myt_label']} • M5 FVG)",
         "signal": "WAIT",
         "stage": "STANDBY_OUTSIDE_NY" if not in_window else "SCANNING_NY_FVG",
         "in_window": in_window,
-        "window_label": "13:00–16:00 UTC (9:00 PM–12:00 AM MYT)",
+        "window_label": f"{sb_s:02d}:00–{sb_e:02d}:00 UTC ({dst_info['ny_sb_myt_label']})",
         "direction": "NONE",
         "h1_trend": "NEUTRAL",
         "active_fvg": None,
@@ -838,7 +898,9 @@ def evaluate_asian_box_breakout(
     p = round(float(live_price or 0.0), 2)
     dt_now = datetime.fromtimestamp(now, tz=timezone.utc)
     cur_day_key = dt_now.strftime("%Y-%m-%d")
-    in_window = (dt_now.weekday() < 5) and (7 <= dt_now.hour < 16)
+    dst_info = get_session_dst_info(now)
+    ldn_s, ny_e = int(dst_info["london_open_utc"]), int(dst_info["ny_sb_end_utc"])
+    in_window = (dt_now.weekday() < 5) and (ldn_s <= dt_now.hour < ny_e)
 
     out: Dict[str, Any] = {
         "engine": "ASIAN BOX BREAKOUT (3PM–12AM MYT • M30)",
