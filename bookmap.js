@@ -1162,6 +1162,16 @@ class BookmapRenderer {
       ? this._heatmapHistoryBuffer
       : (snapshot.heatmap || []);
 
+    // v177.0 Auto-Fit Bookmap Time Axis on M15/M30/H1+: Clamp visible span to actual available heatmap history (+8% pad) so left side is NEVER 75% empty black void!
+    if (effectiveHeatmap.length >= 4 && !this._userManualZoomed) {
+      const firstHmTs = Number(effectiveHeatmap[0].timestamp || 0);
+      const lastHmTs = Number(effectiveHeatmap[effectiveHeatmap.length - 1].timestamp || now);
+      const availSpanMs = Math.max(120000, (lastHmTs - firstHmTs) * 1.08);
+      if ((this.timeWindowMs || 180000) > availSpanMs && this.timeframe !== 'M1') {
+        this.timeWindowMs = Math.round(availSpanMs);
+      }
+    }
+
     // v140.0 Phase 1/3 Integrity Fix: ZERO synthetic Math.sin/Math.cos historical heatmap walls!
     // Only authentic recorded L2 resting liquidity snapshots are rendered on Bookmap.
     this._drawHeatmap(ctx, effectiveHeatmap, snapshot.order_book, now, snapshot.spoof_events || []);
