@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[ORB 9 PAGI') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE') || t.includes('[STOCH-EMA') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[ORB 9 PAGI') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE') || t.includes('[STOCH-EMA') || t.includes('[SOP GRINGGO') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3357,6 +3357,20 @@ class App {
       setHud('hudStochEma', stTxt, stCol);
     }
 
+    const sop = s.sop_gringgo_mtf_state || null;
+    if (sop) {
+      const sopSig = String(sop.signal || 'NONE').toUpperCase();
+      const sopSum = String(sop.hud_summary || 'H1✗ M15✗ M5-OF✗');
+      let sopCol = (sop.l1_ok && sop.l2_ok) ? '#facc15' : '#94a3b8';
+      if (sopSig === 'BUY') sopCol = '#00e676';
+      else if (sopSig === 'SELL') sopCol = '#ff5252';
+      setHud('hudSopMtf', sopSum, sopCol);
+      const sopWrap = document.getElementById('hudSopMtfWrap');
+      if (sopWrap) {
+        sopWrap.title = `SOP GRINGGO MTF (${sop.score || 0}/100)\nL1: ${sop.l1_detail || '-'}\nL2: ${sop.l2_detail || '-'}\nL3: ${sop.l3_detail || '-'}\nL4: ${sop.l4_detail || '-'}`;
+      }
+    }
+
     // v174.0: Honest Data Feed Badge + Live Macro DXY/US10Y + Auto-DST Session Clock
     if (s.data_feed_badge) {
       const dfEl = document.getElementById('txtDataFeedBadge');
@@ -6533,8 +6547,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
       idStrCf.startsWith('asb_') || idStrCf.startsWith('snd_') || idStrCf.startsWith('mob_') ||
       idStrCf.startsWith('maf1_') || idStrCf.startsWith('maf4_') || idStrCf.startsWith('vpe1_') ||
-      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('ste1_') || idStrCf.startsWith('aip_') ||
-      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('ste1_') || idStrCf.startsWith('sopmtf_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
     );
     const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
     const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
@@ -6622,6 +6636,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isVpeId = String(bs.id || '').startsWith('vpe1_') || String(bs.id || '').startsWith('vpe4_') || String(bs.module_tier || '').toUpperCase().startsWith('VP_ESCAPE_');
           const isOrb9Id = String(bs.id || '').startsWith('orb9_') || String(bs.module_tier || '').toUpperCase() === 'ORB_9AM_MYT';
           const isSte1Id = String(bs.id || '').startsWith('ste1_') || String(bs.module_tier || '').toUpperCase() === 'STOCH_EMA_H1';
+          const isSopMtfId = String(bs.id || '').startsWith('sopmtf_') || String(bs.module_tier || '').toUpperCase() === 'SOP_GRINGGO_MTF';
           const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
@@ -6660,6 +6675,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           } else if (isSte1Id) {
             if (!sigType || !sigType.includes('[STOCH-EMA')) {
               sigType = `🎯 [STOCH-EMA H1] ${bs.zone || 'STOCH(12,3,6) + EMA10/20'}`;
+            }
+          } else if (isSopMtfId) {
+            if (!sigType || !sigType.includes('[SOP GRINGGO')) {
+              sigType = `🛡️ [SOP GRINGGO MTF] ${bs.zone || 'H1→M15→M5'}`;
             }
           } else if (isCtaId) {
             if (!sigType || !sigType.includes('[CTA')) {
