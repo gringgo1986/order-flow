@@ -319,6 +319,17 @@ class OrderFlowEngine:
         self._ff_fetching = False
         self._news_archive_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), "news_history_archive.json")
         self._news_archive: Dict[str, Dict[str, Any]] = self._load_news_archive()
+        # v174.0: Live Macro DXY & US 10Y Treasury Yield tracker (non-blocking background refresh every 120s)
+        self.macro_yields_state: Dict[str, Any] = {
+            "dxy": None, "dxy_chg_pct": 0.0,
+            "us10y": None, "us10y_chg_pct": 0.0,
+            "gold_bias": "DATA UNAVAILABLE",
+            "source": "Yahoo Finance (Live DXY & US10Y)",
+            "data_ok": False,
+            "updated_utc_ms": 0,
+        }
+        self._macro_yields_last_fetch_ts = 0.0
+        self._macro_yields_fetching = False
         self._price_10s_buffer: List[Dict[str, float]] = []
         self._last_news_block_log_time = 0.0
 
@@ -4697,6 +4708,65 @@ class OrderFlowEngine:
         except Exception as e:
             print(f"[NewsArchive v170.0] Save warning: {e}")
 
+    def _fetch_macro_dxy_us10y_sync(self) -> bool:
+        """v174.0: Fetch genuine live DXY (DX-Y.NYB) & US 10Y Yield (^TNX) — zero fake data."""
+        self._macro_yields_fetching = True
+        self._macro_yields_last_fetch_ts = time.time()
+        try:
+            import urllib.request
+            import json as _json
+
+            def _q(sym: str):
+                url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}?interval=15m&range=1d"
+                req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (GringgoOrderflow/174.0)"})
+                with urllib.request.urlopen(req, timeout=6) as r:
+                    d = _json.loads(r.read().decode("utf-8", errors="ignore"))
+                meta = d["chart"]["result"][0]["meta"]
+                px = float(meta.get("regularMarketPrice") or 0.0)
+                pc = float(meta.get("chartPreviousClose") or meta.get("previousClose") or 0.0)
+                chg = round(((px - pc) / pc) * 100.0, 2) if (px > 0 and pc > 0) else 0.0
+                return (round(px, 3) if px > 0 else None), chg
+
+            dxy_p, dxy_c = _q("DX-Y.NYB")
+            tnx_p, tnx_c = _q("%5ETNX")
+            if dxy_p is None and tnx_p is None:
+                return False
+
+            if (dxy_c <= -0.15) and (tnx_c <= -0.15):
+                g_bias = "BULLISH GOLD (DXY & 10Y TURUN)"
+            elif (dxy_c >= 0.15) and (tnx_c >= 0.15):
+                g_bias = "BEARISH GOLD (DXY & 10Y NAIK)"
+            elif dxy_c <= -0.25:
+                g_bias = "CENDERUNG BUY (DXY LEMAH)"
+            elif dxy_c >= 0.25:
+                g_bias = "CENDERUNG SELL (DXY KUKUH)"
+            else:
+                g_bias = "NEUTRAL / BERCAMPUR"
+
+            self.macro_yields_state = {
+                "dxy": dxy_p,
+                "dxy_chg_pct": dxy_c,
+                "us10y": tnx_p,
+                "us10y_chg_pct": tnx_c,
+                "gold_bias": g_bias,
+                "source": "Yahoo Finance (Live DXY & US10Y)",
+                "data_ok": True,
+                "updated_utc_ms": int(time.time() * 1000),
+            }
+            return True
+        except Exception:
+            return False
+        finally:
+            self._macro_yields_fetching = False
+
+    def _trigger_macro_dxy_us10y_refresh_async(self):
+        now_ts = time.time()
+        if getattr(self, "_macro_yields_fetching", False) or (now_ts - float(getattr(self, "_macro_yields_last_fetch_ts", 0.0) or 0.0) < 120.0):
+            return
+        self._macro_yields_fetching = True
+        self._macro_yields_last_fetch_ts = now_ts
+        threading.Thread(target=self._fetch_macro_dxy_us10y_sync, daemon=True).start()
+
     def _evaluate_macro_news_engine(self, force_refresh: bool = False) -> Dict[str, Any]:
         """
         v134.1 Institutional XAUUSD Macro News Engine — 100% REAL Forex Factory Feed + 3-Layer BUY/SELL Analysis + Real Pips Audit:
@@ -4715,6 +4785,7 @@ class OrderFlowEngine:
             self._ensure_news_audit_bars(force_sync=True)
         else:
             self._trigger_ff_calendar_refresh_async()
+            self._trigger_macro_dxy_us10y_refresh_async()
             self._ensure_news_audit_bars(force_sync=False)
             cached = getattr(self, "_macro_news_ram_cache", None)
             if cached and (now_ts - cached.get("_ts", 0.0)) < 10.0:
@@ -10267,6 +10338,13 @@ class OrderFlowEngine:
             "vp_escape_h4_state": getattr(self, "vp_escape_h4_state", {}),
             "orb_9am_myt_state": getattr(self, "orb_9am_myt_state", {}),
             "stoch_ema_h1_state": getattr(self, "stoch_ema_h1_state", {}),
+            "macro_yields": getattr(self, "macro_yields_state", {}),
+            "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
+            "data_feed_badge": (
+                {"label": "MT5 BROKER FEED", "volume_type": "BROKER TICK VOL", "comex_verified": False}
+                if (getattr(self, "is_connected", False) and not getattr(self, "simulation_mode", True))
+                else {"label": "SPOT + EXCH VOL", "volume_type": "SWISSQUOTE SPOT • PAXG EXCHANGE VOL", "comex_verified": False}
+            ),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
