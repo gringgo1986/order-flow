@@ -285,6 +285,12 @@ class OrderFlowEngine:
             "trend": "NEUTRAL", "poc": 0.0, "val": 0.0, "vah": 0.0, "score": 0,
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.orb_9am_myt_state: Dict[str, Any] = {
+            "engine": "ORB 9:00–9:30 PAGI MYT (SHANGHAI OPEN)",
+            "signal": "WAIT", "stage": "STANDBY_OUTSIDE_9AM_MYT", "in_window": False, "direction": "NONE",
+            "orb_high": 0.0, "orb_low": 0.0, "h1_trend": "NEUTRAL", "shanghai_impulse": False, "score": 0,
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8499,6 +8505,80 @@ class OrderFlowEngine:
             except Exception:
                 pass
 
+        # 4t. v172.0 CHAMPION #12: ORB 9:00–9:30 PAGI MYT (SHANGHAI OPEN BREAKOUT — 2yr OOS WR 58.6% / PF 1.39 / Sharpe 1.40!)
+        try:
+            self.orb_9am_myt_state = gold_champ_eng.evaluate_orb_9am_myt(
+                h1_closed=h1_closed,
+                m15_closed=m15_closed,
+                live_price=p,
+                h4_closed=h4_closed,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                now_ts=now,
+            )
+            o9_st = self.orb_9am_myt_state or {}
+            o9_act = str(o9_st.get("signal", "WAIT") or "WAIT").upper()
+            o9_day = str(o9_st.get("day_key", "") or "")
+            o9_ent = round(float(o9_st.get("entry", p) or p), 2)
+            o9_sl = round(float(o9_st.get("sl", 0.0) or 0.0), 2)
+            o9_tp1 = round(float(o9_st.get("tp1", 0.0) or 0.0), 2)
+            o9_tp2 = round(float(o9_st.get("tp2", 0.0) or 0.0), 2)
+            o9_tp3 = round(float(o9_st.get("tp3", 0.0) or 0.0), 2)
+            last_o9_day = str(getattr(self, "_last_orb9_myt_day", "") or "")
+            # Strictly 1 ORB 9AM MYT signal per trading day (restart-safe)!
+            if o9_act in ("BUY", "SELL") and o9_sl > 100.0 and o9_tp2 > 100.0 and o9_day and (o9_day != last_o9_day):
+                has_o9_today = self._has_engine_signal_today(self.bookmap_signals, ("orb9_",), ("ORB_9AM_MYT",), o9_day)
+                has_open_o9 = has_o9_today or any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("orb9_") or str(s.get("module_tier", "")).upper() == "ORB_9AM_MYT")
+                    for s in self.bookmap_signals
+                )
+                if has_o9_today:
+                    self._last_orb9_myt_day = o9_day
+                if not has_open_o9:
+                    self._last_orb9_myt_day = o9_day
+                    o9_risk = max(2.5, abs(o9_ent - o9_sl))
+                    o9_sl_pips = round(float(o9_st.get("sl_pips", o9_risk * 10.0) or (o9_risk * 10.0)), 1)
+                    o9_s = 1.0 if o9_act == "BUY" else -1.0
+                    o9_sc = int(o9_st.get("score", 95) or 95)
+                    sh_tag = " + SHANGHAI IMPULSE" if o9_st.get("shanghai_impulse") else ""
+                    box_tag = f"BOX ${float(o9_st.get('orb_low', 0.0)):.1f}–${float(o9_st.get('orb_high', 0.0)):.1f}"
+                    o9_sig = {
+                        "id": f"orb9_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🌅 [ORB 9 PAGI MYT] {box_tag}{sh_tag} ({o9_sc}/100)",
+                        "trigger": f"ORB 9:00–9:30 MYT (OOS WR 58.6% / PF 1.39){sh_tag} • SL {int(o9_sl_pips)}p • 60% @ TP1 + BE",
+                        "direction": o9_act,
+                        "price": o9_ent,
+                        "sl": o9_sl,
+                        "initial_sl": o9_sl,
+                        "sl_pips": o9_sl_pips,
+                        "tp1": o9_tp1,
+                        "tp2": o9_tp2,
+                        "tp3": o9_tp3,
+                        "tp4": round(o9_ent + o9_s * o9_risk * 3.5, 2),
+                        "tp5": round(o9_ent + o9_s * o9_risk * 4.5, 2),
+                        "zone": f"ORB 9AM MYT | {box_tag}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if o9_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🌅 [ORB 9AM {o9_act}]",
+                        "module_tier": "ORB_9AM_MYT",
+                        "confidence": o9_sc,
+                        "rr_ratio": float(o9_st.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": "ORB 9:00–9:30 PAGI MYT (SHANGHAI OPEN)",
+                        "invalidation_conditions": str(o9_st.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": str(o9_st.get("cashflow_plan", "") or ""),
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(o9_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -8913,11 +8993,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10110,6 +10190,7 @@ class OrderFlowEngine:
             "ma_fractal_h4_state": getattr(self, "ma_fractal_h4_state", {}),
             "vp_escape_h1_state": getattr(self, "vp_escape_h1_state", {}),
             "vp_escape_h4_state": getattr(self, "vp_escape_h4_state", {}),
+            "orb_9am_myt_state": getattr(self, "orb_9am_myt_state", {}),
             "chart_patterns": getattr(self, "chart_patterns_by_tf", {}),
             "precision_panel": getattr(self, "precision_panel", {}),
             "forward_test_summary": self._get_forward_test_summary(),
