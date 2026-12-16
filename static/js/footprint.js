@@ -5575,13 +5575,11 @@ class FootprintRenderer {
 
     if (this.csShowLevels && window.getMasterBookmapSnrLevels) {
       const allMasterLvls = window.getMasterBookmapSnrLevels(snapshot.sessions || {}, lastPrice);
-      // Filter visible levels; when chart height is compact (dock open), keep the 4 closest SNR levels so badges NEVER pile up!
-      const maxSnrCount = mainChartH < 240 ? 6 : 8;
-      const visibleSnrs = allMasterLvls
-        .filter(lv => lv.price > 0 && pToY(lv.price) >= mainChartTop + 24 && pToY(lv.price) <= mainChartBottom - 12)
-        .sort((a, b) => Math.abs(a.price - lastPrice) - Math.abs(b.price - lastPrice))
-        .slice(0, maxSnrCount)
-        .sort((a, b) => b.price - a.price); // Top-to-bottom order for zero-collision badge stacking!
+      // v177.0 Clean Institutional SNR Cap: Show strictly max 2 nearest RES above + 2 nearest SUP below (max 4 total, zero H1/H4 pile-up!)
+      const inViewSnr = allMasterLvls.filter(lv => lv.price > 0 && pToY(lv.price) >= mainChartTop + 24 && pToY(lv.price) <= mainChartBottom - 12);
+      const nearRes = inViewSnr.filter(lv => lv.price >= lastPrice).sort((a, b) => a.price - b.price).slice(0, 2);
+      const nearSup = inViewSnr.filter(lv => lv.price < lastPrice).sort((a, b) => b.price - a.price).slice(0, 2);
+      const visibleSnrs = [...nearRes, ...nearSup].sort((a, b) => b.price - a.price);
 
       let lastTagBottomY = mainChartTop + 20;
       for (const lv of visibleSnrs) {
@@ -6495,30 +6493,38 @@ class FootprintRenderer {
           ctx.closePath();
           ctx.fill();
 
-          // Only render bulky text badge and SL/TP rays on the ACTIVE FOCUS signal
+          // v177.0 Clean Focus Signal Badge + True R:R + Zero-Overlap SL/TP placement
           if (isFocus) {
-            const badgeY = isBuy ? Math.min(mainChartBottom - 11, yLow + 17) : Math.max(mainChartTop + 14, yHigh - 17);
-            const badgeText = aPlusSignal.badge;
+            const pegW = Math.min(slotW * 3.2, 85);
+            const rawBadge = String(aPlusSignal.badge || '').trim();
+            const badgeText = rawBadge.length > 34 ? `${rawBadge.slice(0, 32)}…` : rawBadge;
+            const badgeY = isBuy ? Math.min(mainChartBottom - 12, yLow + 19) : Math.max(mainChartTop + 16, yHigh - 19);
 
-            ctx.font = 'bold 8.5px "Inter", sans-serif';
-            const btw = ctx.measureText(badgeText).width + 12;
-            const bth = 15;
-            const btx = Math.max(8, Math.min(chartW - btw - 8, cx - btw / 2));
+            ctx.font = 'bold 8px "Inter", sans-serif';
+            const btw = ctx.measureText(badgeText).width + 10;
+            const bth = 14;
+            // Anchor badge cleanly to the right of the candle (clamped inside chart) so live candles stay 100% unobstructed
+            const btx = Math.max(8, Math.min(chartW - btw - 8, cx + 10));
             const bty = badgeY - bth / 2;
 
-            ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.95)' : 'rgba(136, 19, 55, 0.95)';
+            ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.92)' : 'rgba(136, 19, 55, 0.92)';
             ctx.fillRect(btx, bty, btw, bth);
             ctx.strokeStyle = '#ffd60a';
-            ctx.lineWidth = 1.2;
+            ctx.lineWidth = 1.0;
             ctx.strokeRect(btx, bty, btw, bth);
 
             ctx.fillStyle = '#ffd60a';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(badgeText, btx + btw / 2, badgeY + 0.5);
-            const pegW = Math.min(slotW * 3.2, 85);
+
             const ySl = pToY(aPlusSignal.sl);
             const yTp = pToY(aPlusSignal.tp);
+            const sigEntry = Number(aPlusSignal.entry || aPlusSignal.price || candle.close || 0);
+            const slDistVal = Math.abs(sigEntry - Number(aPlusSignal.sl || 0));
+            const tpDistVal = Math.abs(Number(aPlusSignal.tp || 0) - sigEntry);
+            const exactRr = (slDistVal >= 0.25 && tpDistVal >= 0.25) ? (tpDistVal / slDistVal).toFixed(1) : (aPlusSignal.rr || 1.0);
+            const sigRightYs = Array.isArray(this._csRightLabelYs) ? this._csRightLabelYs : [];
 
             if (ySl >= mainChartTop && ySl <= mainChartBottom) {
               ctx.strokeStyle = '#ff3366';
@@ -6533,14 +6539,15 @@ class FootprintRenderer {
               ctx.font = 'bold 8px "JetBrains Mono", monospace';
               const slTw = ctx.measureText(slTxt).width + 8;
               const slBx = Math.max(8, Math.min(chartW - slTw - 6, cx + pegW));
+              const slY = this._csAllocRightLabelY ? this._csAllocRightLabelY(sigRightYs, ySl, false) : ySl;
               ctx.fillStyle = 'rgba(159, 18, 57, 0.94)';
-              ctx.fillRect(slBx, ySl - 6.5, slTw, 13);
+              ctx.fillRect(slBx, slY - 6.5, slTw, 13);
               ctx.strokeStyle = '#ff3366';
               ctx.lineWidth = 0.8;
-              ctx.strokeRect(slBx, ySl - 6.5, slTw, 13);
+              ctx.strokeRect(slBx, slY - 6.5, slTw, 13);
               ctx.fillStyle = '#ff8a80';
               ctx.textAlign = 'center';
-              ctx.fillText(slTxt, slBx + slTw / 2, ySl + 3);
+              ctx.fillText(slTxt, slBx + slTw / 2, slY + 3);
             }
 
             if (yTp >= mainChartTop && yTp <= mainChartBottom) {
@@ -6552,18 +6559,19 @@ class FootprintRenderer {
               ctx.lineTo(cx + pegW, yTp);
               ctx.stroke();
 
-              const tpTxt = `TP $${aPlusSignal.tp.toFixed(2)} [1:${aPlusSignal.rr || 2.5}]`;
+              const tpTxt = `TP1 $${aPlusSignal.tp.toFixed(2)} [1:${exactRr}]`;
               ctx.font = 'bold 8px "JetBrains Mono", monospace';
               const tpTw = ctx.measureText(tpTxt).width + 8;
               const tpBx = Math.max(8, Math.min(chartW - tpTw - 6, cx + pegW));
+              const tpY = this._csAllocRightLabelY ? this._csAllocRightLabelY(sigRightYs, yTp, true) : yTp;
               ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
-              ctx.fillRect(tpBx, yTp - 6.5, tpTw, 13);
+              ctx.fillRect(tpBx, tpY - 6.5, tpTw, 13);
               ctx.strokeStyle = '#00e676';
               ctx.lineWidth = 0.8;
-              ctx.strokeRect(tpBx, yTp - 6.5, tpTw, 13);
+              ctx.strokeRect(tpBx, tpY - 6.5, tpTw, 13);
               ctx.fillStyle = '#bbf7d0';
               ctx.textAlign = 'center';
-              ctx.fillText(tpTxt, tpBx + tpTw / 2, yTp + 3);
+              ctx.fillText(tpTxt, tpBx + tpTw / 2, tpY + 3);
             }
           }
           ctx.restore();
