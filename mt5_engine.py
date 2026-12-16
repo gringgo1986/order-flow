@@ -4612,44 +4612,16 @@ class OrderFlowEngine:
             peak_pips = max(up_pips, down_pips)
             dir_arrow = f"⚡ ▲+{up_pips}p / ▼-{down_pips}p"
 
-        # Grade prediction accuracy honestly (v140.6: >= 200 pips move in predicted direction counts as MENANG SPIKE!)
-        if pre_bias == "BUY":
-            if actual_dir == "BUY" or (net_pips > 0 and up_pips >= 25 and up_pips >= down_pips * 1.25):
-                verdict = "BETUL"
-                verdict_label = "✅ RAMAL BETUL"
-            elif up_pips >= 200:
-                verdict = "BETUL"
-                verdict_label = f"⚡ MENANG SPIKE (+{up_pips}p)"
-            elif actual_dir == "SELL" or (net_pips < 0 and down_pips >= 25 and down_pips >= up_pips * 1.25):
-                verdict = "SALAH"
-                verdict_label = "❌ RAMAL SALAH"
-            else:
-                verdict = "NEUTRAL_MOVE"
-                verdict_label = "⚠️ 2-HALA / FLAT"
-        elif pre_bias == "SELL":
-            if actual_dir == "SELL" or (net_pips < 0 and down_pips >= 25 and down_pips >= up_pips * 1.25):
-                verdict = "BETUL"
-                verdict_label = "✅ RAMAL BETUL"
-            elif down_pips >= 200:
-                verdict = "BETUL"
-                verdict_label = f"⚡ MENANG SPIKE (-{down_pips}p)"
-            elif actual_dir == "BUY" or (net_pips > 0 and up_pips >= 25 and up_pips >= down_pips * 1.25):
-                verdict = "SALAH"
-                verdict_label = "❌ RAMAL SALAH"
-            else:
-                verdict = "NEUTRAL_MOVE"
-                verdict_label = "⚠️ 2-HALA / FLAT"
+        # v175.0 Honest Factual Post-News Audit (Never grade priced-in Forecast vs Previous as fake WIN/LOSS!)
+        verdict = "INFO"
+        if actual_dir == "WHIPSAW" or (up_pips >= 100 and down_pips >= 100):
+            verdict_label = f"⚡ WHIPSAW 2-HALA (±{peak_pips}p)"
+        elif actual_dir == "BUY":
+            verdict_label = f"🟢 GERAK NAIK (+{up_pips}p)"
+        elif actual_dir == "SELL":
+            verdict_label = f"🔴 GERAK TURUN (-{down_pips}p)"
         else:
-            # Speech/Statement or Neutral Forecast==Prev: report actual market move honestly without fake win/loss
-            verdict = "INFO"
-            if actual_dir == "BUY":
-                verdict_label = "🟢 GERAK NAIK"
-            elif actual_dir == "SELL":
-                verdict_label = "🔴 GERAK TURUN"
-            elif actual_dir == "WHIPSAW":
-                verdict_label = "⚡ WHIPSAW 2-HALA"
-            else:
-                verdict_label = "⚪ MENDATAR"
+            verdict_label = "⚪ MENDATAR"
 
         win_tag = "60m" if elapsed_mins >= 60 else f"Live {elapsed_mins}m"
         net_sign = f"+{net_pips}" if net_pips > 0 else str(net_pips)
@@ -4887,26 +4859,26 @@ class OrderFlowEngine:
                     playbook_short = f"Actual < {forecast_str} → 🟢 BUY | Actual > {forecast_str} → 🔴 SELL"
                     if delta < 0:
                         pre_bias = "BUY"
-                        pre_label = "🟢 CENDERUNG BUY"
-                        pre_reason = f"Unjuran ({forecast_str}) lebih rendah daripada Sebelum ({previous_str}) — pasaran menjangka data USD perlahan (menyokong kenaikan Emas)."
+                        pre_label = "⚖️ PRICED-IN: USD LEMAH"
+                        pre_reason = f"Unjuran ({forecast_str}) < Sebelum ({previous_str}) — sudah priced-in; tunggu kejutan Actual vs Forecast."
                     elif delta > 0:
                         pre_bias = "SELL"
-                        pre_label = "🔴 CENDERUNG SELL"
-                        pre_reason = f"Unjuran ({forecast_str}) lebih tinggi daripada Sebelum ({previous_str}) — pasaran menjangka data USD kukuh (menekan harga Emas)."
+                        pre_label = "⚖️ PRICED-IN: USD KUKUH"
+                        pre_reason = f"Unjuran ({forecast_str}) > Sebelum ({previous_str}) — sudah priced-in; tunggu kejutan Actual vs Forecast."
                     else:
                         pre_bias = "NEUTRAL"
-                        pre_label = "⚪ SEIMBANG (SAMA)"
+                        pre_label = "⚪ SEIMBANG (TUNGGU ACTUAL)"
                         pre_reason = f"Unjuran ({forecast_str}) sama dengan Sebelum ({previous_str}). Tunggu kejutan angka Actual untuk arah sebenar."
                 else:  # INVERSE_UNEMP
                     playbook_short = f"Actual > {forecast_str} → 🟢 BUY | Actual < {forecast_str} → 🔴 SELL"
                     if delta > 0:
                         pre_bias = "BUY"
-                        pre_label = "🟢 CENDERUNG BUY"
-                        pre_reason = f"Unjuran pengangguran ({forecast_str}) naik daripada Sebelum ({previous_str}) — isyarat kelemahan buruh AS (menyokong Emas)."
+                        pre_label = "⚖️ PRICED-IN: USD LEMAH"
+                        pre_reason = f"Unjuran pengangguran ({forecast_str}) > Sebelum ({previous_str}) — sudah priced-in; tunggu kejutan Actual."
                     elif delta < 0:
                         pre_bias = "SELL"
-                        pre_label = "🔴 CENDERUNG SELL"
-                        pre_reason = f"Unjuran pengangguran ({forecast_str}) turun daripada Sebelum ({previous_str}) — pasaran buruh AS ketat (menekan Emas)."
+                        pre_label = "⚖️ PRICED-IN: USD KUKUH"
+                        pre_reason = f"Unjuran pengangguran ({forecast_str}) < Sebelum ({previous_str}) — sudah priced-in; tunggu kejutan Actual."
                     else:
                         pre_bias = "NEUTRAL"
                         pre_label = "⚪ SEIMBANG (SAMA)"
@@ -5257,19 +5229,19 @@ class OrderFlowEngine:
             of_label = "⚪ ORDERFLOW TENANG / MENANTI"
             of_desc = f"Gerakan 10m: {pips_10m:+d} pips (Julat {range_pips_10m}p) | DOM Bid {dom_buy_pct:.0f}% / Ask {dom_sell_pct:.0f}%."
 
-        # Overall Pre-News Consensus Summary for upcoming events
+        # v175.0 Honest Pre-News Consensus Summary (Forecast is Priced-In; Real Direction = Actual vs Forecast + DXY/10Y + Orderflow!)
         if buy_bias_score > sell_bias_score:
-            overall_bias = "BUY"
-            overall_label = "🟢 BIAS PRA-BERITA: CENDERUNG BUY"
-            overall_reason = f"Majoriti unjuran USD High-Impact minggu ini (skor {buy_bias_score} BUY vs {sell_bias_score} SELL) menyokong kenaikan XAUUSD jika Actual menepati unjuran."
+            overall_bias = "NEUTRAL"
+            overall_label = "⚖️ PRICED-IN: USD LEMAH — TUNGGU ACTUAL"
+            overall_reason = "Unjuran pasaran sudah priced-in. Jangan entry awal; arah sebenar ditentukan oleh kejutan Actual vs Forecast + DXY/10Y + Orderflow Live."
         elif sell_bias_score > buy_bias_score:
-            overall_bias = "SELL"
-            overall_label = "🔴 BIAS PRA-BERITA: CENDERUNG SELL"
-            overall_reason = f"Majoriti unjuran USD High-Impact minggu ini (skor {sell_bias_score} SELL vs {buy_bias_score} BUY) memberi tekanan jualan ke atas XAUUSD jika Actual menepati unjuran."
+            overall_bias = "NEUTRAL"
+            overall_label = "⚖️ PRICED-IN: USD KUKUH — TUNGGU ACTUAL"
+            overall_reason = "Unjuran pasaran sudah priced-in. Jangan entry awal; arah sebenar ditentukan oleh kejutan Actual vs Forecast + DXY/10Y + Orderflow Live."
         else:
             overall_bias = "NEUTRAL"
-            overall_label = "⚪ BIAS PRA-BERITA: SEIMBANG / TUNGGU ACTUAL"
-            overall_reason = "Unjuran USD High-Impact seimbang atau bersifat ucapan Fed. Arah sebenar XAUUSD bergantung pada kejutan Actual & pengesahan Orderflow."
+            overall_label = "⚖️ SEIMBANG — TUNGGU KEJUTAN ACTUAL"
+            overall_reason = "Unjuran USD High-Impact seimbang atau bersifat ucapan Fed. Arah sebenar XAUUSD bergantung pada kejutan Actual, DXY/10Y & pengesahan Orderflow."
 
         # Weekly Prediction Accuracy & Pips Scorecard
         audit_evaluated = audit_correct + audit_wrong
@@ -5323,6 +5295,8 @@ class OrderFlowEngine:
             "overall_label": overall_label,
             "overall_reason": overall_reason,
             "accuracy_summary": accuracy_summary,
+            "macro_yields": getattr(self, "macro_yields_state", {}),
+            "spread_live": round(float(self.spread or 0.50), 2),
             "orderflow_reaction": {
                 "code": of_code,
                 "label": of_label,
