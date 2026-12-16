@@ -1371,8 +1371,9 @@ class App {
         const body = document.getElementById('newsCalcBody');
         if (!body) return;
         const hidden = body.style.display === 'none';
+        this._newsCalcUserToggled = true;
         body.style.display = hidden ? 'block' : 'none';
-        btnToggleNewsCalc.textContent = hidden ? '▾ Lipat' : '▸ Buka';
+        btnToggleNewsCalc.textContent = hidden ? '▾ Lipat' : '▸ Buka Kalkulator';
       });
     }
     const btnSimLower = document.getElementById('btnSimLower');
@@ -4963,19 +4964,51 @@ class App {
     const elAccScore = document.getElementById('newsAccScore');
     const elAccAvg = document.getElementById('newsAccAvgPips');
     const elAccMax = document.getElementById('newsAccMaxPips');
+    const doneCountAll = schedule.filter((ev) => ev.status !== 'LIVE_WINDOW' && ev.status !== 'UPCOMING').length;
     if (elAccScore) {
-      const evCnt = Number(acc.evaluated || 0);
-      if (evCnt > 0) {
-        const wr = Number(acc.win_rate || 0);
-        elAccScore.textContent = `${acc.correct || 0} MENANG / ${acc.wrong || 0} KALAH (${wr.toFixed(0)}%)`;
-        elAccScore.style.color = wr >= 60 ? '#34d399' : (wr >= 45 ? '#fbbf24' : '#f87171');
-      } else if (Number(acc.audited_events || 0) > 0) {
-        elAccScore.textContent = `${acc.audited_events} Acara Diaudit`;
-        elAccScore.style.color = '#fbbf24';
+      const slotCnt = Number(acc.audited_events || 0);
+      if (doneCountAll > 0 || slotCnt > 0) {
+        elAccScore.textContent = `${doneCountAll} Acara (${slotCnt} Slot)`;
+        elAccScore.style.color = '#38bdf8';
       } else {
         elAccScore.textContent = 'Menanti berita selesai';
         elAccScore.style.color = '#94a3b8';
       }
+    }
+    // v175.0: Populate live DXY & US10Y Yield inside News Card 2
+    const elNewsMacro = document.getElementById('newsMacroYieldsBox');
+    const myNews = mn.macro_yields || (this.lastState && this.lastState.macro_yields) || null;
+    if (elNewsMacro) {
+      if (myNews && myNews.data_ok && (myNews.dxy || myNews.us10y)) {
+        const dTxt = myNews.dxy ? `DXY ${Number(myNews.dxy).toFixed(2)} (${myNews.dxy_chg_pct >= 0 ? '+' : ''}${Number(myNews.dxy_chg_pct || 0).toFixed(2)}%)` : '';
+        const yTxt = myNews.us10y ? `US10Y ${Number(myNews.us10y).toFixed(2)}% (${myNews.us10y_chg_pct >= 0 ? '+' : ''}${Number(myNews.us10y_chg_pct || 0).toFixed(2)}%)` : '';
+        const bTxt = myNews.gold_bias ? ` • ${myNews.gold_bias}` : '';
+        elNewsMacro.textContent = `🌐 ${[dTxt, yTxt].filter(Boolean).join(' | ')}${bTxt}`;
+        const gb = String(myNews.gold_bias || '');
+        elNewsMacro.style.color = (gb.includes('BUY') || gb.includes('BULLISH')) ? '#34d399' : ((gb.includes('SELL') || gb.includes('BEARISH')) ? '#f87171' : '#7dd3fc');
+      } else {
+        elNewsMacro.textContent = '🌐 DXY / US10Y: Menyambung suapan live...';
+        elNewsMacro.style.color = '#94a3b8';
+      }
+    }
+    // v175.0: Auto-collapse Actual Calculator when next news is > 60m away (unless user manually toggled it)
+    if (!this._newsCalcUserToggled) {
+      const calcBody = document.getElementById('newsCalcBody');
+      const btnTog = document.getElementById('btnToggleNewsCalc');
+      const diffM = Number(mn.diff_mins != null ? mn.diff_mins : 9999);
+      const shouldExpand = Boolean(mn.is_active || (diffM >= -15 && diffM <= 60));
+      if (calcBody) calcBody.style.display = shouldExpand ? 'block' : 'none';
+      if (btnTog) btnTog.textContent = shouldExpand ? '▾ Lipat' : '▸ Buka Kalkulator';
+    }
+    // v175.0: Show Engine 7 Blackout Tier + Live Spread in Card 1 Freeze Status
+    const elFreeze = document.getElementById('newsFreezeStatus');
+    if (elFreeze) {
+      const spVal = Number(mn.spread_live || (this.lastState && this.lastState.spread) || 0.5).toFixed(2);
+      const neTier = (mn.next_event && mn.next_event.tier === 'MEGA') ? '±30m MEGA' : '±15m HIGH';
+      elFreeze.textContent = mn.is_active
+        ? `🚨 ENGINE 7 BLACKOUT AKTIF (${neTier}) • Spread Live: $${spVal}`
+        : `🛡️ Engine 7 Blackout: Bersedia (${neTier}) • Spread Live: $${spVal}`;
+      elFreeze.style.color = mn.is_active ? '#f87171' : '#34d399';
     }
     if (elAccAvg) {
       elAccAvg.textContent = Number(acc.avg_move_pips || 0) > 0 ? `±${acc.avg_move_pips} pips / acara` : 'Belum ada data';
@@ -5134,17 +5167,17 @@ class App {
         </div>
       `;
 
-      // v135.1 Status column: show MENANG / KALAH / SERI / VOLATIL for completed events instead of redundant 'Selesai'
+      // v175.0 Honest Factual Status Column: Show actual market move direction (NAIK / TURUN / 2-HALA / SELESAI) instead of misleading priced-in WIN/LOSS
       let statusCellHtml = `<span style="color:${statusColor};">${esc(ev.countdown_text)}</span>`;
       if (isDone && aud.audited) {
-        if (aud.verdict === 'BETUL') {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(16,185,129,0.22); border:1px solid #10b981; color:#34d399; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:900; letter-spacing:0.3px;">🏆 MENANG</span>';
-        } else if (aud.verdict === 'SALAH') {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(244,63,94,0.22); border:1px solid #f43f5e; color:#fb7185; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:900; letter-spacing:0.3px;">❌ KALAH</span>';
-        } else if (aud.verdict === 'NEUTRAL_MOVE') {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; color:#fde68a; padding:2px 7px; border-radius:4px; font-size:9.8px; font-weight:900;">⚖️ SERI</span>';
+        if (aud.actual_dir === 'BUY') {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(16,185,129,0.18); border:1px solid #10b981; color:#34d399; padding:2px 8px; border-radius:4px; font-size:9.8px; font-weight:900;">🟢 NAIK</span>';
+        } else if (aud.actual_dir === 'SELL') {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(239,68,68,0.18); border:1px solid #ef4444; color:#f87171; padding:2px 8px; border-radius:4px; font-size:9.8px; font-weight:900;">🔴 TURUN</span>';
+        } else if (aud.actual_dir === 'WHIPSAW') {
+          statusCellHtml = '<span style="display:inline-block; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; color:#fde68a; padding:2px 7px; border-radius:4px; font-size:9.8px; font-weight:900;">⚡ 2-HALA</span>';
         } else {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.4); color:#cbd5e1; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:800;" title="Acara ucapan/neutral tanpa ramalan arah BUY/SELL">⚡ TIADA RAMALAN</span>';
+          statusCellHtml = '<span style="display:inline-block; background:rgba(148,163,184,0.14); border:1px solid #475569; color:#cbd5e1; padding:2px 7px; border-radius:4px; font-size:9.8px; font-weight:800;">✅ SELESAI</span>';
         }
       }
 
