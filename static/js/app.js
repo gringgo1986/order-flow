@@ -2603,8 +2603,14 @@ class App {
       const rm = mr.metrics || {};
       const col = mr.color || '#94a3b8';
       if (topTxt) {
-        const adxTag = rm.adx_h1 ? ` • ADX ${rm.adx_h1}` : '';
-        topTxt.textContent = `${mr.regime}${adxTag}`;
+        const adxVal = Number(rm.adx_h1 || 0);
+        const adxTag = adxVal > 0 ? ` • ADX ${rm.adx_h1}` : '';
+        // v177.0 Reconcile ADX < 20 pill: show WEAK BEAR / WEAK BULL (consistent with SIDEWAY pill, zero contradiction!)
+        let regLbl = String(mr.regime || '');
+        if (adxVal > 0 && adxVal < 20 && regLbl.includes('TRENDING')) {
+          regLbl = regLbl.includes('BEAR') ? 'WEAK BEAR / SIDEWAY' : 'WEAK BULL / SIDEWAY';
+        }
+        topTxt.textContent = `${regLbl}${adxTag}`;
       }
       if (topPill) {
         topPill.style.color = col;
@@ -3201,10 +3207,12 @@ class App {
       setHud('hudCtaSqueeze', cTxt, cCol);
     }
 
+    const dstMeta = s.session_dst || {};
     const nysb = s.ny_silver_bullet_state || null;
     if (nysb) {
       const nSig = String(nysb.signal || 'WAIT').toUpperCase();
-      let nTxt = !nysb.in_window ? 'STANDBY (9PM-12AM)' : (nysb.active_fvg ? `NY FVG (${nysb.direction || ''})` : 'NY ACTIVE');
+      const nyWinLbl = dstMeta.ny_sb_myt_label || (dstMeta.us_dst ? '9PM-12AM EDT' : '10PM-1AM EST');
+      let nTxt = !nysb.in_window ? `STANDBY (${nyWinLbl})` : (nysb.active_fvg ? `NY FVG (${nysb.direction || ''})` : 'NY ACTIVE');
       let nCol = !nysb.in_window ? '#64748b' : (nysb.active_fvg ? '#38bdf8' : '#cbd5e1');
       if (nSig === 'BUY' || nSig === 'SELL') {
         nTxt = `${nSig} NY FVG (${nysb.score || 95})`;
@@ -3243,7 +3251,8 @@ class App {
     if (asb) {
       const aSig = String(asb.signal || 'WAIT').toUpperCase();
       const aStg = String(asb.stage || 'SCANNING');
-      let aTxt = !asb.in_window ? (aStg === 'BUILDING_ASIAN_BOX' ? 'BUILDING (8AM-3PM)' : 'STANDBY (3PM-12AM)') : (aStg === 'NEAR_ASIAN_H' ? `NEAR ASIA H ($${Number(asb.asian_high || 0).toFixed(0)})` : (aStg === 'NEAR_ASIAN_L' ? `NEAR ASIA L ($${Number(asb.asian_low || 0).toFixed(0)})` : 'LDN/NY WATCH'));
+      const aWinLbl = dstMeta.uk_dst ? '3PM-12AM' : '4PM-1AM';
+      let aTxt = !asb.in_window ? (aStg === 'BUILDING_ASIAN_BOX' ? 'BUILDING BOX' : `STANDBY (${aWinLbl})`) : (aStg === 'NEAR_ASIAN_H' ? `NEAR ASIA H ($${Number(asb.asian_high || 0).toFixed(0)})` : (aStg === 'NEAR_ASIAN_L' ? `NEAR ASIA L ($${Number(asb.asian_low || 0).toFixed(0)})` : 'LDN/NY WATCH'));
       let aCol = !asb.in_window ? '#64748b' : ((aStg === 'NEAR_ASIAN_H' || aStg === 'NEAR_ASIAN_L') ? '#38bdf8' : '#cbd5e1');
       if (aSig === 'BUY' || aSig === 'SELL') {
         aTxt = `${aSig} ASIA (${asb.score || 95})`;
