@@ -74,8 +74,8 @@ class App {
         return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
-      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[ORB 9 PAGI') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
     this._tfFetchController = null;
@@ -3320,6 +3320,19 @@ class App {
       setHud('hudVpEscape', vTxt, vCol);
     }
 
+    const o9 = s.orb_9am_myt_state || null;
+    if (o9) {
+      const o9Sig = String(o9.signal || 'WAIT').toUpperCase();
+      const o9St = String(o9.stage || 'STANDBY_OUTSIDE_9AM_MYT');
+      let o9Txt = o9St === 'BUILDING_9AM_BOX' ? 'BINA KOTAK' : (o9.in_window ? 'AKTIF (SCAN)' : 'STANDBY');
+      let o9Col = o9St === 'BUILDING_9AM_BOX' ? '#facc15' : (o9.in_window ? '#38bdf8' : '#94a3b8');
+      if (o9Sig === 'BUY' || o9Sig === 'SELL') {
+        o9Txt = `${o9Sig}${o9.shanghai_impulse ? ' ⚡' : ''} (${o9.score || 95})`;
+        o9Col = o9Sig === 'BUY' ? '#00e676' : '#ff5252';
+      }
+      setHud('hudOrb9Am', o9Txt, o9Col);
+    }
+
     const fpTxt = String(pp.footprint || 'NEUTRAL').replace('POSITIVE DELTA', '+DELTA').replace('NEGATIVE DELTA', '-DELTA').replace('NEUTRAL DELTA', 'NEUTRAL');
     const cvdTxt = String(pp.cvd || 'FLAT');
     const fpCol = fpTxt.includes('+DELTA') ? '#34d399' : (fpTxt.includes('-DELTA') ? '#f87171' : '#cbd5e1');
@@ -6439,8 +6452,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
       idStrCf.startsWith('asb_') || idStrCf.startsWith('snd_') || idStrCf.startsWith('mob_') ||
       idStrCf.startsWith('maf1_') || idStrCf.startsWith('maf4_') || idStrCf.startsWith('vpe1_') ||
-      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('aip_') ||
-      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
     );
     const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
     const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
@@ -6526,6 +6539,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           const isMobId = String(bs.id || '').startsWith('mob_') || String(bs.module_tier || '').toUpperCase() === 'MARUBOZU_OB_H1';
           const isMafId = String(bs.id || '').startsWith('maf1_') || String(bs.id || '').startsWith('maf4_') || String(bs.module_tier || '').toUpperCase().startsWith('MA_FRACTAL_');
           const isVpeId = String(bs.id || '').startsWith('vpe1_') || String(bs.id || '').startsWith('vpe4_') || String(bs.module_tier || '').toUpperCase().startsWith('VP_ESCAPE_');
+          const isOrb9Id = String(bs.id || '').startsWith('orb9_') || String(bs.module_tier || '').toUpperCase() === 'ORB_9AM_MYT';
           const isNysbId = String(bs.id || '').startsWith('nysb_') || String(bs.module_tier || '').toUpperCase() === 'NY_SILVER_BULLET';
           if (isSniperId && (!sigType || !sigType.includes('SNIPER'))) {
             sigType = `💎 [SNIPER S++ ZERO-FLOAT] ${bs.zone || 'HTF SNR'}`;
@@ -6556,6 +6570,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           } else if (isVpeId) {
             if (!sigType || !sigType.includes('[VP ESCAPE')) {
               sigType = `📊 [VP ESCAPE] ${bs.zone || 'VAH/VAL ESCAPE'}`;
+            }
+          } else if (isOrb9Id) {
+            if (!sigType || !sigType.includes('[ORB 9 PAGI')) {
+              sigType = `🌅 [ORB 9 PAGI MYT] ${bs.zone || 'SHANGHAI OPEN'}`;
             }
           } else if (isCtaId) {
             if (!sigType || !sigType.includes('[CTA')) {
