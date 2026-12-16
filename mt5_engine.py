@@ -5016,7 +5016,7 @@ class OrderFlowEngine:
 
             audit = self._audit_news_event_pips(float(item["ts"]), item["pre_bias"], now_ts, audit_bars_15m, live_candles_src)
             item["audit"] = audit
-            item["est_pips"] = self._estimate_news_pips_range(item["title"], item["pre_bias"], atr_1h_pips, cur_p_ref)
+            item["est_pips"] = self._estimate_news_pips_range(item["title"], "NEUTRAL", atr_1h_pips, cur_p_ref)
             if audit.get("audited"):
                 v_code = audit.get("verdict")
                 if v_code == "BETUL":
@@ -5130,7 +5130,7 @@ class OrderFlowEngine:
             else:
                 c_verdict = "NEUTRAL"
                 c_label = f"⚪ SEIMBANG ({s_buy} BUY • {s_sell} SELL • {s_neu} NEUTRAL)"
-            slot_est_pips = self._estimate_news_pips_range(nearest_ev.get("title", ""), c_verdict, atr_1h_pips, cur_p_ref)
+            slot_est_pips = self._estimate_news_pips_range(nearest_ev.get("title", ""), "NEUTRAL", atr_1h_pips, cur_p_ref)
             next_slot_cluster = {
                 "ts": slot_ts,
                 "date_myt": nearest_ev.get("date_myt", ""),
@@ -5174,15 +5174,31 @@ class OrderFlowEngine:
         except Exception:
             pass
 
-        # Layer 3: Live Real-Time XAUUSD Orderflow Reaction (Last ~10m live candles + live L2 DOM)
+        # Layer 3: Live Real-Time XAUUSD Orderflow Reaction (Last ~10m live candles + live L2 DOM — v175.1 exact DOM sync!)
         dom_buy_pct = 50.0
         dom_sell_pct = 50.0
         try:
-            ob = self.orderbook or {}
-            bids = ob.get("bids", {}) if isinstance(ob, dict) else {}
-            asks = ob.get("asks", {}) if isinstance(ob, dict) else {}
-            b_sum = sum(float(v) for v in bids.values()) if isinstance(bids, dict) else 0.0
-            a_sum = sum(float(v) for v in asks.values()) if isinstance(asks, dict) else 0.0
+            bm_i = getattr(self, "bookmap_intel", None) or {}
+            b_sum = float(bm_i.get("dom_bid_oz", 0.0) or 0.0)
+            a_sum = float(bm_i.get("dom_ask_oz", 0.0) or 0.0)
+            if (b_sum + a_sum) <= 0.0:
+                ob = self.orderbook or {}
+                bids = ob.get("bids", []) if isinstance(ob, dict) else []
+                asks = ob.get("asks", []) if isinstance(ob, dict) else []
+                def _sum_side(side):
+                    if isinstance(side, dict):
+                        return sum(float(v or 0.0) for v in side.values())
+                    if isinstance(side, list):
+                        tot = 0.0
+                        for row in side:
+                            if isinstance(row, dict):
+                                tot += float(row.get("size", row.get("vol", row.get("volume", 0.0))) or 0.0)
+                            elif isinstance(row, (list, tuple)) and len(row) >= 2:
+                                tot += float(row[1] or 0.0)
+                        return tot
+                    return 0.0
+                b_sum = _sum_side(bids)
+                a_sum = _sum_side(asks)
             tot_ba = b_sum + a_sum
             if tot_ba > 0:
                 dom_buy_pct = round((b_sum / tot_ba) * 100.0, 1)
