@@ -4530,6 +4530,51 @@ class App {
     }
   }
 
+  _mergeNewsArchive(schedule) {
+    const STORAGE_KEY = 'gringgo_news_archive_v1';
+    let stored = {};
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') stored = parsed;
+      }
+    } catch (e) {}
+
+    const keyOf = (ev) => `${Math.round(Number(ev && ev.ts || 0))}_${String(ev && ev.title || '').trim().toLowerCase()}`;
+    const byKey = new Map();
+    let dirty = false;
+
+    for (const ev of (Array.isArray(schedule) ? schedule : [])) {
+      if (!ev || !ev.ts) continue;
+      const k = keyOf(ev);
+      byKey.set(k, ev);
+      if (ev.status === 'DONE' && ev.audit && ev.audit.audited) {
+        const prev = stored[k];
+        if (!prev || (prev.audit && prev.audit.pips_text) !== ev.audit.pips_text || (prev.audit && prev.audit.verdict) !== ev.audit.verdict) {
+          stored[k] = Object.assign({}, ev, { status: 'DONE', countdown_text: 'Selesai', is_today: false, archived: true });
+          dirty = true;
+        }
+      }
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    for (const [k, rec] of Object.entries(stored)) {
+      if (!byKey.has(k) && rec && Number(rec.ts || 0) > 0 && Number(rec.ts) < nowSec - 1800) {
+        byKey.set(k, Object.assign({}, rec, { status: 'DONE', countdown_text: 'Selesai', is_today: false, archived: true }));
+      }
+    }
+
+    if (dirty) {
+      try {
+        const entries = Object.entries(stored).sort((a, b) => Number((a[1] && a[1].ts) || 0) - Number((b[1] && b[1].ts) || 0)).slice(-300);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
+      } catch (e) {}
+    }
+
+    return Array.from(byKey.values()).sort((a, b) => Number(a.ts || 0) - Number(b.ts || 0));
+  }
+
   _setNewsFilterTab(tab) {
     this._newsFilterTab = tab;
     if (this._latestMacroNews) {
@@ -4831,8 +4876,38 @@ class App {
       elRules.innerHTML = mn.orderflow_rules.map((r) => `<li>${esc(r)}</li>`).join('');
     }
 
-    // Weekly Accuracy & Pips Scorecard
-    const acc = mn.accuracy_summary || {};
+    // v170.0 Permanent Cumulative News Archive (Server + Browser localStorage backup)
+    const rawSchedule = Array.isArray(mn.schedule) ? mn.schedule : [];
+    const schedule = this._mergeNewsArchive(rawSchedule);
+
+    // Cumulative Accuracy & Pips Scorecard (merged across current week + all archived completed news)
+    let acc = mn.accuracy_summary || {};
+    if (schedule.length > rawSchedule.length) {
+      let cWin = 0, cLoss = 0, maxP = 0, maxT = '';
+      const seenTs = {};
+      for (const ev of schedule) {
+        const aud = ev && ev.audit;
+        if (!aud || !aud.audited) continue;
+        if (aud.verdict === 'BETUL') cWin++;
+        else if (aud.verdict === 'SALAH') cLoss++;
+        const pk = Number(aud.peak_pips || 0);
+        const tk = String(Math.round(Number(ev.ts || 0)));
+        if (!seenTs[tk] || pk > seenTs[tk]) seenTs[tk] = pk;
+        if (pk > maxP) { maxP = pk; maxT = ev.title || 'USD News'; }
+      }
+      const evTot = cWin + cLoss;
+      const moves = Object.values(seenTs);
+      acc = {
+        correct: cWin,
+        wrong: cLoss,
+        evaluated: evTot,
+        audited_events: moves.length,
+        win_rate: evTot > 0 ? Math.round((cWin / evTot) * 1000) / 10 : null,
+        avg_move_pips: moves.length > 0 ? Math.round(moves.reduce((a, b) => a + b, 0) / moves.length) : 0,
+        max_move_pips: maxP,
+        max_move_title: maxT,
+      };
+    }
     const elAccScore = document.getElementById('newsAccScore');
     const elAccAvg = document.getElementById('newsAccAvgPips');
     const elAccMax = document.getElementById('newsAccMaxPips');
@@ -4861,7 +4936,6 @@ class App {
 
     if (!rebuildTable) return;
 
-    const schedule = Array.isArray(mn.schedule) ? mn.schedule : [];
     const upcomingList = schedule.filter((ev) => ev.status === 'LIVE_WINDOW' || ev.status === 'UPCOMING');
     const doneList = schedule.filter((ev) => ev.status !== 'LIVE_WINDOW' && ev.status !== 'UPCOMING');
 
@@ -4875,18 +4949,17 @@ class App {
 
     const cntBadge = document.getElementById('newsWeekCountBadge');
     if (cntBadge) {
-      cntBadge.textContent = `${schedule.length} USD High (${mn.today_count || 0} Hari Ini)`;
+      cntBadge.textContent = `${schedule.length} USD High (${mn.today_count || 0} Hari Ini • ${doneList.length} Selesai)`;
     }
 
-    // Populate Calculator Selector — prioritize UPCOMING events at the top!
+    // Populate Calculator Selector — prioritize UPCOMING events at the top (plus latest 10 completed)!
     const sel = document.getElementById('selNewsCalcEvent');
     if (sel) {
       const prevVal = sel.value;
       const numericAll = schedule.filter((ev) => ev.rule_type !== 'SPEECH_STATEMENT');
-      const numericSorted = [
-        ...numericAll.filter((e) => e.status === 'LIVE_WINDOW' || e.status === 'UPCOMING'),
-        ...numericAll.filter((e) => e.status !== 'LIVE_WINDOW' && e.status !== 'UPCOMING'),
-      ];
+      const numericUp = numericAll.filter((e) => e.status === 'LIVE_WINDOW' || e.status === 'UPCOMING');
+      const numericDone = numericAll.filter((e) => e.status !== 'LIVE_WINDOW' && e.status !== 'UPCOMING').slice(-10).reverse();
+      const numericSorted = [...numericUp, ...numericDone];
       if (numericSorted.length === 0) {
         sel.innerHTML = '<option value="">Tiada acara berangka (Forecast) minggu ini</option>';
       } else {
