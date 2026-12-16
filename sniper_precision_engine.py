@@ -1214,15 +1214,19 @@ def validate_and_expire_signals(
             stats["expired_stale"] += 1
             continue
 
-        # 6. Opposing Market Structure Invalidation (Intraday: M5/H1 after >= 2m; M30 Session: H1 CHOCH after >= 1h; Swing: H1 CHOCH only after >= 4h)
+        # 6. Opposing Market Structure Invalidation (v171.0 Fix: Intraday >= 15m, M30 >= 1h, Swing >= 4h;
+        # NEVER kill an in-profit signal or tiny 2m noise — require adverse move >= 35% of SL!)
         opp_m5 = (not is_swing_sig) and (not is_session_m30_sig) and ((is_buy and m5_u == "BEARISH MSS") or ((not is_buy) and m5_u == "BULLISH MSS"))
         opp_h1 = (is_buy and h1_u == "BEARISH_CHOCH") or ((not is_buy) and h1_u == "BULLISH_CHOCH")
-        min_struct_grace = 14400.0 if is_swing_sig else (3600.0 if is_session_m30_sig else 120.0)
-        if age_sec >= min_struct_grace and (opp_m5 or opp_h1):
+        min_struct_grace = 14400.0 if is_swing_sig else (3600.0 if is_session_m30_sig else 900.0)
+        in_profit_now = (p >= entry) if is_buy else (p <= entry)
+        adverse_move = max(0.0, (entry - p) if is_buy else (p - entry))
+        genuinely_failing = (not in_profit_now) and (adverse_move >= max(1.50, sl_dist * 0.35))
+        if age_sec >= min_struct_grace and (opp_m5 or opp_h1) and genuinely_failing:
             sig["status"] = "EXPIRED_STRUCTURE"
             sig["is_closed"] = True
             sig["is_valid_entry"] = False
-            sig["validation_note"] = f"Auto-expired: opposing structure ({m5_u if opp_m5 else h1_u})"
+            sig["validation_note"] = f"Auto-expired: opposing structure ({m5_u if opp_m5 else h1_u}) & adverse move"
             sig["closed_at"] = int(now_ts)
             sig["close_price"] = round(p, 2)
             stats["expired_structure"] += 1
