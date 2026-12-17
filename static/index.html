@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=184.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=185.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -963,63 +963,63 @@
                 <span style="font-size:8.6px; color:#64748b;">REGIME · OFI · ABSORPTION · VWAP · BREAKOUT · SWEEP · NEWS · RISK</span>
               </summary>
               <div style="margin-top:6px; overflow-x:auto;">
-                <table style="width:100%; border-collapse:collapse; font-size:9.2px; text-align:left; min-width:760px;">
+                <table style="width:100%; border-collapse:collapse; font-size:9.2px; text-align:left; min-width:740px; table-layout:fixed;">
                   <thead>
-                    <tr style="background:#0c1322; border-bottom:1px solid #334155; color:#64748b; font-size:8.6px; text-transform:uppercase;">
-                      <th style="padding:4px 7px; width:130px;">Modul</th>
-                      <th style="padding:4px 7px; width:135px;">Status / Skor</th>
-                      <th style="padding:4px 7px;">Metrik Semasa</th>
-                      <th style="padding:4px 7px;">Ringkasan / Gate</th>
+                    <tr style="background:#0c1322; border-bottom:1px solid #334155; color:#64748b; font-size:8.5px; text-transform:uppercase;">
+                      <th style="padding:4px 7px; width:118px;">Modul</th>
+                      <th style="padding:4px 7px; width:142px;">Status / Skor</th>
+                      <th style="padding:4px 7px; width:40%;">Metrik Utama</th>
+                      <th style="padding:4px 7px;">Ringkasan (Hover untuk penuh)</th>
                     </tr>
                   </thead>
                   <tbody>
                     <tr id="precRegimeCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">MARKET REGIME</td>
-                      <td style="padding:5px 7px;"><span id="precRegimeBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">INIT</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precRegimeMetrics">EMA50: -- | EMA200: -- | ADX: --</div><div id="precRegimeReason" style="color:#64748b; font-size:8.6px;">--</div></td>
-                      <td style="padding:5px 7px; font-size:8.8px;"><span style="color:#10b981;">ON:</span> <span id="precRegimeAllowed" style="color:#cbd5e1;">--</span> · <span style="color:#f43f5e;">OFF:</span> <span id="precRegimeBlocked" style="color:#94a3b8;">--</span></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">MARKET REGIME</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precRegimeBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">INIT</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precRegimeMetrics">ADX: -- · EMA50/200: --</span><span id="precRegimeReason" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span style="color:#10b981;">ON:</span> <span id="precRegimeAllowed" style="color:#cbd5e1;">--</span> · <span style="color:#f43f5e;">OFF:</span> <span id="precRegimeBlocked" style="color:#64748b;">--</span></td>
                     </tr>
                     <tr id="precOfiCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">ORDER FLOW (OFI)</td>
-                      <td style="padding:5px 7px;"><span id="precOfiStatusBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">NEUTRAL</span> <span id="precOfiStrengthTxt" style="color:#38bdf8; font-weight:800;">0%</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precOfiWindows" style="display:flex; gap:6px; flex-wrap:wrap;"><span>10s: 0.00</span><span>30s: 0.00</span><span>60s: 0.00</span></div><div style="color:#64748b; font-size:8.6px;"><span id="precOfiBookEvents">Bid +0/-0</span> · <span id="precOfiExecTape">Buy 0oz</span> · <span id="precOfiDepthObi">OBI 50%</span></div></td>
-                      <td style="padding:5px 7px; color:#94a3b8; font-size:8.8px;"><div id="precOfiImpactStudy">Live OFI Study...</div></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">ORDER FLOW</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precOfiStatusBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">NEUTRAL</span> <span id="precOfiStrengthTxt" style="color:#38bdf8; font-weight:800;">0%</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precOfiWindows" style="margin-right:6px;">60s: 0.00</span><span id="precOfiDepthObi" style="color:#94a3b8;">OBI 50%</span><span id="precOfiBookEvents" style="display:none;"></span><span id="precOfiExecTape" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precOfiImpactStudy">Live OFI Study...</span></td>
                     </tr>
                     <tr id="precAbsorptionCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#10b981; font-weight:800;">ABSORPTION</td>
-                      <td style="padding:5px 7px;"><span id="precAbsSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precAbsStageTxt" style="color:#38bdf8;">SCAN</span> <span id="precAbsScoreTxt" style="color:#f59e0b;">0/100</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precAbsSrTxt">Zon S/R: --</div><div style="color:#64748b; font-size:8.6px;"><span id="precAbsAggPas">--</span> · <span id="precAbsMicro">--</span></div></td>
-                      <td style="padding:5px 7px; font-size:8.8px;"><div id="precAbsPlanTxt" style="color:#10b981;">--</div><div id="precAbsReasonLine" style="color:#64748b; font-size:8.5px;">--</div></td>
+                      <td style="padding:5px 7px; color:#10b981; font-weight:800; white-space:nowrap;">ABSORPTION</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precAbsSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precAbsScoreTxt" style="color:#f59e0b; font-weight:800;">0/100</span><span id="precAbsStageTxt" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precAbsSrTxt">Zon S/R: --</span><span id="precAbsAggPas" style="display:none;"></span><span id="precAbsMicro" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precAbsReasonLine">Memantau serapan kecairan...</span><span id="precAbsPlanTxt" style="display:none;"></span></td>
                     </tr>
                     <tr id="precVwapPbCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">VWAP PULLBACK</td>
-                      <td style="padding:5px 7px;"><span id="precVwapSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precVwapStageTxt" style="color:#38bdf8;">SCAN</span> <span id="precVwapScoreTxt" style="color:#f59e0b;">0/100</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precVwapLevelsTxt">VWAP: --</div><div style="color:#64748b; font-size:8.6px;"><span id="precVwapPbRej">--</span> · <span id="precVwapOfGate">--</span></div></td>
-                      <td style="padding:5px 7px; font-size:8.8px;"><div id="precVwapRiskPlan" style="color:#cbd5e1;">--</div><div id="precVwapReasonLine" style="color:#64748b; font-size:8.5px;">--</div></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">VWAP PULLBACK</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precVwapSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precVwapScoreTxt" style="color:#f59e0b; font-weight:800;">0/100</span><span id="precVwapStageTxt" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precVwapLevelsTxt">VWAP: --</span><span id="precVwapPbRej" style="display:none;"></span><span id="precVwapOfGate" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precVwapReasonLine">Memantau struktur VWAP...</span><span id="precVwapRiskPlan" style="display:none;"></span></td>
                     </tr>
                     <tr id="precBreakoutCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">BREAKOUT</td>
-                      <td style="padding:5px 7px;"><span id="precBoSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precBoStageTxt" style="color:#38bdf8;">SCAN</span> <span id="precBoScoreTxt" style="color:#f59e0b;">0/100</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precBoActiveLvlTxt">Paras: --</div><div style="color:#64748b; font-size:8.6px;"><span id="precBoLevelsMap">--</span> · <span id="precBoRetestOf">--</span></div></td>
-                      <td style="padding:5px 7px; font-size:8.8px;"><div id="precBoPlanTxt" style="color:#cbd5e1;">--</div><div id="precBoReasonLine" style="color:#64748b; font-size:8.5px;">--</div></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">BREAKOUT</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precBoSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precBoScoreTxt" style="color:#f59e0b; font-weight:800;">0/100</span><span id="precBoStageTxt" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precBoActiveLvlTxt">Paras: --</span><span id="precBoLevelsMap" style="display:none;"></span><span id="precBoRetestOf" style="display:none;"></span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precBoReasonLine">Menunggu breakout lilin tutup...</span><span id="precBoPlanTxt" style="display:none;"></span></td>
                     </tr>
                     <tr id="precSweepCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">SWEEP REVERT</td>
-                      <td style="padding:5px 7px;"><span id="precSweepBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><span id="precSweepRange">Range: --</span></td>
-                      <td style="padding:5px 7px; color:#64748b; font-size:8.8px;"><span id="precSweepDetail">Aktif semasa SIDEWAYS/RANGING</span></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">SWEEP REVERT</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precSweepBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precSweepRange">Julat: --</span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precSweepDetail">Aktif semasa Sideways/Ranging</span></td>
                     </tr>
                     <tr id="precNewsProtCard" style="border-bottom:1px solid #1e293b;">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">NEWS SHIELD</td>
-                      <td style="padding:5px 7px;"><span id="precNewsProtBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:rgba(16,185,129,0.2); color:#10b981;">SAFE</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><span id="precNewsProtMetrics">Spread: -- | ATR: --</span></td>
-                      <td style="padding:5px 7px; color:#64748b; font-size:8.8px;"><span id="precNewsProtDetail">Kalendar makro dipantau</span></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">NEWS SHIELD</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precNewsProtBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:rgba(16,185,129,0.2); color:#10b981;">SAFE</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precNewsProtMetrics">Spread: -- · ATR: --</span></td>
+                      <td style="padding:5px 7px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precNewsProtDetail">Tiada berita USD berdekatan</span></td>
                     </tr>
                     <tr id="precRiskCard">
-                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">RISK GATE</td>
-                      <td style="padding:5px 7px;"><span id="precRiskBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:rgba(16,185,129,0.2); color:#10b981;">PERMITTED</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><span id="precRiskMetrics">Risk: 0.5% | Trade: 0/3</span></td>
-                      <td style="padding:5px 7px; color:#f59e0b; font-size:8.8px;"><span id="precRiskDetail">Auto-Execution Live dikunci (DEV)</span></td>
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800; white-space:nowrap;">RISK GATE</td>
+                      <td style="padding:5px 7px; white-space:nowrap;"><span id="precRiskBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:rgba(16,185,129,0.2); color:#10b981;">PERMITTED</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precRiskMetrics">Risiko: 0.5% · Trade: 0/3</span></td>
+                      <td style="padding:5px 7px; color:#f59e0b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;"><span id="precRiskDetail">Auto-Trade Live dikunci (DEV)</span></td>
                     </tr>
                   </tbody>
                 </table>
@@ -1078,10 +1078,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=184.0"></script>
-  <script src="/static/js/footprint.js?v=184.0"></script>
-  <script src="/static/js/dom.js?v=184.0"></script>
-  <script src="/static/js/app.js?v=184.0"></script>
+  <script src="/static/js/bookmap.js?v=185.0"></script>
+  <script src="/static/js/footprint.js?v=185.0"></script>
+  <script src="/static/js/dom.js?v=185.0"></script>
+  <script src="/static/js/app.js?v=185.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
