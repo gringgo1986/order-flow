@@ -3165,9 +3165,16 @@ def evaluate_ai_precision_snr_sniper(
         out["signal"] = sig_dir
         out["stage"] = f"CONFIRMED_REJECTION_{sig_dir}"
         out["hud_summary"] = f"⚡ {az['tf']} {sig_dir} ({rej_label.split(' ')[0]} {out['score']})"
-        out["detail"] = f"REJECTION SAH di {out['active_zone_label']} | {rej_label} + {' '.join(of_tags)}"
+        out["detail"] = f"AI SAHKAN {rej_label} di {out['active_zone_label']} + {' '.join(of_tags)} → Signal {sig_dir} keluar"
     else:
         out["stage"] = "IN_ZONE_WATCH"
-        out["hud_summary"] = f"IN {az['tag']} • PANTAU REJ"
-        out["detail"] = f"IN ZONE {out['active_zone_label']} — Pantau Rejection M5/M15 ({' '.join(of_tags) if of_tags else 'OF 0/3'})"
+        if rej_ok and not of_ok:
+            out["hud_summary"] = f"IN {az['tag']} • REJ✓ TUNGGU OF"
+            out["detail"] = f"AI kesan {rej_label} — sedang tunggu Order Flow ({len(of_tags)}/3 → ≥2/3) sebelum keluar signal {sig_dir}"
+        elif rej_ok and not risk_ok:
+            out["hud_summary"] = f"IN {az['tag']} • REJ✓ RISK BLOCK"
+            out["detail"] = f"AI kesan {rej_label} — disekat sementara oleh News/Spread Gate"
+        else:
+            out["hud_summary"] = f"IN {az['tag']} • AI PANTAU M5/M15"
+            out["detail"] = f"AI sedang memantau lilin rejection M5/M15 di zon {out['active_zone_label']} (OF {len(of_tags)}/3)"
     return out
