@@ -3329,6 +3329,71 @@ class App {
       }
     }
 
+    // v186.0 Smart Gold Champions Aggregator: ONLY show active/near strategies in 1 crisp chip (zero 11x STANDBY clutter!)
+    const champActive = [];
+    let champCol = '#94a3b8';
+    const addCh = (label, isLiveSig) => {
+      champActive.push(label);
+      if (isLiveSig) champCol = '#10b981';
+      else if (champCol === '#94a3b8') champCol = '#facc15';
+    };
+    if (cta) {
+      const sg = String(cta.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`CTA ${sg}`, true);
+      else if (cta.squeeze_active) addCh(`CTA SQZ`);
+    }
+    if (nysb) {
+      const sg = String(nysb.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`NYSB ${sg}`, true);
+      else if (nysb.in_window && nysb.active_fvg) addCh(`NYSB FVG`);
+    }
+    if (wkb) {
+      const sg = String(wkb.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`WKB ${sg}`, true);
+      else if (String(wkb.stage || '').includes('NEAR_')) addCh(`NEAR ${String(wkb.stage).includes('PWH') ? 'PWH' : 'PWL'}`);
+    }
+    if (pdhBo) {
+      const sg = String(pdhBo.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`PDH/L ${sg}`, true);
+      else if (String(pdhBo.stage || '').includes('NEAR_')) addCh(`NEAR ${String(pdhBo.stage).includes('PDH') ? 'PDH' : 'PDL'}`);
+    }
+    if (asb) {
+      const sg = String(asb.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`ASIA ${sg}`, true);
+      else if (asb.in_window && String(asb.stage || '').includes('NEAR_ASIAN_')) addCh(`ASIA ${String(asb.stage).endsWith('H') ? 'H' : 'L'}`);
+    }
+    const o9s = s.orb_9am_myt_state || null;
+    if (o9s) {
+      const sg = String(o9s.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`ORB9 ${sg}`, true);
+      else if (o9s.in_window) addCh(`ORB9 LIVE`);
+    }
+    if (snd) {
+      const sg = String(snd.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`SND ${sg}`, true);
+      else if (String(snd.stage || '').includes('NEAR_')) addCh(`NEAR ${String(snd.stage).includes('RBR') ? 'RBR' : 'DBD'}`);
+    }
+    const mobS = s.marubozu_ob_state || null;
+    if (mobS && (mobS.signal === 'BUY' || mobS.signal === 'SELL')) addCh(`MARU ${mobS.signal}`, true);
+    const mf1 = s.ma_fractal_h1_state || null;
+    const mf4 = s.ma_fractal_h4_state || null;
+    if (mf1 && (mf1.signal === 'BUY' || mf1.signal === 'SELL')) addCh(`MAF1 ${mf1.signal}`, true);
+    else if (mf4 && (mf4.signal === 'BUY' || mf4.signal === 'SELL')) addCh(`MAF4 ${mf4.signal}`, true);
+    else if (mf4 && String(mf4.stage || '').includes('BOUNCE')) addCh(`MAF4 BOUNCE`);
+    const vp1 = s.vp_escape_h1_state || null;
+    const vp4 = s.vp_escape_h4_state || null;
+    if (vp1 && (vp1.signal === 'BUY' || vp1.signal === 'SELL')) addCh(`VP1 ${vp1.signal}`, true);
+    else if (vp4 && (vp4.signal === 'BUY' || vp4.signal === 'SELL')) addCh(`VP4 ${vp4.signal}`, true);
+    const steS = s.stoch_ema_h1_state || null;
+    if (steS) {
+      const sg = String(steS.signal || 'WAIT').toUpperCase();
+      if (sg === 'BUY' || sg === 'SELL') addCh(`STOCH ${sg}`, true);
+      else if (String(steS.stage || '').includes('WATCH')) addCh(`STOCH ${String(steS.stage).includes('OVERBOUGHT') ? 'OB' : 'OS'}`);
+    }
+    setHud('hudChampionsActive', champActive.length ? champActive.slice(0, 3).join(' · ') : '11/11 SCAN', champCol);
+    const chWrap = document.getElementById('hudChampionsActiveWrap');
+    if (chWrap) chWrap.title = champActive.length ? `Strategi Aktif/Hampir:\n${champActive.join(' · ')}` : 'Kesemua 11 Gold Champions sedang mengimbas (tiada setup hampir buat masa ini)';
+
     // v174.0: Honest Data Feed Badge + Live Macro DXY/US10Y + Auto-DST Session Clock
     if (s.data_feed_badge) {
       const dfEl = document.getElementById('txtDataFeedBadge');
