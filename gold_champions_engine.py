@@ -2879,6 +2879,9 @@ def evaluate_ai_precision_snr_sniper(
     m5_closed: List[Dict[str, Any]],
     m15_closed: List[Dict[str, Any]],
     live_price: float,
+    h1_closed: Optional[List[Dict[str, Any]]] = None,
+    h4_closed: Optional[List[Dict[str, Any]]] = None,
+    d1_closed: Optional[List[Dict[str, Any]]] = None,
     bookmap_intel: Optional[Dict[str, Any]] = None,
     footprint_intel: Optional[Dict[str, Any]] = None,
     ofi_state: Optional[Dict[str, Any]] = None,
@@ -3040,7 +3043,47 @@ def evaluate_ai_precision_snr_sniper(
         out["reasons_blocked"].append("Zon Resistance ditembusi (Breakout ke atas)")
         return out
 
-    # ── PENGESAHAN REJECTION TERPERINCI (M5 & M15) ──
+    # ── PENGESAHAN REJECTION TERPERINCI: 6 LILIN JEPUN (D1/H4/H1) + M15/M5 REJECTION ──
+    def _detect_6_jp_htf(bars_htf: Optional[List[Dict[str, Any]]], side: str, tf_name: str) -> str:
+        if not bars_htf or len(bars_htf) < 3:
+            return ""
+        b0, b1, b2 = bars_htf[-3], bars_htf[-2], bars_htf[-1]
+        o0, h0, l0, c0 = float(b0["open"]), float(b0["high"]), float(b0["low"]), float(b0["close"])
+        o1, h1, l1, c1 = float(b1["open"]), float(b1["high"]), float(b1["low"]), float(b1["close"])
+        o2, h2, l2, c2 = float(b2["open"]), float(b2["high"]), float(b2["low"]), float(b2["close"])
+        # Pastikan sekurang-kurangnya salah satu lilin corak menyentuh zon SNR aktif
+        pat_low = min(l1, l2)
+        pat_high = max(h1, h2)
+        if not (pat_low <= az["high"] + 1.5 and pat_high >= az["low"] - 1.5):
+            return ""
+        r0 = max(0.01, h0 - l0)
+        r1 = max(0.01, h1 - l1)
+        r2 = max(0.01, h2 - l2)
+        bd0, bd1, bd2 = abs(c0 - o0), abs(c1 - o1), abs(c2 - o2)
+        lw2 = min(o2, c2) - l2
+        uw2 = h2 - max(o2, c2)
+        if side == "BUY":
+            # 1. Morning Star (3-bar bullish reversal at Support)
+            if (c0 < o0) and (bd0 / r0 >= 0.42) and (bd1 / r1 <= 0.40) and (c2 > o2) and (c2 >= (o0 + c0) * 0.5):
+                return f"{tf_name} MORNING STAR @SUP"
+            # 2. Bullish Engulfing
+            if (c1 < o1) and (c2 > o2) and (c2 >= o1) and (o2 <= c1 + 0.35) and (bd2 >= bd1 * 0.95):
+                return f"{tf_name} BULL ENGULFING @SUP"
+            # 3. Hammer (Pin Bar Bullish)
+            if (lw2 / r2 >= 0.50) and (uw2 / r2 <= 0.25) and (c2 >= l2 + r2 * 0.55):
+                return f"{tf_name} HAMMER @SUP"
+        else:
+            # 4. Evening Star (3-bar bearish reversal at Resistance)
+            if (c0 > o0) and (bd0 / r0 >= 0.42) and (bd1 / r1 <= 0.40) and (c2 < o2) and (c2 <= (o0 + c0) * 0.5):
+                return f"{tf_name} EVENING STAR @RES"
+            # 5. Bearish Engulfing
+            if (c1 > o1) and (c2 < o2) and (c2 <= o1) and (o2 >= c1 - 0.35) and (bd2 >= bd1 * 0.95):
+                return f"{tf_name} BEAR ENGULFING @RES"
+            # 6. Shooting Star (Pin Bar Bearish)
+            if (uw2 / r2 >= 0.50) and (lw2 / r2 <= 0.25) and (c2 <= h2 - r2 * 0.55):
+                return f"{tf_name} SHOOTING STAR @RES"
+        return ""
+
     def _check_candle_rejection(cur_b: Dict[str, Any], prev_b: Dict[str, Any], side: str, tf_name: str) -> str:
         o, h, l, c = float(cur_b["open"]), float(cur_b["high"]), float(cur_b["low"]), float(cur_b["close"])
         po, pc = float(prev_b["open"]), float(prev_b["close"])
@@ -3050,23 +3093,26 @@ def evaluate_ai_precision_snr_sniper(
         uw = h - max(o, c)
         if side == "BUY":
             if (lw / rng >= 0.40) and (c >= l + rng * 0.55) and (l <= az["high"]):
-                return f"{tf_name} PIN BAR ({int(lw / rng * 100)}% WICK)"
+                return f"{tf_name} HAMMER/PIN ({int(lw / rng * 100)}% WICK)"
             if (c > o) and (pc < po) and (c >= po) and (body / rng >= 0.45):
                 return f"{tf_name} BULL ENGULFING"
             if (c > o) and (body / rng >= 0.55) and (c > az["low"]) and (l <= az["high"]):
                 return f"{tf_name} STRONG BULL REJECT"
         else:
             if (uw / rng >= 0.40) and (c <= h - rng * 0.55) and (h >= az["low"]):
-                return f"{tf_name} PIN BAR ({int(uw / rng * 100)}% WICK)"
+                return f"{tf_name} S.STAR/PIN ({int(uw / rng * 100)}% WICK)"
             if (c < o) and (pc > po) and (c <= po) and (body / rng >= 0.45):
                 return f"{tf_name} BEAR ENGULFING"
             if (c < o) and (body / rng >= 0.55) and (c < az["high"]) and (h >= az["low"]):
                 return f"{tf_name} STRONG BEAR REJECT"
         return ""
 
+    jp_d1 = _detect_6_jp_htf(d1_closed, sig_dir, "D1")
+    jp_h4 = _detect_6_jp_htf(h4_closed, sig_dir, "H4")
+    jp_h1 = _detect_6_jp_htf(h1_closed, sig_dir, "H1")
     rej_m15 = _check_candle_rejection(c15, c15_prev, sig_dir, "M15")
     rej_m5 = _check_candle_rejection(c5, c5_prev, sig_dir, "M5")
-    rej_label = rej_m15 or rej_m5
+    rej_label = jp_d1 or jp_h4 or jp_h1 or rej_m15 or rej_m5
     rej_ok = bool(rej_label)
 
     # ── PENGESAHAN ORDER FLOW DI ZON (BM / FP / DOM) ──
