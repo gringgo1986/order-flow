@@ -1228,8 +1228,8 @@ class App {
       const hudBar = document.getElementById('csAiPrecisionBar');
       if (btnHud) btnHud.classList.toggle('active', !!this.csShowAiHud);
       if (hudBar) {
-        const shouldShow = (this.currentView === 'candlestick') && !!this.csShowAiHud;
-        hudBar.style.display = shouldShow ? 'flex' : 'none';
+        // v187.0 Pure Candlestick Mode: hide AI HUD below Lilin chart (pure candlesticks only)
+        hudBar.style.display = 'none';
       }
       if (triggerResize) {
         requestAnimationFrame(() => {
@@ -1742,7 +1742,8 @@ class App {
 
     const tvBar = document.getElementById('tvIndicatorsBar');
     if (tvBar && view !== 'candlestick') tvBar.style.display = 'none';
-    if (csTools) csTools.style.display = (view === 'candlestick') ? 'inline-flex' : 'none';
+    // v187.0 Pure Candlestick Mode: hide all Lilin overlay toggle buttons (#csSpecificTools)
+    if (csTools) csTools.style.display = 'none';
     if (typeof this._syncCsAiHudVisibility === 'function') this._syncCsAiHudVisibility(true);
     if (view === 'bookmap') {
       if (fpTools) fpTools.style.display = 'none';
