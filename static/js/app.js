@@ -2698,7 +2698,12 @@ class App {
       feedBadge.style.background = 'transparent';
     }
 
-    // v141.0: Update ENGINE 1 Market Regime Card inside AI Precision Tab
+    // v185.0 Clean 1-Line Trader Formatter (zero emoji clutter, zero developer SNAKE_CASE, full detail on hover)
+    const cleanTxt = (str) => String(str || '').replace(/[🚫❌⏳📈🔒✅✓✗⚡🎯🛡️]/g, '').replace(/\s+/g, ' ').trim();
+    const prettyTag = (t) => String(t || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+    const setRowTip = (rowId, tip) => { const r = document.getElementById(rowId); if (r && tip) r.title = tip; };
+
+    // v141.0: Update ENGINE 1 Market Regime Row
     if (mr && mr.regime) {
       const rm = mr.metrics || {};
       const col = mr.color || '#94a3b8';
@@ -2709,15 +2714,14 @@ class App {
         rBadge.style.background = `${col}26`;
         rBadge.style.border = `1px solid ${col}`;
       }
-      const rCard = document.getElementById('precRegimeCard');
-      if (rCard) rCard.style.borderColor = `${col}66`;
       setEl('precRegimeReason', mr.reason || '--');
-      setEl('precRegimeMetrics', `EMA50: $${Number(rm.ema50 || 0).toFixed(1)} | EMA200: $${Number(rm.ema200 || 0).toFixed(1)} | ADX: ${rm.adx_h1 || 0} (M15:${rm.adx_m15 || 0}) | ATR Exp: ${Number(rm.atr_expansion || 1).toFixed(2)}x | Vol: ${Number(rm.vol_ratio_m15 || 1).toFixed(2)}x`);
-      setEl('precRegimeAllowed', (mr.allowed_strategies || []).join(' • ') || 'NONE');
-      setEl('precRegimeBlocked', (mr.blocked_strategies || []).join(' • ') || 'NONE');
+      setEl('precRegimeMetrics', `ADX ${rm.adx_h1 || 0} · EMA50 $${Number(rm.ema50 || 0).toFixed(0)} · EMA200 $${Number(rm.ema200 || 0).toFixed(0)} · ATR ${Number(rm.atr_expansion || 1).toFixed(2)}x`);
+      setEl('precRegimeAllowed', (mr.allowed_strategies || []).slice(0, 2).map(prettyTag).join(', ') || 'Tiada');
+      setEl('precRegimeBlocked', (mr.blocked_strategies || []).slice(0, 2).map(prettyTag).join(', ') || 'Tiada');
+      setRowTip('precRegimeCard', `${mr.regime}\n${mr.reason || ''}\nAktif: ${(mr.allowed_strategies || []).join(', ')}\nSekat: ${(mr.blocked_strategies || []).join(', ')}`);
     }
 
-    // v142.0: Update ENGINE 2 Quantitative OFI Card (Resting Events vs Executed Volume + 4 Windows + Live Impact Study)
+    // v142.0: Update ENGINE 2 Quantitative OFI Row
     const ofi = s.ofi_state || pp.ofi_state;
     if (ofi && ofi.status) {
       const st = String(ofi.status).toUpperCase();
@@ -2730,46 +2734,40 @@ class App {
 
       const stEl = document.getElementById('precOfiStatusBadge');
       if (stEl) {
-        stEl.textContent = div !== 'NONE' ? `${st} (${div.replace('_DIVERGENCE', '')})` : st;
+        const shortSt = st.replace('OFI ', '').replace(' PRESSURE', '');
+        stEl.textContent = div !== 'NONE' ? `${shortSt} (DIV)` : shortSt;
         stEl.style.color = ofiCol;
         stEl.style.background = `${ofiCol}24`;
         stEl.style.border = `1px solid ${ofiCol}`;
       }
-      const ofiCard = document.getElementById('precOfiCard');
-      if (ofiCard) ofiCard.style.borderColor = `${ofiCol}66`;
-      setEl('precOfiStrengthTxt', `STRENGTH: ${str}%`, ofiCol);
+      setEl('precOfiStrengthTxt', `${str}%`, ofiCol);
 
       const wins = ofi.windows || {};
-      const fmtW = (k, v) => {
-        const n = Number(v || 0);
-        const c = n >= 0.18 ? '#34d399' : (n <= -0.18 ? '#f87171' : '#94a3b8');
-        return `<span style="color:${c}; font-weight:800;">${k}: ${n >= 0 ? '+' : ''}${n.toFixed(2)}</span>`;
-      };
+      const w60 = Number(wins['60s'] || 0);
       const wEl = document.getElementById('precOfiWindows');
       if (wEl) {
-        wEl.innerHTML = fmtW('10s', wins['10s']) + fmtW('30s', wins['30s']) + fmtW('60s', wins['60s']) + fmtW('180s', wins['180s']);
+        wEl.innerHTML = `<span style="color:${w60 >= 0.18 ? '#10b981' : (w60 <= -0.18 ? '#f43f5e' : '#cbd5e1')}; font-weight:800;">60s ${w60 >= 0 ? '+' : ''}${w60.toFixed(2)}</span>`;
       }
 
       const bk = ofi.book_events_60s || {};
       const ex = ofi.executions_60s || {};
       const dp = ofi.depth || {};
       const bbo = ofi.bbo || {};
-      setEl('precOfiBookEvents', `Bid +${Number(bk.bid_additions_oz || 0).toFixed(1)} / -${Number(bk.bid_cancellations_oz || 0).toFixed(1)}oz | Ask +${Number(bk.ask_additions_oz || 0).toFixed(1)} / -${Number(bk.ask_cancellations_oz || 0).toFixed(1)}oz`);
-      setEl('precOfiExecTape', `Buy ${Number(ex.market_buy_oz || 0).toFixed(2)}oz | Sell ${Number(ex.market_sell_oz || 0).toFixed(2)}oz (Δ ${Number(ex.net_exec_delta_oz || 0) >= 0 ? '+' : ''}${Number(ex.net_exec_delta_oz || 0).toFixed(2)}oz)`);
-      setEl('precOfiDepthObi', `Depth ${Number(dp.market_depth_oz || 0).toFixed(1)}oz | OBI ${Number(dp.obi_pct || 50).toFixed(1)}% | BBO Δ ${Number(bbo.best_bid_change || 0) >= 0 ? '+' : ''}${Number(bbo.best_bid_change || 0).toFixed(2)}`);
+      setEl('precOfiBookEvents', `Bid +${Number(bk.bid_additions_oz || 0).toFixed(1)}/-${Number(bk.bid_cancellations_oz || 0).toFixed(1)} | Ask +${Number(bk.ask_additions_oz || 0).toFixed(1)}/-${Number(bk.ask_cancellations_oz || 0).toFixed(1)}`);
+      setEl('precOfiExecTape', `Buy ${Number(ex.market_buy_oz || 0).toFixed(2)}oz / Sell ${Number(ex.market_sell_oz || 0).toFixed(2)}oz`);
+      setEl('precOfiDepthObi', `OBI ${Number(dp.obi_pct || 50).toFixed(0)}% · Depth ${Number(dp.market_depth_oz || 0).toFixed(0)}oz`);
 
       const imp = ofi.impact_study || {};
       const impEl = document.getElementById('precOfiImpactStudy');
       if (impEl) {
-        if (Number(imp.samples || 0) > 0) {
-          impEl.textContent = `📈 Live OFI → Price Impact (${imp.samples} sampel): Purata 15s ${imp.avg_pips_15s >= 0 ? '+' : ''}${imp.avg_pips_15s}p | 30s ${imp.avg_pips_30s >= 0 ? '+' : ''}${imp.avg_pips_30s}p | 60s ${imp.avg_pips_60s >= 0 ? '+' : ''}${imp.avg_pips_60s}p • Ketepatan Arah 60s: ${imp.hit_rate_60s_pct}%`;
-        } else {
-          impEl.textContent = `📈 Live OFI → Price Impact Study: Mengumpul sampel pasaran sebenar (${imp.pending || 0} sedang dinilai dalam tetingkap 15s/30s/60s)...`;
-        }
+        impEl.textContent = Number(imp.samples || 0) > 0
+          ? `Ketepatan 60s: ${imp.hit_rate_60s_pct}% (${imp.samples} sampel · Purata ${imp.avg_pips_60s >= 0 ? '+' : ''}${imp.avg_pips_60s}p)`
+          : `Mengumpul sampel live (${imp.pending || 0} dinilai)...`;
       }
+      setRowTip('precOfiCard', `${st} (${str}%)\n10s: ${Number(wins['10s'] || 0).toFixed(2)} | 30s: ${Number(wins['30s'] || 0).toFixed(2)} | 60s: ${w60.toFixed(2)} | 180s: ${Number(wins['180s'] || 0).toFixed(2)}\nOBI: ${Number(dp.obi_pct || 50).toFixed(1)}% | Depth: ${Number(dp.market_depth_oz || 0).toFixed(1)}oz | BBO Δ: ${Number(bbo.best_bid_change || 0).toFixed(2)}`);
     }
 
-    // v143.0: Update ENGINE 3 VWAP Institutional Trend Pullback Card
+    // v143.0: Update ENGINE 3 VWAP Pullback Row
     const vpb = s.vwap_pullback_state || pp.vwap_pullback;
     if (vpb && vpb.stage) {
       const sig3 = String(vpb.signal || 'WAIT').toUpperCase();
@@ -2778,51 +2776,36 @@ class App {
       if (sig3 === 'BUY') col3 = '#10b981';
       else if (sig3 === 'SELL') col3 = '#f43f5e';
       else if (vpb.stage === 'PULLBACK_WATCHLIST') col3 = '#f59e0b';
-      else if (vpb.stage === 'REGIME_BLOCKED') col3 = '#ef4444';
+      else if (vpb.stage === 'REGIME_BLOCKED') col3 = '#f43f5e';
 
       const b3 = document.getElementById('precVwapSignalBadge');
       if (b3) {
-        b3.textContent = sig3 !== 'WAIT' ? `${sig3} (${tr3})` : `WAIT (${tr3})`;
+        b3.textContent = sig3 !== 'WAIT' ? `${sig3} SAH` : (vpb.stage === 'REGIME_BLOCKED' ? 'BLOCKED' : 'WAIT');
         b3.style.color = col3;
         b3.style.background = `${col3}24`;
         b3.style.border = `1px solid ${col3}`;
       }
-      const c3 = document.getElementById('precVwapPbCard');
-      if (c3) c3.style.borderColor = `${col3}66`;
       setEl('precVwapStageTxt', String(vpb.stage || 'SCANNING').replace(/_/g, ' '), col3);
-      setEl('precVwapScoreTxt', `${Number(vpb.score || 0)}/100`, Number(vpb.score || 0) >= 80 ? '#34d399' : '#facc15');
-      setEl(
-        'precVwapLevelsTxt',
-        `${vpb.session || 'SESS'} VWAP: $${Number(vpb.vwap || 0).toFixed(2)} | EMA50: $${Number(vpb.ema50 || 0).toFixed(2)} | EMA200: $${Number(vpb.ema200 || 0).toFixed(2)} | ATR: $${Number(vpb.atr14 || 0).toFixed(2)}`
-      );
-      const pbTxt = vpb.pullback_detected ? `${vpb.pullback_target} (${vpb.rejection_pattern || 'WAIT CLOSE'})` : 'Tiada Pullback Aktif';
-      setEl('precVwapPbRej', pbTxt, vpb.rejection_confirmed ? '#34d399' : (vpb.pullback_detected ? '#facc15' : '#94a3b8'));
-      setEl(
-        'precVwapOfGate',
-        `${vpb.regime_gate || 'OPEN'} • ${vpb.orderflow_confirmed ? '✓ ' : ''}${vpb.orderflow_detail || '--'}`,
-        vpb.orderflow_confirmed ? '#34d399' : '#cbd5e1'
-      );
-      const trPlan = vpb.trailing_plan || {};
-      const riskTxt = Number(vpb.entry || 0) > 100
-        ? `Ent $${Number(vpb.entry).toFixed(2)} | SL $${Number(vpb.sl).toFixed(2)} | TP2 $${Number(vpb.tp2).toFixed(2)} (1:${Number(vpb.rr || 0).toFixed(1)}) | Inv $${Number(vpb.invalidation_level || 0).toFixed(2)} | BE@ $${Number(trPlan.stage1_be_trigger || 0).toFixed(2)}`
-        : 'Menunggu struktur trend sah untuk kiraan ATR SL & Trailing';
-      setEl('precVwapRiskPlan', riskTxt);
+      setEl('precVwapScoreTxt', `${Number(vpb.score || 0)}/100`, Number(vpb.score || 0) >= 80 ? '#10b981' : '#f59e0b');
+      setEl('precVwapLevelsTxt', `VWAP $${Number(vpb.vwap || 0).toFixed(2)} · EMA50 $${Number(vpb.ema50 || 0).toFixed(2)} · ${tr3}`);
+      setEl('precVwapPbRej', vpb.pullback_detected ? `${vpb.pullback_target}` : 'Tiada Pullback');
+      setEl('precVwapOfGate', cleanTxt(vpb.orderflow_detail || '--'));
+      setEl('precVwapRiskPlan', '--');
 
+      const acc3 = vpb.reasons_accepted || [];
+      const blk3 = vpb.reasons_blocked || [];
+      const shortR3 = sig3 !== 'WAIT'
+        ? `SAH: ${cleanTxt(acc3[0] || 'VWAP Pullback')}`
+        : (blk3.length ? cleanTxt(blk3[0]) : 'Memantau pullback ke VWAP/EMA50');
       const rEl3 = document.getElementById('precVwapReasonLine');
       if (rEl3) {
-        const acc3 = vpb.reasons_accepted || [];
-        const blk3 = vpb.reasons_blocked || [];
-        if (sig3 !== 'WAIT') {
-          rEl3.style.color = '#34d399';
-          rEl3.textContent = `✓ SAH: ${acc3.join(' • ')} | ${vpb.invalidation_rule || ''}`;
-        } else {
-          rEl3.style.color = '#94a3b8';
-          rEl3.textContent = (blk3.length ? `⏳ ${blk3.join(' • ')}` : acc3.join(' • ')) || 'Memantau struktur VWAP + EMA50/200...';
-        }
+        rEl3.style.color = sig3 !== 'WAIT' ? '#10b981' : '#94a3b8';
+        rEl3.textContent = shortR3;
       }
+      setRowTip('precVwapPbCard', `VWAP $${Number(vpb.vwap || 0).toFixed(2)} | EMA50 $${Number(vpb.ema50 || 0).toFixed(2)} | EMA200 $${Number(vpb.ema200 || 0).toFixed(2)}\n${cleanTxt(blk3.join(' • ') || acc3.join(' • '))}`);
     }
 
-    // v144.0: Update ENGINE 4 Structural Breakout & Retest Card
+    // v144.0: Update ENGINE 4 Structural Breakout Row
     const bo = s.structural_breakout_state || pp.structural_breakout;
     if (bo && bo.stage) {
       const sig4 = String(bo.signal || 'WAIT').toUpperCase();
@@ -2830,60 +2813,43 @@ class App {
       let col4 = '#94a3b8';
       if (sig4 === 'BUY') col4 = '#10b981';
       else if (sig4 === 'SELL') col4 = '#f43f5e';
-      else if (stg4 === 'FALSE_BREAKOUT_REJECTED') col4 = '#ef4444';
+      else if (stg4 === 'FALSE_BREAKOUT_REJECTED') col4 = '#f43f5e';
       else if (stg4 === 'WAITING_RETEST') col4 = '#f59e0b';
 
       const b4 = document.getElementById('precBoSignalBadge');
       if (b4) {
-        b4.textContent = sig4 !== 'WAIT' ? `${sig4} RETEST` : (stg4 === 'FALSE_BREAKOUT_REJECTED' ? '🚫 FAKEOUT' : 'WAIT');
+        b4.textContent = sig4 !== 'WAIT' ? `${sig4} SAH` : (stg4 === 'FALSE_BREAKOUT_REJECTED' ? 'FAKEOUT' : 'WAIT');
         b4.style.color = col4;
         b4.style.background = `${col4}24`;
         b4.style.border = `1px solid ${col4}`;
       }
-      const c4 = document.getElementById('precBreakoutCard');
-      if (c4) c4.style.borderColor = `${col4}66`;
       setEl('precBoStageTxt', stg4.replace(/_/g, ' '), col4);
-      setEl('precBoScoreTxt', `${Number(bo.score || 0)}/100`, Number(bo.score || 0) >= 80 ? '#34d399' : '#facc15');
-
-      const actTxt = bo.active_level_name && bo.active_level_name !== 'NONE'
-        ? `${bo.active_level_name} ($${Number(bo.active_level_price || 0).toFixed(2)}) | Disp: ${bo.displacement_ok ? '✓' : '✗'} | Vol: ${Number(bo.activity_ratio || 0).toFixed(2)}×`
-        : 'Memantau pecahan paras struktur (lilin tutup sahaja)';
-      setEl('precBoActiveLvlTxt', actTxt);
+      setEl('precBoScoreTxt', `${Number(bo.score || 0)}/100`, Number(bo.score || 0) >= 80 ? '#10b981' : '#f59e0b');
 
       const lv = bo.levels || {};
-      const fmtP = (v) => (Number(v || 0) > 100 ? `$${Number(v).toFixed(1)}` : '--');
-      setEl(
-        'precBoLevelsMap',
-        `PDH/L ${fmtP(lv.pdh)}/${fmtP(lv.pdl)} | PWH/L ${fmtP(lv.pwh)}/${fmtP(lv.pwl)} | Asia ${fmtP(lv.asian_high)}/${fmtP(lv.asian_low)} | Lon ${fmtP(lv.london_high)}/${fmtP(lv.london_low)}${lv.consol_active ? ` | Box ${fmtP(lv.consol_high)}/${fmtP(lv.consol_low)}` : ''}`
-      );
-      setEl(
-        'precBoRetestOf',
-        `${String(bo.retest_status || 'NONE').replace(/_/g, ' ')} • OFI:${bo.ofi_confirmed ? '✓' : '✗'} FP:${bo.footprint_confirmed ? '✓' : '✗'} (${bo.orderflow_detail || '--'})`,
-        (bo.ofi_confirmed && bo.footprint_confirmed) ? '#34d399' : (bo.false_breakout_rejected ? '#f87171' : '#cbd5e1')
-      );
-      const boPlan = Number(bo.entry || 0) > 100
-        ? `Ent $${Number(bo.entry).toFixed(2)} | SL $${Number(bo.sl).toFixed(2)} | TP2 $${Number(bo.tp2).toFixed(2)} (1:${Number(bo.rr || 0).toFixed(1)})`
-        : 'Menunggu breakout + retest sah untuk pelan SL/TP';
-      setEl('precBoPlanTxt', boPlan);
+      const fmtP4 = (v) => (Number(v || 0) > 100 ? `$${Number(v).toFixed(1)}` : '--');
+      const actTxt = bo.active_level_name && bo.active_level_name !== 'NONE'
+        ? `${prettyTag(bo.active_level_name)} $${Number(bo.active_level_price || 0).toFixed(2)} · Vol ${Number(bo.activity_ratio || 0).toFixed(1)}x`
+        : `PDH/L ${fmtP4(lv.pdh)}/${fmtP4(lv.pdl)} · Lon ${fmtP4(lv.london_high)}/${fmtP4(lv.london_low)}`;
+      setEl('precBoActiveLvlTxt', actTxt);
+      setEl('precBoLevelsMap', '');
+      setEl('precBoRetestOf', '');
+      setEl('precBoPlanTxt', '');
 
+      const acc4 = bo.reasons_accepted || [];
+      const blk4 = bo.reasons_blocked || [];
+      const shortR4 = sig4 !== 'WAIT'
+        ? `SAH: ${cleanTxt(acc4[0] || 'Breakout Retest')}`
+        : (blk4.length ? cleanTxt(blk4[0]) : 'Menunggu lilin tutup pecah zon');
       const rEl4 = document.getElementById('precBoReasonLine');
       if (rEl4) {
-        const acc4 = bo.reasons_accepted || [];
-        const blk4 = bo.reasons_blocked || [];
-        if (sig4 !== 'WAIT') {
-          rEl4.style.color = '#34d399';
-          rEl4.textContent = `✓ SAH: ${acc4.join(' • ')}`;
-        } else if (bo.false_breakout_rejected) {
-          rEl4.style.color = '#f87171';
-          rEl4.textContent = blk4.join(' • ');
-        } else {
-          rEl4.style.color = '#94a3b8';
-          rEl4.textContent = (blk4.length ? `⏳ ${blk4.join(' • ')}` : acc4.join(' • ')) || 'Memantau 7 paras struktur UTC...';
-        }
+        rEl4.style.color = sig4 !== 'WAIT' ? '#10b981' : (bo.false_breakout_rejected ? '#f43f5e' : '#94a3b8');
+        rEl4.textContent = shortR4;
       }
+      setRowTip('precBreakoutCard', `PDH/L ${fmtP4(lv.pdh)}/${fmtP4(lv.pdl)} | PWH/L ${fmtP4(lv.pwh)}/${fmtP4(lv.pwl)} | Asia ${fmtP4(lv.asian_high)}/${fmtP4(lv.asian_low)} | Lon ${fmtP4(lv.london_high)}/${fmtP4(lv.london_low)}\n${cleanTxt(blk4.join(' • ') || acc4.join(' • '))}`);
     }
 
-    // v145.0: Update ENGINE 5 Liquidity Absorption Reversal Card
+    // v145.0: Update ENGINE 5 Liquidity Absorption Row
     const la = s.liquidity_absorption_state || pp.liquidity_absorption;
     if (la && la.stage) {
       const sig5 = String(la.signal || 'WAIT').toUpperCase();
@@ -2891,92 +2857,75 @@ class App {
       let col5 = '#94a3b8';
       if (sig5 === 'BUY') col5 = '#10b981';
       else if (sig5 === 'SELL') col5 = '#f43f5e';
-      else if (stg5 === 'ABSORPTION_FAILED') col5 = '#ef4444';
+      else if (stg5 === 'ABSORPTION_FAILED') col5 = '#f43f5e';
       else if (stg5 === 'WAITING_STRUCTURE_CONFIRM') col5 = '#f59e0b';
 
       const b5 = document.getElementById('precAbsSignalBadge');
       if (b5) {
-        b5.textContent = sig5 !== 'WAIT' ? `${sig5} REVERSAL` : (stg5 === 'ABSORPTION_FAILED' ? '🚫 FAILED' : 'WAIT');
+        b5.textContent = sig5 !== 'WAIT' ? `${sig5} SAH` : (stg5 === 'ABSORPTION_FAILED' ? 'FAILED' : 'WAIT');
         b5.style.color = col5;
         b5.style.background = `${col5}24`;
         b5.style.border = `1px solid ${col5}`;
       }
-      const c5 = document.getElementById('precAbsorptionCard');
-      if (c5) c5.style.borderColor = `${col5}66`;
       setEl('precAbsStageTxt', stg5.replace(/_/g, ' '), col5);
-      setEl('precAbsScoreTxt', `${Number(la.score || 0)}/100`, Number(la.score || 0) >= 80 ? '#34d399' : '#facc15');
+      setEl('precAbsScoreTxt', `${Number(la.score || 0)}/100`, Number(la.score || 0) >= 80 ? '#10b981' : '#f59e0b');
 
-      const srLabel = la.at_significant_sr ? `${la.sr_zone_name} ($${Number(la.sr_zone_price || 0).toFixed(2)})` : 'Tengah Julat (Tiada S/R)';
-      setEl('precAbsSrTxt', `Zon S/R: ${srLabel} | Bukti: ${Number(la.evidence_count || 0)} | Struktur: ${la.structure_confirmed ? '✓ SAH' : '⏳'}`);
+      const srLabel = la.at_significant_sr ? `${prettyTag(la.sr_zone_name)} $${Number(la.sr_zone_price || 0).toFixed(2)}` : 'Tiada Zon S/R';
+      setEl('precAbsSrTxt', `${srLabel} · Bukti ${Number(la.evidence_count || 0)}/2 · ${la.structure_confirmed ? 'Struktur SAH' : 'Tunggu Struktur'}`);
 
       const m5 = la.metrics || {};
-      setEl(
-        'precAbsAggPas',
-        `Agg B/S: ${Number(m5.aggressive_buying_oz || 0).toFixed(1)}/${Number(m5.aggressive_selling_oz || 0).toFixed(1)}oz | Pasif B/A: ${Number(m5.passive_bid_oz || 0).toFixed(1)}/${Number(m5.passive_ask_oz || 0).toFixed(1)}oz | Large Verified: ${Number(m5.large_trades_verified_absorbed || 0)}/${Number(m5.large_trades_total || 0)}`
-      );
-      setEl(
-        'precAbsMicro',
-        `Abs:${m5.absorption || 'NONE'} • Exh:${m5.exhaustion || 'NONE'} • Reload:${m5.replenishment || 'NONE'}(B${m5.replenish_bid_count || 0}/A${m5.replenish_ask_count || 0}) • Pull:${m5.liquidity_pulling || 'NONE'} • Div:${m5.delta_divergence || 'NONE'}`,
-        (m5.liquidity_pulling && m5.liquidity_pulling !== 'NONE') ? '#f87171' : ((m5.absorption && m5.absorption !== 'NONE') ? '#34d399' : '#cbd5e1')
-      );
-      const absPlan = Number(la.entry || 0) > 100
-        ? `Ent $${Number(la.entry).toFixed(2)} | SL $${Number(la.sl).toFixed(2)} | TP2 $${Number(la.tp2).toFixed(2)} (1:${Number(la.rr || 0).toFixed(1)})`
-        : 'Menunggu serapan + struktur sah untuk pelan Reversal';
-      setEl('precAbsPlanTxt', absPlan);
+      setEl('precAbsAggPas', '');
+      setEl('precAbsMicro', '');
+      setEl('precAbsPlanTxt', '');
 
+      const acc5 = la.reasons_accepted || [];
+      const blk5 = la.reasons_blocked || [];
+      const shortR5 = sig5 !== 'WAIT'
+        ? `SAH: ${cleanTxt(acc5[0] || 'Serapan Institusi')}`
+        : (blk5.length ? cleanTxt(blk5[0]) : 'Memantau serapan kecairan di zon S/R');
       const rEl5 = document.getElementById('precAbsReasonLine');
       if (rEl5) {
-        const acc5 = la.reasons_accepted || [];
-        const blk5 = la.reasons_blocked || [];
-        if (sig5 !== 'WAIT') {
-          rEl5.style.color = '#34d399';
-          rEl5.textContent = `✓ SAH: ${acc5.join(' • ')}`;
-        } else if (stg5 === 'ABSORPTION_FAILED') {
-          rEl5.style.color = '#f87171';
-          rEl5.textContent = blk5.join(' • ');
-        } else {
-          rEl5.style.color = '#94a3b8';
-          rEl5.textContent = (blk5.length ? `⏳ ${blk5.join(' • ')}` : acc5.join(' • ')) || 'Memantau serapan kecairan...';
-        }
+        rEl5.style.color = sig5 !== 'WAIT' ? '#10b981' : (stg5 === 'ABSORPTION_FAILED' ? '#f43f5e' : '#94a3b8');
+        rEl5.textContent = shortR5;
       }
+      setRowTip('precAbsorptionCard', `Zon: ${srLabel} | Agg B/S: ${Number(m5.aggressive_buying_oz || 0).toFixed(1)}/${Number(m5.aggressive_selling_oz || 0).toFixed(1)}oz | Pasif B/A: ${Number(m5.passive_bid_oz || 0).toFixed(1)}/${Number(m5.passive_ask_oz || 0).toFixed(1)}oz\n${cleanTxt(blk5.join(' • ') || acc5.join(' • '))}`);
     }
 
-    // v146.0: Update ENGINE 6 (Sweep Mean Reversion), ENGINE 7 (News/Vol Shield), ENGINE 10 (Adaptive Risk) & ENGINE 8/9 Fields
+    // v146.0: Update ENGINE 6 (Sweep), ENGINE 7 (News Shield), ENGINE 10 (Risk Gate)
     const swr = s.sweep_reversion_state || pp.sweep_reversion;
     if (swr && swr.stage) {
       const s6 = String(swr.signal || 'WAIT').toUpperCase();
       const c6 = s6 === 'BUY' ? '#10b981' : (s6 === 'SELL' ? '#f43f5e' : (swr.stage === 'REGIME_BLOCKED' ? '#64748b' : '#f59e0b'));
       const b6 = document.getElementById('precSweepBadge');
-      if (b6) { b6.textContent = s6 !== 'WAIT' ? `${s6} SWEEP` : (swr.stage === 'REGIME_BLOCKED' ? 'LOCKED' : 'WAIT'); b6.style.color = c6; b6.style.background = `${c6}24`; }
-      setEl('precSweepRange', `Range: $${Number(swr.range_low || 0).toFixed(1)}..$${Number(swr.range_high || 0).toFixed(1)} | EQH/L: $${Number(swr.eqh || 0).toFixed(1)}/$${Number(swr.eql || 0).toFixed(1)}`);
-      const d6 = (swr.reasons_blocked && swr.reasons_blocked.length) ? swr.reasons_blocked[0] : ((swr.reasons_accepted || []).join(' • ') || swr.regime_gate);
-      setEl('precSweepDetail', d6, s6 !== 'WAIT' ? '#34d399' : '#94a3b8');
+      if (b6) { b6.textContent = s6 !== 'WAIT' ? `${s6} SAH` : (swr.stage === 'REGIME_BLOCKED' ? 'LOCKED' : 'WAIT'); b6.style.color = c6; b6.style.background = `${c6}24`; }
+      setEl('precSweepRange', `Julat $${Number(swr.range_low || 0).toFixed(1)}–$${Number(swr.range_high || 0).toFixed(1)} · EQH/L $${Number(swr.eqh || 0).toFixed(1)}/$${Number(swr.eql || 0).toFixed(1)}`);
+      const d6 = cleanTxt((swr.reasons_blocked && swr.reasons_blocked.length) ? swr.reasons_blocked[0] : ((swr.reasons_accepted || [])[0] || swr.regime_gate));
+      setEl('precSweepDetail', d6, s6 !== 'WAIT' ? '#10b981' : '#94a3b8');
+      setRowTip('precSweepCard', d6);
     }
 
     const np7 = s.news_protection_state || pp.news_protection;
     if (np7 && np7.status) {
       const safe7 = Boolean(np7.execution_safe);
-      const c7 = safe7 ? '#10b981' : '#ef4444';
+      const c7 = safe7 ? '#10b981' : '#f43f5e';
       const b7 = document.getElementById('precNewsProtBadge');
       if (b7) { b7.textContent = safe7 ? `SAFE (${np7.score_5 || 5}/5)` : 'BLOCKED'; b7.style.color = c7; b7.style.background = `${c7}24`; }
-      const card7 = document.getElementById('precNewsProtCard');
-      if (card7) card7.style.borderColor = `${c7}66`;
-      setEl('precNewsProtMetrics', `Spread: $${Number(np7.spread || 0).toFixed(2)} | ATR Exp: ${Number(np7.atr_expansion || 1).toFixed(2)}× | L2: ${Number(np7.l2_depth_oz || 0).toFixed(1)}oz`);
-      const d7 = (np7.blocks && np7.blocks.length) ? `🚫 ${np7.blocks.join(' • ')}` : `✓ ${np7.next_event || 'Tiada berita USD berdekatan'}`;
-      setEl('precNewsProtDetail', d7, safe7 ? '#94a3b8' : '#fca5a5');
+      setEl('precNewsProtMetrics', `Spread $${Number(np7.spread || 0).toFixed(2)} · ATR ${Number(np7.atr_expansion || 1).toFixed(2)}x · L2 ${Number(np7.l2_depth_oz || 0).toFixed(0)}oz`);
+      const d7 = cleanTxt((np7.blocks && np7.blocks.length) ? np7.blocks[0] : (np7.next_event || 'Tiada berita USD berdekatan'));
+      setEl('precNewsProtDetail', d7, safe7 ? '#94a3b8' : '#fda4af');
+      setRowTip('precNewsProtCard', d7);
     }
 
     const rg10 = s.adaptive_risk_state || pp.risk_guard;
     if (rg10 && rg10.status) {
       const ok10 = Boolean(rg10.can_trade);
-      const c10 = ok10 ? '#10b981' : '#ef4444';
+      const c10 = ok10 ? '#10b981' : '#f43f5e';
       const b10 = document.getElementById('precRiskBadge');
       if (b10) { b10.textContent = ok10 ? 'PERMITTED' : 'LOCKED'; b10.style.color = c10; b10.style.background = `${c10}24`; }
-      setEl('precRiskMetrics', `Risk: ${Number(rg10.risk_per_trade_pct || 0.5).toFixed(2)}% (${Number(rg10.recommended_lots || 0.01).toFixed(2)}L) | Trade: ${rg10.trades_today || 0}/${rg10.max_daily_trades || 3} | Daily: ${Number(rg10.daily_pnl_pct || 0).toFixed(2)}%/-${rg10.max_daily_loss_pct || 1.5}% | Streak: ${rg10.consecutive_losses || 0}/${rg10.max_consecutive_losses || 2}`);
-      const d10 = (rg10.blocks && rg10.blocks.length)
-        ? `🚫 ${rg10.blocks.join(' • ')}`
-        : '🔒 Auto-Execution Live DISEKAT sehingga pengesahan Engine 11 & forward-test selesai';
-      setEl('precRiskDetail', d10, ok10 ? '#facc15' : '#fca5a5');
+      setEl('precRiskMetrics', `Risiko ${Number(rg10.risk_per_trade_pct || 0.5).toFixed(1)}% (${Number(rg10.recommended_lots || 0.01).toFixed(2)}L) · Trade ${rg10.trades_today || 0}/${rg10.max_daily_trades || 3} · Streak ${rg10.consecutive_losses || 0}/${rg10.max_consecutive_losses || 2}`);
+      const d10 = cleanTxt((rg10.blocks && rg10.blocks.length) ? rg10.blocks[0] : 'Auto-Trade Live dikunci (DEV)');
+      setEl('precRiskDetail', d10, ok10 ? '#f59e0b' : '#fda4af');
+      setRowTip('precRiskCard', d10);
     }
 
     // v150.0: Update SWING INSTITUTIONAL ENGINE (D1/H4 -> H1) Card
