@@ -2657,12 +2657,22 @@ class App {
     }
 
     const fmtP = (v) => (Number(v) > 100 ? `$${Number(v).toFixed(2)}` : '--');
-    setEl('precEntryVal', fmtP(pp.entry));
-    setEl('precSlVal', `${fmtP(pp.stop_loss)} (${Number(pp.sl_pips || 0).toFixed(0)}p)`);
-    setEl('precTp1Val', fmtP(pp.tp1));
-    setEl('precTp2Val', fmtP(pp.tp2));
-    setEl('precTp3Val', fmtP(pp.tp3));
-    setEl('precRrVal', pp.risk_reward || '1:2.0');
+    const hasActiveTrade = (sig === 'BUY' || sig === 'SELL');
+    if (hasActiveTrade) {
+      setEl('precEntryVal', fmtP(pp.entry));
+      setEl('precSlVal', `${fmtP(pp.stop_loss)} (${Number(pp.sl_pips || 0).toFixed(0)}p)`);
+      setEl('precTp1Val', fmtP(pp.tp1));
+      setEl('precTp2Val', fmtP(pp.tp2));
+      setEl('precTp3Val', fmtP(pp.tp3));
+      setEl('precRrVal', pp.risk_reward || '1:2.0');
+    } else {
+      setEl('precEntryVal', '--');
+      setEl('precSlVal', '--');
+      setEl('precTp1Val', '--');
+      setEl('precTp2Val', '--');
+      setEl('precTp3Val', '--');
+      setEl('precRrVal', '--');
+    }
 
     setEl('precH1Bias', pp.h1_bias || 'NEUTRAL', toneColor(pp.h1_bias));
     setEl('precM15Liq', pp.m15_liquidity || 'NONE', toneColor(pp.m15_liquidity));
@@ -2682,10 +2692,10 @@ class App {
       const l2Age = Number(bm.l2_age_s != null ? bm.l2_age_s : 999);
       const trCnt = Number(bm.real_trades_5m_count || 0);
       const isFresh = (l2Age <= 15 && trCnt > 0);
-      feedBadge.textContent = `${isFresh ? '🟢' : '🟡'} L2 ${l2Age < 900 ? l2Age.toFixed(1) + 's' : 'WAIT'} • Real Tape ${trCnt}t (5m)`;
-      feedBadge.style.color = isFresh ? '#6ee7b7' : '#fde68a';
-      feedBadge.style.borderColor = isFresh ? '#10b981' : '#f59e0b';
-      feedBadge.style.background = isFresh ? 'rgba(16,185,129,0.15)' : 'rgba(245,158,11,0.15)';
+      feedBadge.textContent = `L2 ${l2Age < 900 ? l2Age.toFixed(1) + 's' : 'WAIT'} · TAPE ${trCnt}t (5m)`;
+      feedBadge.style.color = isFresh ? '#10b981' : '#f59e0b';
+      feedBadge.style.borderColor = 'transparent';
+      feedBadge.style.background = 'transparent';
     }
 
     // v141.0: Update ENGINE 1 Market Regime Card inside AI Precision Tab
@@ -2996,7 +3006,7 @@ class App {
         const aSw = swg.reasons_accepted || [];
         const kSw = swg.reasons_blocked || [];
         rSw.style.color = sSw !== 'WAIT' ? '#34d399' : '#94a3b8';
-        rSw.textContent = sSw !== 'WAIT' ? `✓ SAH: ${aSw.join(' • ')} | ${swg.invalidation_rule || ''}` : ((kSw.length ? `⏳ ${kSw.join(' • ')}` : aSw.join(' • ')) || 'Memantau Swing D1/H4...');
+        rSw.textContent = sSw !== 'WAIT' ? `SAH: ${aSw.join(' · ')} | ${swg.invalidation_rule || ''}` : ((kSw.length ? kSw.join(' · ') : aSw.join(' · ')) || 'Memantau Swing D1/H4...');
       }
       if (!this._swingBtLoaded) {
         const paneP2 = document.getElementById('tabPanePrecision');
@@ -3036,51 +3046,13 @@ class App {
       setEl('precSnrSniperDetail', asn.detail || 'Memantau zon SNR H1, H4, dan D1...', asnStg.includes('BROKEN') ? '#f43f5e' : '#94a3b8');
     }
 
-    // Engine 9 additional explicit fields + v148.0 Session Quality Note & Engine 11 Validation Lazy-Loader
+    // Engine 9 additional explicit fields (v183.0: stale 11 Dec Engine 11 table removed; clean WAIT zone/inval)
     setEl('precActiveStratTxt', `STRAT: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
     const dq = String(pp.data_quality || 'LIVE VERIFIED');
     const sessNote = pp.session_quality_note ? ` · ${pp.session_quality_note}` : '';
     setEl('precDataQualTxt', `DATA: ${dq}${sessNote}`, dq.includes('UNAVAILABLE') ? '#f43f5e' : '#10b981');
-    if (!this._e11ReportLoaded) {
-      const paneP = document.getElementById('tabPanePrecision');
-      if (paneP && paneP.style.display !== 'none') {
-        this._e11ReportLoaded = true;
-        fetch('/api/validation_report').then(r => r.json()).then(d => {
-          if (!d || d.status !== 'success' || !d.report) return;
-          const rpt = d.report;
-          const metaEl = document.getElementById('precE11MetaTxt');
-          if (metaEl) metaEl.textContent = `Dikemas kini: ${rpt.generated_utc || '--'} • 70/30 OOS • Monte Carlo 1,000×`;
-          const tbody = document.getElementById('precEngine11TableBody');
-          if (tbody && Array.isArray(rpt.ranking_multi_metric)) {
-            tbody.innerHTML = rpt.ranking_multi_metric.map((row, idx) => {
-              const st = (rpt.strategies || {})[row.strategy] || {};
-              const m = st.full_sample_7_7p || {};
-              const ny = (st.by_session || {}).NEW_YORK || {};
-              const lon = (st.by_session || {}).LONDON || {};
-              const mc = st.monte_carlo_1000x || {};
-              const netCol = Number(m.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
-              const nyCol = Number(ny.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
-              const lonCol = Number(lon.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
-              const medal = `#${idx + 1} `;
-              return `<tr style="border-bottom:1px solid rgba(30,41,59,0.65); ${idx === 0 ? 'background:rgba(16,185,129,0.08); font-weight:800;' : ''}">
-                <td style="text-align:left; padding:4px 6px; color:${idx === 0 ? '#34d399' : '#e2e8f0'};">${medal}${row.strategy}</td>
-                <td style="padding:4px 6px;">${m.trades || 0}</td>
-                <td style="padding:4px 6px;">${Number(m.win_rate_pct || 0).toFixed(1)}%</td>
-                <td style="padding:4px 6px; color:${Number(m.profit_factor || 0) >= 1.0 ? '#34d399' : '#f87171'};">${Number(m.profit_factor || 0).toFixed(2)}</td>
-                <td style="padding:4px 6px;">${Number(m.expectancy_r || 0) >= 0 ? '+' : ''}${Number(m.expectancy_r || 0).toFixed(3)}R</td>
-                <td style="padding:4px 6px;">${Number(m.sharpe_ratio || 0) >= 0 ? '+' : ''}${Number(m.sharpe_ratio || 0).toFixed(2)}</td>
-                <td style="padding:4px 6px; color:${netCol};">${Number(m.net_pips || 0) >= 0 ? '+' : ''}${Number(m.net_pips || 0).toFixed(1)}p</td>
-                <td style="padding:4px 6px; color:${nyCol};">${Number(ny.net_pips || 0) >= 0 ? '+' : ''}${Number(ny.net_pips || 0).toFixed(0)}p (PF ${Number(ny.profit_factor || 0).toFixed(2)})</td>
-                <td style="padding:4px 6px; color:${lonCol};">${Number(lon.net_pips || 0) >= 0 ? '+' : ''}${Number(lon.net_pips || 0).toFixed(0)}p</td>
-                <td style="padding:4px 6px; color:#facc15;">${Number(mc.p95_max_dd_r || 0).toFixed(1)}R</td>
-              </tr>`;
-            }).join('');
-          }
-        }).catch(() => { this._e11ReportLoaded = false; });
-      }
-    }
-    setEl('precEntryZoneVal', pp.entry_zone || '--');
-    setEl('precInvCondVal', pp.invalidation_conditions || '--');
+    setEl('precEntryZoneVal', hasActiveTrade ? (pp.entry_zone || '--') : 'Menunggu setup sah...');
+    setEl('precInvCondVal', hasActiveTrade ? (pp.invalidation_conditions || '--') : '--');
     const ofiIn = String(pp.ofi_status || 'DATA UNAVAILABLE');
     setEl('precOfiInline', ofiIn, ofiIn.includes('BUY') ? '#34d399' : (ofiIn.includes('SELL') ? '#f87171' : (ofiIn.includes('UNAVAILABLE') ? '#f59e0b' : '#cbd5e1')));
 
