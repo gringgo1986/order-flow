@@ -126,17 +126,22 @@ def evaluate_sweep_mean_reversion(
     reg_metrics = reg.get("metrics") or {}
     adx_val = float(reg_metrics.get("adx_h1", reg_metrics.get("eff_adx", 0.0)) or 0.0)
 
-    # STRICT REGIME GATE: ONLY activate in confirmed SIDEWAYS / RANGING & NEVER against strong momentum!
-    if reg_code != "SIDEWAYS" or adx_val >= 24.0:
+    # v183.0 Aligned Regime Gate: activate whenever Engine 1 confirms SIDEWAYS/RANGING & ADX < 28.0
+    if reg_code != "SIDEWAYS" or adx_val >= 28.0:
         out["regime_gate"] = f"BLOCKED ({reg_name or reg_code or 'NON-RANGING'}, ADX {adx_val:.1f})"
         out["stage"] = "REGIME_BLOCKED"
-        out["reasons_blocked"].append(
-            f"Engine 6 Dikunci: Mean Reversion HANYA aktif semasa rejim SIDEWAYS/RANGING (semasa: {reg_name or reg_code}, ADX {adx_val:.1f})"
-        )
+        if reg_code == "SIDEWAYS" and adx_val >= 28.0:
+            out["reasons_blocked"].append(
+                f"Sweep Revert Dikunci: ADX terlalu kuat ({adx_val:.1f} ≥ 28.0) — elak mean reversion melawan momentum"
+            )
+        else:
+            out["reasons_blocked"].append(
+                f"Sweep Revert Dikunci: Hanya aktif semasa rejim SIDEWAYS/RANGING (semasa: {reg_name or reg_code}, ADX {adx_val:.1f})"
+            )
         return out
 
     out["regime_gate"] = f"ACTIVE (SIDEWAYS / RANGING, ADX {adx_val:.1f})"
-    accepted: List[str] = [f"Engine 1 Sah: Pasaran SIDEWAYS/RANGING (ADX {adx_val:.1f} < 24)"]
+    accepted: List[str] = [f"Engine 1 Sah: Pasaran SIDEWAYS/RANGING (ADX {adx_val:.1f} < 28)"]
     blocked: List[str] = []
 
     atr5 = max(0.50, _calc_atr(m5_closed, 14))
