@@ -2639,10 +2639,10 @@ def evaluate_sop_gringgo_mtf(
     atr_h1 = max(2.5, _atr_series(h1_closed, 14)[-1])
 
     h1_dir = "NONE"
-    if h1_e20 > h1_e50 and p >= h1_e50 - atr_h1 * 0.35:
+    if h1_e20 > h1_e50 and p >= h1_e20 - atr_h1 * 0.35:
         h1_dir = "BUY"
         out["h1_trend"] = "BULLISH"
-    elif h1_e20 < h1_e50 and p <= h1_e50 + atr_h1 * 0.35:
+    elif h1_e20 < h1_e50 and p <= h1_e20 + atr_h1 * 0.35:
         h1_dir = "SELL"
         out["h1_trend"] = "BEARISH"
     else:
@@ -2707,9 +2707,10 @@ def evaluate_sop_gringgo_mtf(
             out["l1_detail"] = "JAUH DARI ZON H1"
             out["reasons_blocked"].append("L1 ✗ Harga terlalu jauh dari zon nilai H1/SNR")
 
-    # ── LANGKAH 2: M15 STRUKTUR & PULLBACK (25 mata) ──
+    # ── LANGKAH 2: M15 STRUKTUR & PULLBACK (25 mata — v179.0 Wajib EMA20/50 M15 Selari!) ──
     m15_cl = [float(b["close"]) for b in m15_closed]
     m15_e20 = _ema_series(m15_cl, 20)[-1]
+    m15_e50 = _ema_series(m15_cl, 50)[-1] if len(m15_cl) >= 50 else m15_e20
     atr_m15 = max(1.8, _atr_series(m15_closed, 14)[-1])
     c15 = m15_closed[-1]
     c15_o = float(c15["open"])
@@ -2721,29 +2722,35 @@ def evaluate_sop_gringgo_mtf(
 
     dist_m15_ema = abs(p - m15_e20)
     not_overextended = dist_m15_ema <= atr_m15 * 2.2
+    m15_trend_ok = True
+    if len(m15_cl) >= 50:
+        if h1_dir == "BUY":
+            m15_trend_ok = (m15_e20 > m15_e50) and (p >= m15_e50)
+        elif h1_dir == "SELL":
+            m15_trend_ok = (m15_e20 < m15_e50) and (p <= m15_e50)
 
     l2_ok = False
     if h1_dir == "BUY":
         touched_pb = any(float(b["low"]) <= m15_e20 + atr_m15 * 0.65 for b in recent_m15) or at_snr_zone
         lower_wick = (min(c15_o, c15_c) - c15_l) / c15_rng
         confirm_c15 = (c15_c > c15_o) or (lower_wick >= 0.35 and c15_c >= c15_l + c15_rng * 0.52)
-        l2_ok = not_overextended and touched_pb and confirm_c15
+        l2_ok = m15_trend_ok and not_overextended and touched_pb and confirm_c15
         if l2_ok:
-            out["l2_detail"] = "M15 RETEST + BULL CONFIRM"
-            out["reasons_accepted"].append(f"L2 ✓ M15 pullback bersih ke EMA20 (${m15_e20:.2f}) + lilin bullish/rejection")
+            out["l2_detail"] = "M15 BULL + RETEST SAH"
+            out["reasons_accepted"].append(f"L2 ✓ M15 selari BULL (EMA20>50) + pullback bersih (${m15_e20:.2f})")
         else:
-            out["l2_detail"] = "OVEREXTENDED" if not not_overextended else ("TUNGGU PULLBACK M15" if not touched_pb else "TUNGGU LILIN M15 BULL")
+            out["l2_detail"] = "M15 LAWAN/REVERSAL" if not m15_trend_ok else ("OVEREXTENDED" if not not_overextended else ("TUNGGU PULLBACK M15" if not touched_pb else "TUNGGU LILIN M15 BULL"))
             out["reasons_blocked"].append(f"L2 ✗ {out['l2_detail']}")
     elif h1_dir == "SELL":
         touched_pb = any(float(b["high"]) >= m15_e20 - atr_m15 * 0.65 for b in recent_m15) or at_snr_zone
         upper_wick = (c15_h - max(c15_o, c15_c)) / c15_rng
         confirm_c15 = (c15_c < c15_o) or (upper_wick >= 0.35 and c15_c <= c15_h - c15_rng * 0.52)
-        l2_ok = not_overextended and touched_pb and confirm_c15
+        l2_ok = m15_trend_ok and not_overextended and touched_pb and confirm_c15
         if l2_ok:
-            out["l2_detail"] = "M15 RETEST + BEAR CONFIRM"
-            out["reasons_accepted"].append(f"L2 ✓ M15 pullback bersih ke EMA20 (${m15_e20:.2f}) + lilin bearish/rejection")
+            out["l2_detail"] = "M15 BEAR + RETEST SAH"
+            out["reasons_accepted"].append(f"L2 ✓ M15 selari BEAR (EMA20<50) + pullback bersih (${m15_e20:.2f})")
         else:
-            out["l2_detail"] = "OVEREXTENDED" if not not_overextended else ("TUNGGU PULLBACK M15" if not touched_pb else "TUNGGU LILIN M15 BEAR")
+            out["l2_detail"] = "M15 LAWAN/REVERSAL" if not m15_trend_ok else ("OVEREXTENDED" if not not_overextended else ("TUNGGU PULLBACK M15" if not touched_pb else "TUNGGU LILIN M15 BEAR"))
             out["reasons_blocked"].append(f"L2 ✗ {out['l2_detail']}")
     out["l2_ok"] = l2_ok
 
@@ -2785,28 +2792,31 @@ def evaluate_sop_gringgo_mtf(
         of_tags.append("DOM✓")
 
     of_hits = len(of_tags)
-    l3_ok = (h1_dir in ("BUY", "SELL")) and (of_hits >= 2)
+    # v179.0: Wajib 3/3 Order Flow penuh (BM✓ FP✓ DOM✓ = 100/100) — terbukti +224.5p vs 2/3 rugi -363.4p!
+    l3_ok = (h1_dir in ("BUY", "SELL")) and (of_hits >= 3)
     out["of_hits"] = of_hits
     out["of_tags"] = of_tags
     out["l3_ok"] = l3_ok
     out["l3_detail"] = f"M5 OF {of_hits}/3 ({' '.join(of_tags) if of_tags else 'NEUTRAL'})"
     if l3_ok:
-        out["reasons_accepted"].append(f"L3 ✓ {out['l3_detail']} (Bid {bid_pct:.0f}% / Ask {ask_pct:.0f}%)")
+        out["reasons_accepted"].append(f"L3 ✓ {out['l3_detail']} PENUH (Bid {bid_pct:.0f}% / Ask {ask_pct:.0f}%)")
     else:
-        out["reasons_blocked"].append(f"L3 ✗ Menunggu ≥2/3 Order Flow M5 ({out['l3_detail']})")
+        out["reasons_blocked"].append(f"L3 ✗ Wajib 3/3 Order Flow M5 ({out['l3_detail']})")
 
-    # ── LANGKAH 4: KAWALAN RISIKO & NEWS GATE (10 mata) ──
+    # ── LANGKAH 4: KAWALAN RISIKO, NEWS GATE & SESI AKTIF (10 mata) ──
     np7 = news_protection or {}
     news_ok = not bool(np7.get("news_blocked", False))
     sp_val = float(spread or 0.50)
     spread_ok = sp_val <= 0.85
-    l4_ok = news_ok and spread_ok
+    myt_hour = (datetime.fromtimestamp(now, tz=timezone.utc).hour + 8) % 24
+    session_ok = not (2 <= myt_hour < 7)  # v179.0: Sekat sesi mati 02:00-07:00 MYT (punca spam & loss)
+    l4_ok = news_ok and spread_ok and session_ok
     out["l4_ok"] = l4_ok
     if l4_ok:
         out["l4_detail"] = f"SAFE (Sp ${sp_val:.2f})"
-        out["reasons_accepted"].append(f"L4 ✓ News SAFE & Spread normal (${sp_val:.2f})")
+        out["reasons_accepted"].append(f"L4 ✓ News SAFE, Sesi Aktif & Spread normal (${sp_val:.2f})")
     else:
-        out["l4_detail"] = "NEWS BLACKOUT" if not news_ok else f"SPREAD TINGGI (${sp_val:.2f})"
+        out["l4_detail"] = "NEWS BLACKOUT" if not news_ok else ("SESI MATI (02-07 MYT)" if not session_ok else f"SPREAD TINGGI (${sp_val:.2f})")
         out["reasons_blocked"].append(f"L4 ✗ {out['l4_detail']}")
 
     # Kira skor penuh 0-100
@@ -2849,7 +2859,7 @@ def evaluate_sop_gringgo_mtf(
     m15_ts = int(float(c15.get("time", int(now)) or int(now)))
     out["bar_key"] = f"SOPMTF_{h1_dir}_{m15_ts}" if h1_dir in ("BUY", "SELL") else ""
 
-    if l1_ok and l2_ok and l3_ok and l4_ok and out["score"] >= 85:
+    if l1_ok and l2_ok and l3_ok and l4_ok and out["score"] >= 95:
         out["signal"] = h1_dir
         out["stage"] = f"CONFIRMED_SOP_{h1_dir}"
         out["hud_summary"] = f"⚡ {h1_dir} SAH ({out['score']}/100 • {' '.join(of_tags)})"
