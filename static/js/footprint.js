@@ -5352,2425 +5352,266 @@ class FootprintRenderer {
   }
 
   _renderCandlestickChart(ctx, snapshot) {
+    // v187.0 PURE JAPANESE CANDLESTICK MODE (100% Clean Candles Only — Zero Overlays, Zero Clutter!)
     ctx.save();
     try {
       this.hoverCell = null;
       this.cdToolbarHitboxes = [];
 
       const rawCandles = (snapshot && snapshot.candles) ? snapshot.candles : [];
-      if (!rawCandles || rawCandles.length === 0) {
-        return;
-      }
+      if (!rawCandles || rawCandles.length === 0) return;
 
       const numBars = Math.max(10, Math.min(180, this.csVisibleBars || 42));
       const candles = this._sliceCandlesWithOffset(rawCandles, numBars);
-      if (!candles || candles.length === 0) {
-        return;
-      }
-      const sliceEndIdx = Math.max(candles.length, rawCandles.length - Math.round(this.barOffset || 0));
-      const rawUpToView = rawCandles.slice(0, sliceEndIdx);
+      if (!candles || candles.length === 0) return;
+
       const lastCandle = candles[candles.length - 1];
       const lastPrice = (snapshot && (snapshot.last_price || snapshot.bid)) || (lastCandle ? lastCandle.close : 0);
       if (!lastPrice) return;
 
-    // Layout geometry (World-Class TradingView Obsidian Layout with Dual High-Visibility Time Axis)
-    const topBarH = 0; // Clean Zen Canvas: 0px padding, no double toolbar
-    const rightAxisW = 76;
-    const midTimeH = 0;     // v113.0: Single Clean Bottom Time Axis (+20px taller candlestick chart!)
-    const bottomTimeH = 22; // Unified Time Axis at bottom of Volume & Delta pane
-    const volPaneH = Math.max(52, Math.floor((this.height - topBarH - bottomTimeH - midTimeH) * 0.17));
-    const mainChartTop = topBarH;
-    const mainChartBottom = this.height - bottomTimeH - volPaneH - midTimeH;
-    const mainChartH = mainChartBottom - mainChartTop;
-    const chartW = this.width - rightAxisW;
+      const rightAxisW = 74;
+      const bottomTimeH = 22;
+      const mainChartTop = 0;
+      const mainChartBottom = this.height - bottomTimeH;
+      const mainChartH = Math.max(80, mainChartBottom - mainChartTop);
+      const chartW = Math.max(100, this.width - rightAxisW);
 
-    // Helper: Modern Smooth Rounded Rect
-    const drawRoundedRect = (rx, ry, rw, rh, rad, fillStyle, strokeStyle, lineWidth) => {
-      const r = Math.min(rad, rw / 2, rh / 2);
-      ctx.beginPath();
-      if (r > 0.5) {
-        ctx.moveTo(rx + r, ry);
-        ctx.lineTo(rx + rw - r, ry);
-        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
-        ctx.lineTo(rx + rw, ry + rh - r);
-        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh);
-        ctx.lineTo(rx + r, ry + rh);
-        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r);
-        ctx.lineTo(rx, ry + r);
-        ctx.quadraticCurveTo(rx, ry, rx + r, ry);
-      } else {
-        ctx.rect(rx, ry, rw, rh);
-      }
-      ctx.closePath();
-      if (fillStyle) {
-        ctx.fillStyle = fillStyle;
-        ctx.fill();
-      }
-      if (strokeStyle) {
-        ctx.strokeStyle = strokeStyle;
-        ctx.lineWidth = lineWidth || 1;
-        ctx.stroke();
-      }
-    };
+      // 1. Clean Obsidian Background
+      ctx.fillStyle = '#070b14';
+      ctx.fillRect(0, 0, this.width, this.height);
 
-    // 1. Background Fill (Deep TradingView Pro Obsidian)
-    ctx.fillStyle = '#070b14';
-    ctx.fillRect(0, 0, this.width, this.height);
-
-    // Subtle radial ambient depth
-    const bgGrad = ctx.createLinearGradient(0, mainChartTop, 0, mainChartBottom);
-    bgGrad.addColorStop(0, 'rgba(15, 27, 49, 0.40)');
-    bgGrad.addColorStop(1, 'rgba(5, 9, 18, 0.40)');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, mainChartTop, chartW, mainChartH);
-
-    // 2. Compute EMA 9, EMA 21, EMA 50 across visible raw candles
-    const calcEMA = (arr, period) => {
-      const k = 2 / (period + 1);
-      const out = [];
-      let ema = arr[0] ? arr[0].close : 0;
-      for (let i = 0; i < arr.length; i++) {
-        ema = i === 0 ? arr[i].close : (arr[i].close * k + ema * (1 - k));
-        out.push(ema);
-      }
-      return out.slice(-candles.length);
-    };
-    const ema9 = calcEMA(rawUpToView, 9);
-    const ema21 = calcEMA(rawUpToView, 21);
-    const ema50 = calcEMA(rawUpToView, 50);
-
-    // 3. Determine Price Min/Max across visible candles (+ Bounded EMA Influence)
-    let minP = Infinity;
-    let maxP = -Infinity;
-    let maxVol = 1;
-    for (let i = 0; i < candles.length; i++) {
-      const c = candles[i];
-      if (c.low < minP) minP = c.low;
-      if (c.high > maxP) maxP = c.high;
-      if (c.volume > maxVol) maxVol = c.volume;
-    }
-    if (minP === Infinity || maxP === -Infinity) {
-      minP = lastPrice - 2.5;
-      maxP = lastPrice + 2.5;
-    }
-
-    // Only allow EMAs close to live price (within $12) to influence scaling so distant spikes never blow up chart
-    if (this.csShowEMA && ema9.length > 0) {
+      // 2. Pure Candle Price Range (Min/Max of visible candles only)
+      let minP = Infinity;
+      let maxP = -Infinity;
       for (let i = 0; i < candles.length; i++) {
-        if (ema9[i] && Math.abs(ema9[i] - lastPrice) < 12.0) {
-          minP = Math.min(minP, ema9[i]);
-          maxP = Math.max(maxP, ema9[i]);
-        }
-        if (ema21[i] && Math.abs(ema21[i] - lastPrice) < 12.0) {
-          minP = Math.min(minP, ema21[i]);
-          maxP = Math.max(maxP, ema21[i]);
-        }
+        const c = candles[i];
+        if (c.low < minP) minP = c.low;
+        if (c.high > maxP) maxP = c.high;
       }
-    }
-
-    if (this.csShowLevels && window.getMasterBookmapSnrLevels) {
-      const mLvls = window.getMasterBookmapSnrLevels(snapshot ? snapshot.sessions : {}, lastPrice);
-      for (const ml of mLvls) {
-        if (ml.price && Math.abs(ml.price - lastPrice) <= 6.0) {
-          minP = Math.min(minP, ml.price);
-          maxP = Math.max(maxP, ml.price);
-        }
+      if (minP === Infinity || maxP === -Infinity) {
+        minP = lastPrice - 2.5;
+        maxP = lastPrice + 2.5;
       }
-    }
-    const padP = Math.max(0.60, (maxP - minP) * 0.12);
-    minP -= padP;
-    maxP += padP;
-    const rawRange = Math.max(1.0, maxP - minP);
-    const scaledRange = rawRange / Math.max(0.35, this.csVerticalScale || 1.0);
-    const midP = (minP + maxP) / 2.0 + (this.priceOffset || 0);
-    minP = midP - scaledRange / 2.0;
-    maxP = midP + scaledRange / 2.0;
-    const priceRange = Math.max(0.8, maxP - minP);
+      const padP = Math.max(0.50, (maxP - minP) * 0.10);
+      minP -= padP;
+      maxP += padP;
 
-    this.minPrice = minP;
-    this.maxPrice = maxP;
+      const midP = (minP + maxP) * 0.5 + (this.csPanPriceOffset || 0);
+      const halfSpan = Math.max(0.60, ((maxP - minP) * 0.5) / Math.max(0.25, Math.min(4.0, this.csVerticalScale || 1.0)));
+      const viewMinP = midP - halfSpan;
+      const viewMaxP = midP + halfSpan;
+      const priceSpan = Math.max(0.10, viewMaxP - viewMinP);
 
-    const pToY = (p) => mainChartBottom - ((p - minP) / priceRange) * mainChartH;
-    const yToP = (y) => minP + ((mainChartBottom - y) / mainChartH) * priceRange;
-    this._lastCandlePToY = pToY;
+      const pToY = (price) => mainChartTop + ((viewMaxP - price) / priceSpan) * mainChartH;
+      const yToP = (y) => viewMaxP - ((y - mainChartTop) / mainChartH) * priceSpan;
+      this._lastCandlePToY = pToY;
+      this._lastCandleYToP = yToP;
 
-    // 4. Horizontal Price Grid & Right Price Axis Labels (v129.3: Dense 10-Pip Institutional Ladder!)
-    //    Uses dynamic pixel density (~21px/label -> 16-28 labels) so M1/M5/M15 show crisp $1.00 (10-pip) steps
-    //    instead of jumping straight to $10.00 (100 pips)!
-    const minPxPerLabel = (this.height && this.height < 420) ? 18 : 21;
-    const targetSteps = Math.max(12, Math.min(30, Math.floor(mainChartH / minPxPerLabel)));
-    const rawStep = priceRange / targetSteps;
-    const niceSteps = [0.10, 0.20, 0.25, 0.50, 1.00, 2.00, 2.50, 5.00, 10.00, 20.00, 25.00, 50.00, 100.00];
-    let gridStep = niceSteps[niceSteps.length - 1];
-    for (const s of niceSteps) {
-      if (s >= rawStep) {
-        gridStep = s;
-        break;
+      // Bar geometry (reserve slight right margin for clean look)
+      const rightPadBars = 2.5;
+      const slotW = chartW / (candles.length + rightPadBars);
+      const bodyW = Math.max(2, Math.min(28, slotW * 0.68));
+      const idxToX = (idx) => (idx + 0.5) * slotW;
+      this._lastCandleSlots = candles.map((c, i) => ({ x: idxToX(i), time: c.time, candle: c }));
+
+      // 3. Subtle Horizontal Price Grid & Right Price Axis
+      const rawStep = priceSpan / Math.max(4, Math.min(10, Math.floor(mainChartH / 46)));
+      const niceSteps = [0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100];
+      let pStep = niceSteps[niceSteps.length - 1];
+      for (const ns of niceSteps) {
+        if (ns >= rawStep) { pStep = ns; break; }
       }
-    }
-    const firstGridP = Math.ceil(minP / gridStep) * gridStep;
+      const firstGridP = Math.ceil(viewMinP / pStep) * pStep;
 
-    ctx.fillStyle = '#090f1c';
-    ctx.fillRect(chartW, 0, rightAxisW, this.height);
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(chartW, 0);
-    ctx.lineTo(chartW, this.height);
-    ctx.stroke();
-
-    for (let gp = firstGridP; gp <= maxP + gridStep * 0.001; gp += gridStep) {
-      const gpRound = +gp.toFixed(2);
-      const gy = pToY(gpRound);
-      if (gy < mainChartTop + 6 || gy > mainChartBottom - 6) continue;
-      const isMajorTick = (gridStep < 5.0)
-        ? (Math.abs((gpRound % 5.0)) < 0.01 || Math.abs((gpRound % 5.0) - 5.0) < 0.01)
-        : (Math.abs((gpRound % 10.0)) < 0.01 || Math.abs((gpRound % 10.0) - 10.0) < 0.01);
-
-      ctx.strokeStyle = isMajorTick ? 'rgba(51, 65, 85, 0.42)' : 'rgba(30, 41, 59, 0.28)';
-      ctx.lineWidth = isMajorTick ? 0.85 : 0.65;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(chartW, gy);
-      ctx.stroke();
-
-      ctx.fillStyle = isMajorTick ? '#cbd5e1' : '#94a3b8';
-      ctx.font = `${isMajorTick ? '600 ' : ''}9.5px "JetBrains Mono", monospace`;
-      ctx.textAlign = 'right';
-      ctx.fillText(gpRound.toFixed(2), this.width - 6, gy + 3.5);
-    }
-
-    // 5. Right-Edge Ultra-Subtle Session Volume Profile Silhouette (26px max width so live candles & SL/TP stay 100% clear)
-    if (snapshot.session_vp && snapshot.session_vp.buckets) {
-      const svp = snapshot.session_vp;
-      const maxSvpV = Math.max(10, svp.max_bucket_vol || 50);
-      const maxBarW = 26;
-      for (const b of svp.buckets) {
-        const by = pToY(b.price);
-        if (by < mainChartTop + 6 || by > mainChartBottom - 6) continue;
-        const bw = Math.min(maxBarW, (b.total / maxSvpV) * maxBarW);
-        const isDpoc = Math.abs(b.price - (svp.dpoc || 0)) < 0.08;
-        ctx.fillStyle = isDpoc ? 'rgba(255, 214, 10, 0.22)' : 'rgba(56, 189, 248, 0.06)';
-        ctx.fillRect(chartW - bw, by - 2.5, bw, 5);
-      }
-    }
-
-    // 6. Master Bookmap [1] Synchronized SNR Levels (D1, H8, H4, H1) + Optional VWAP in Lilin [4]
-    if (this.csShowVWAP && snapshot.vwap && snapshot.vwap.value > 0) {
-      const vwapY = pToY(snapshot.vwap.value);
-      if (vwapY >= mainChartTop + 26 && vwapY <= mainChartBottom - 14) {
-        ctx.save();
-        ctx.strokeStyle = '#00f0ff';
-        ctx.globalAlpha = 0.65;
-        ctx.lineWidth = 1.1;
-        ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (let gp = firstGridP; gp <= viewMaxP; gp += pStep) {
+        const gy = Math.round(pToY(gp)) + 0.5;
+        if (gy < mainChartTop + 8 || gy > mainChartBottom - 8) continue;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
         ctx.beginPath();
-        ctx.moveTo(0, vwapY);
-        ctx.lineTo(chartW, vwapY);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
-    }
-
-    if (this.csShowLevels && window.getMasterBookmapSnrLevels) {
-      const allMasterLvls = window.getMasterBookmapSnrLevels(snapshot.sessions || {}, lastPrice);
-      // v177.0 Clean Institutional SNR Cap: Show strictly max 2 nearest RES above + 2 nearest SUP below (max 4 total, zero H1/H4 pile-up!)
-      const inViewSnr = allMasterLvls.filter(lv => lv.price > 0 && pToY(lv.price) >= mainChartTop + 24 && pToY(lv.price) <= mainChartBottom - 12);
-      const nearRes = inViewSnr.filter(lv => lv.price >= lastPrice).sort((a, b) => a.price - b.price).slice(0, 2);
-      const nearSup = inViewSnr.filter(lv => lv.price < lastPrice).sort((a, b) => b.price - a.price).slice(0, 2);
-      const visibleSnrs = [...nearRes, ...nearSup].sort((a, b) => b.price - a.price);
-
-      let lastTagBottomY = mainChartTop + 20;
-      for (const lv of visibleSnrs) {
-        const y = pToY(lv.price);
-        const zoneHalfH = Math.max(2.5, Math.min(5.5, mainChartH * 0.009));
-
-        // 1. Subtle Translucent SNR Line & Slim Band (No thick muddy stripes covering candles!)
-        ctx.save();
-        ctx.globalAlpha = 0.22;
-        ctx.fillStyle = lv.zoneFill;
-        ctx.fillRect(0, y - zoneHalfH, chartW, zoneHalfH * 2);
-
-        ctx.globalAlpha = lv.isGreyInvalid ? 0.38 : 0.72;
-        ctx.setLineDash(lv.isGreyInvalid ? [4, 5] : [6, 4]);
-        ctx.strokeStyle = lv.col;
-        ctx.lineWidth = (lv.tf === 'D1' || lv.tf === 'H8') ? 1.25 : 0.95;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(chartW, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.globalAlpha = 1.0;
-
-        // 2. Strictly Non-Overlapping Left-Edge SNR Badge (v137.0: guaranteed >= 19px vertical clearance!)
-        const badgeH = 14;
-        let by = Math.round(y - badgeH / 2);
-        if (by < lastTagBottomY + 5) by = lastTagBottomY + 5;
-        if (by + badgeH > mainChartBottom - 4) {
-          ctx.restore();
-          continue; // Skip badge cleanly if bottom space is full instead of colliding!
-        }
-        lastTagBottomY = by + badgeH;
-
-        const text = lv.fullText;
-        ctx.font = 'bold 8.2px "Inter", sans-serif';
-        const tw = Math.ceil(ctx.measureText(text).width) + 12;
-        const bx = 6;
-
-        ctx.fillStyle = lv.badgeBg;
-        ctx.fillRect(bx, by, tw, badgeH);
-        ctx.strokeStyle = lv.col;
-        ctx.lineWidth = 1.0;
-        ctx.strokeRect(bx, by, tw, badgeH);
-
-        ctx.fillStyle = lv.col;
-        ctx.fillRect(bx, by, 3, badgeH);
-
-        ctx.fillStyle = lv.col;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, bx + 7, by + badgeH / 2 + 0.5);
-        ctx.restore();
-      }
-    }
-
-    // 7. Candle X Geometry & Vertical Time Grid (v137.0: TradingView-style Right Breathing Space so right-edge labels NEVER cover live candles!)
-    const leftPad = 14;
-    const rightPad = Math.min(144, Math.max(78, Math.round(chartW * 0.135)));
-    const usableW = Math.max(180, chartW - leftPad - rightPad);
-    const slotW = usableW / candles.length;
-    const bodyW = Math.max(2, Math.min(26, Math.floor(slotW * 0.72)));
-
-    const getBarX = (idx) => Math.round(leftPad + idx * slotW + slotW / 2) + 0.5;
-    // v167.0: Save live candlestick X geometry for time-anchored persistent manual trendlines!
-    const estTfSec = candles.length >= 2
-      ? Math.max(1, Math.round(Number(candles[candles.length - 1].time || 0) - Number(candles[candles.length - 2].time || 0)))
-      : 60;
-    this._lastCandleGeom = { candles, leftPad, slotW, chartW, mainChartTop, mainChartBottom, tfSec: estTfSec };
-    // Shared right-margin vertical slot allocator (keeps >= 16px separation & stays below top-right HUD!)
-    const rightHudFloorY = mainChartTop + (chartW < 680 ? 88 : 66);
-    const allocRightLabelY = (list, desiredY, preferDown = true) => {
-      const minY = Math.min(mainChartBottom - 12, rightHudFloorY);
-      const maxY = mainChartBottom - 10;
-      let y = Math.max(minY, Math.min(maxY, desiredY));
-      const step = 16;
-      if (list.some(dy => Math.abs(dy - y) < 15)) {
-        for (let k = 1; k <= 12; k++) {
-          const cand1 = y + (preferDown ? k * step : -k * step);
-          if (cand1 >= minY && cand1 <= maxY && !list.some(dy => Math.abs(dy - cand1) < 15)) {
-            y = cand1;
-            break;
-          }
-          const cand2 = y + (preferDown ? -k * step : k * step);
-          if (cand2 >= minY && cand2 <= maxY && !list.some(dy => Math.abs(dy - cand2) < 15)) {
-            y = cand2;
-            break;
-          }
-        }
-      }
-      y = Math.max(minY, Math.min(maxY, y));
-      list.push(y);
-      return y;
-    };
-    this._csAllocRightLabelY = allocRightLabelY;
-
-    // 7A. v129.0 + v131.0: MTF Institutional H1 & H4 RBR/DBD Zones Only (1-Click toggleable via csShowRbr!)
-    {
-      const rbrDbdZones = (this.csShowRbr !== false) ? this._getMtfH1H4RbrDbdZones(snapshot, lastPrice) : [];
-      const drawnRightLabelYs = [];
-
-      for (const z of rbrDbdZones) {
-        const yTop = Math.max(mainChartTop + 2, pToY(z.zoneTop));
-        const yBot = Math.min(mainChartBottom - 2, pToY(z.zoneBot));
-        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
-
-        const boxH = Math.max(6, yBot - yTop);
-        // Anchor left edge cleanly using real baseTime timestamp across ANY viewed timeframe (M1..D1)
-        let xStart = 0;
-        if (z.baseTime > 0 && candles.length > 0) {
-          const firstVisT = Number(candles[0].time || 0);
-          if (z.baseTime > firstVisT) {
-            let matchIdx = -1;
-            for (let ci = 0; ci < candles.length; ci++) {
-              if (Number(candles[ci].time || 0) >= z.baseTime) {
-                matchIdx = ci;
-                break;
-              }
-            }
-            if (matchIdx >= 0) {
-              xStart = Math.max(0, Math.round(getBarX(matchIdx) - slotW * 0.5));
-            }
-          }
-        }
-        const boxW = Math.max(12, chartW - xStart);
-
-        const isRbr = (z.kind === 'RBR');
-        const isH4 = (z.tf === 'H4');
-        const col = z.isGreyInvalid ? '#94a3b8' : (isRbr ? '#10b981' : '#f43f5e');
-        const fillCol = z.isGreyInvalid
-          ? 'rgba(148, 163, 184, 0.06)'
-          : (isRbr
-            ? (isH4 ? 'rgba(16, 185, 129, 0.17)' : 'rgba(16, 185, 129, 0.12)')
-            : (isH4 ? 'rgba(244, 63, 94, 0.17)' : 'rgba(244, 63, 94, 0.12)'));
-        const badgeBg = z.isGreyInvalid
-          ? 'rgba(30, 41, 59, 0.84)'
-          : (isRbr ? 'rgba(4, 47, 36, 0.94)' : 'rgba(62, 10, 26, 0.94)');
-
-        ctx.save();
-        // Translucent zone rectangle extending from H1/H4 Base candle to right edge
-        ctx.fillStyle = fillCol;
-        ctx.fillRect(xStart, yTop, boxW, boxH);
-
-        // Crisp top & bottom borders (H4 bolder than H1; solid for VALID, dashed for GREY TAK VALID)
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = z.isGreyInvalid ? 0.38 : (isH4 ? 0.88 : 0.72);
-        ctx.lineWidth = z.isGreyInvalid ? 0.85 : (isH4 ? 1.45 : 1.05);
-        ctx.setLineDash(z.isGreyInvalid ? [4, 4] : []);
-        ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
-        ctx.setLineDash([]);
-
-        // Right-aligned compact MTF badge inside zone (v137.0: unified right-margin anti-collision stacker!)
-        const tagY = allocRightLabelY(drawnRightLabelYs, yTop + boxH * 0.5, isRbr);
-
-        const labelTxt = z.isGreyInvalid
-          ? `${z.tf} ${z.kind} [${z.statusStr}]`
-          : `${z.tf} ${z.kind} ${z.statusStr} [${z.direction}]`;
-        ctx.font = isH4 ? 'bold 8.5px "JetBrains Mono", monospace' : 'bold 8.1px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(labelTxt).width) + 12;
-        const bh = 14;
-        const bx = Math.max(xStart + 4, chartW - tw - 8);
-        const by = Math.round(tagY - bh / 2);
-
-        ctx.globalAlpha = z.isGreyInvalid ? 0.76 : 0.96;
-        ctx.fillStyle = badgeBg;
-        ctx.fillRect(bx, by, tw, bh);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = isH4 ? 1.15 : 0.9;
-        ctx.strokeRect(bx, by, tw, bh);
-        ctx.fillStyle = col;
-        ctx.fillRect(bx + tw - 2.5, by, 2.5, bh);
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(labelTxt, bx + 5, by + bh / 2 + 0.5);
-        ctx.restore();
-      }
-
-      // 7B. v129.1 + v131.0: Subtle MTF H1 & H4 Unmitigated FVG (1-Click toggleable via csShowFvg!)
-      const mtfFvgs = (this.csShowFvg !== false) ? this._getMtfH1H4FvgZones(snapshot, lastPrice) : [];
-      for (const f of mtfFvgs) {
-        const yTop = Math.max(mainChartTop + 2, pToY(f.zoneTop));
-        const yBot = Math.min(mainChartBottom - 2, pToY(f.zoneBot));
-        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
-
-        const boxH = Math.max(6, yBot - yTop);
-        let xStart = 0;
-        if (f.baseTime > 0 && candles.length > 0) {
-          const firstVisT = Number(candles[0].time || 0);
-          if (f.baseTime > firstVisT) {
-            for (let ci = 0; ci < candles.length; ci++) {
-              if (Number(candles[ci].time || 0) >= f.baseTime) {
-                xStart = Math.max(0, Math.round(getBarX(ci) - slotW * 0.5));
-                break;
-              }
-            }
-          }
-        }
-        const boxW = Math.max(12, chartW - xStart);
-        const isBull = (f.direction === 'BULL');
-        const col = isBull ? '#38bdf8' : '#f59e0b';
-        const fillCol = isBull ? 'rgba(56, 189, 248, 0.08)' : 'rgba(245, 158, 11, 0.08)';
-        const badgeBg = isBull ? 'rgba(8, 47, 73, 0.90)' : 'rgba(69, 26, 3, 0.90)';
-
-        ctx.save();
-        // Soft translucent rebalance tint
-        ctx.fillStyle = fillCol;
-        ctx.fillRect(xStart, yTop, boxW, boxH);
-
-        // Subtle dashed top/bottom borders
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.55;
-        ctx.lineWidth = (f.tf === 'H4') ? 1.0 : 0.8;
-        ctx.setLineDash([4, 3]);
-        ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
-
-        // 50% CE (Consequent Encroachment) dotted midline
-        const yMid = Math.round((yTop + yBot) * 0.5) + 0.5;
-        if (boxH >= 12) {
-          ctx.globalAlpha = 0.34;
-          ctx.setLineDash([2, 4]);
-          ctx.beginPath();
-          ctx.moveTo(xStart, yMid);
-          ctx.lineTo(chartW, yMid);
-          ctx.stroke();
-        }
-        ctx.setLineDash([]);
-
-        // Compact right-aligned FVG pill (v137.0: unified right-margin anti-collision stacker!)
-        const tagY = allocRightLabelY(drawnRightLabelYs, yTop + boxH * 0.5, isBull);
-
-        const fillTxt = f.fillPct > 0 ? ` • ${f.fillPct}%` : '';
-        const fTxt = `${f.tf} ${f.direction} FVG${fillTxt}`;
-        ctx.font = 'bold 7.9px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(fTxt).width) + 10;
-        const bh = 13;
-        const bx = Math.max(xStart + 4, chartW - tw - 8);
-        const by = Math.round(tagY - bh / 2);
-
-        ctx.globalAlpha = 0.90;
-        ctx.fillStyle = badgeBg;
-        ctx.fillRect(bx, by, tw, bh);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 0.85;
-        ctx.strokeRect(bx, by, tw, bh);
-        ctx.fillStyle = col;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(fTxt, bx + 5, by + bh / 2 + 0.5);
-        ctx.restore();
-      }
-
-      // 7C. v132.4 Pilihan A: Smart Institutional MTF H1/H4/H8 Breakout-Retest Zones (Max 2 Closest, 1-Click 🚀BO!)
-      const mtfBoZones = (this.csShowBreakout !== false) ? this._getMtfBreakoutZones(snapshot, lastPrice) : [];
-      for (const bo of mtfBoZones) {
-        const yTop = Math.max(mainChartTop + 2, pToY(bo.zoneTop));
-        const yBot = Math.min(mainChartBottom - 2, pToY(bo.zoneBot));
-        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
-
-        const boxH = Math.max(8, yBot - yTop);
-        let xStart = 0;
-        if (bo.boTime > 0 && candles.length > 0) {
-          const firstVisT = Number(candles[0].time || 0);
-          if (bo.boTime > firstVisT) {
-            for (let ci = 0; ci < candles.length; ci++) {
-              if (Number(candles[ci].time || 0) >= bo.boTime) {
-                xStart = Math.max(0, Math.round(getBarX(ci) - slotW * 0.5));
-                break;
-              }
-            }
-          }
-        }
-        const boxW = Math.max(18, chartW - xStart);
-        const isBuy = (bo.direction === 'BUY');
-        const col = isBuy ? '#10b981' : '#f43f5e';
-        const subCol = isBuy ? '#34d399' : '#fb7185';
-        const fillCol = isBuy ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.12)';
-        const badgeBg = isBuy ? 'rgba(6, 78, 59, 0.92)' : 'rgba(76, 5, 25, 0.92)';
-
-        ctx.save();
-        // Translucent institutional retest band
-        ctx.fillStyle = fillCol;
-        ctx.fillRect(xStart, yTop, boxW, boxH);
-
-        // Crisp solid breakout trigger line (exact broken SNR level)
-        const yTrig = Math.max(mainChartTop + 2, Math.min(mainChartBottom - 2, pToY(bo.triggerPrice)));
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.85;
-        ctx.lineWidth = (bo.tf === 'H8') ? 1.4 : ((bo.tf === 'H4') ? 1.2 : 1.0);
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(xStart, Math.round(yTrig) + 0.5);
-        ctx.lineTo(chartW, Math.round(yTrig) + 0.5);
+        ctx.moveTo(0, gy);
+        ctx.lineTo(chartW, gy);
         ctx.stroke();
 
-        // Subtle dashed outer/inner zone borders
-        ctx.strokeStyle = subCol;
-        ctx.globalAlpha = 0.52;
-        ctx.lineWidth = 0.85;
-        ctx.setLineDash([5, 3]);
-        ctx.strokeRect(xStart + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(4, boxH - 1));
-        ctx.setLineDash([]);
-
-        // Right-aligned non-overlapping Breakout-Retest pill (v137.0: unified right-margin anti-collision + sleek compact label!)
-        const tagY = allocRightLabelY(drawnRightLabelYs, yTop + boxH * 0.5, isBuy);
-
-        const icon = isBuy ? '🚀' : '🔻';
-        const boTxt = `${icon} ${bo.tf} BO ${bo.flipKind} $${bo.triggerPrice.toFixed(2)}`;
-        ctx.font = 'bold 8px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(boTxt).width) + 12;
-        const bh = 14;
-        const bx = Math.max(xStart + 4, chartW - tw - 8);
-        const by = Math.round(tagY - bh / 2);
-
-        ctx.globalAlpha = 0.94;
-        ctx.fillStyle = badgeBg;
-        ctx.fillRect(bx, by, tw, bh);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = (bo.tf === 'H8') ? 1.25 : 1.0;
-        ctx.strokeRect(bx, by, tw, bh);
-        ctx.fillStyle = col;
-        ctx.fillRect(bx, by, 2.5, bh);
-        ctx.fillStyle = isBuy ? '#a7f3d0' : '#fecdd3';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(boTxt, bx + 6, by + bh / 2 + 0.5);
-        ctx.restore();
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(gp.toFixed(2), chartW + 8, gy);
       }
-      this._csRightLabelYs = drawnRightLabelYs;
-    }
 
-    // Primary Candlestick Time Axis (Directly below candlesticks) & Bottom Time Axis Strip
-    const midTimeY = mainChartBottom;
-    const timeStripY = this.height - bottomTimeH;
-
-    // Single Unified Bottom Time Axis Strip (Clean TradingView layout)
-    ctx.fillStyle = '#090f1c';
-    ctx.fillRect(0, timeStripY, chartW, bottomTimeH);
-
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, mainChartBottom);
-    ctx.lineTo(chartW, mainChartBottom);
-    ctx.moveTo(0, timeStripY);
-    ctx.lineTo(chartW, timeStripY);
-    ctx.stroke();
-
-    const lastBarX = getBarX(candles.length - 1);
-    const timeStride = Math.max(2, Math.floor(candles.length / 8));
-    let lastDrawnTimeX = -999;
-
-    for (let i = 0; i < candles.length - 1; i++) {
-      if (i % timeStride === 0) {
-        const cx = getBarX(i);
-        // Anti-overlap guard: keep >= 68px between labels and >= 64px away from the rightmost Live Time Pill
-        if (cx - lastDrawnTimeX < 68 || Math.abs(lastBarX - cx) < 64) continue;
-        lastDrawnTimeX = cx;
-
-        // Vertical time grid line
-        ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+      // 4. Subtle Vertical Time Grid & Bottom Time Axis
+      const tfMin = (this.timeframeMinutes && this.timeframeMinutes[this.timeframe]) || 5;
+      const labelEvery = Math.max(1, Math.ceil(74 / Math.max(1, slotW)));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (let i = 0; i < candles.length; i += labelEvery) {
+        const cx = Math.round(idxToX(i)) + 0.5;
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
         ctx.beginPath();
         ctx.moveTo(cx, mainChartTop);
         ctx.lineTo(cx, mainChartBottom);
-        ctx.moveTo(cx, midTimeY + midTimeH);
-        ctx.lineTo(cx, timeStripY);
         ctx.stroke();
 
-        // Crisp 4px Tick Marks on Unified Bottom Time Axis
-        ctx.strokeStyle = '#475569';
-        ctx.beginPath();
-        ctx.moveTo(cx, timeStripY);
-        ctx.lineTo(cx, timeStripY + 4);
-        ctx.stroke();
-
-        const d = new Date(candles[i].time * 1000);
-        const isD1Tf = (String(this.timeframe || '').toUpperCase() === 'D1');
-        const tStr = isD1Tf
-          ? d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
-          : d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-        ctx.fillStyle = '#cbd5e1';
-        ctx.font = '600 9.5px "Inter", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(tStr, cx, timeStripY + 14.5);
-      }
-    }
-
-    // Always draw the Latest Live Candle Time Pill on the right so trader knows exact current bar time
-    if (candles.length > 0) {
-      const liveC = candles[candles.length - 1];
-      const dLive = new Date(liveC.time * 1000);
-      const isD1Tf = (String(this.timeframe || '').toUpperCase() === 'D1');
-      const liveTStr = isD1Tf
-        ? dLive.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })
-        : dLive.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-      ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
-      const pillW = Math.ceil(ctx.measureText(liveTStr).width) + 12;
-      const pillX = Math.min(chartW - pillW - 2, Math.max(4, lastBarX - pillW / 2));
-
-      // Bottom Time Axis Live Pill
-      drawRoundedRect(pillX, timeStripY + 3, pillW, bottomTimeH - 6, 3, 'rgba(8, 47, 73, 0.95)', '#00f0ff', 1.0);
-      ctx.fillStyle = '#00f0ff';
-      ctx.textAlign = 'center';
-      ctx.fillText(liveTStr, pillX + pillW / 2, timeStripY + 14.5);
-    }
-
-    // v113.0: Legacy SMC boxes (FVG/OB/BOS/CHoCH) purged — Lilin [4] is 100% Pure SNR + EMA 9/21/50 + Orderflow!
-
-    // 7.9. Institutional Equal Highs (EQH) & Equal Lows (EQL) Liquidity Pools
-    const eqHighs = [];
-    const eqLows = [];
-    const showEqhl = !this.csZenMode && (this.csShowEqhl !== false);
-
-    if (showEqhl && typeof swings !== 'undefined' && swings.length >= 2) {
-      for (let a = 0; a < swings.length - 1; a++) {
-        for (let b = a + 1; b < Math.min(swings.length, a + 5); b++) {
-          const sw1 = swings[a];
-          const sw2 = swings[b];
-          if (sw1.type === 'HIGH' && sw2.type === 'HIGH') {
-            if (Math.abs(sw1.price - sw2.price) <= 0.28) {
-              const avgP = (sw1.price + sw2.price) / 2;
-              eqHighs.push({ price: avgP, startX: getBarX(sw1.idx), endX: getBarX(sw2.idx) });
-            }
-          } else if (sw1.type === 'LOW' && sw2.type === 'LOW') {
-            if (Math.abs(sw1.price - sw2.price) <= 0.28) {
-              const avgP = (sw1.price + sw2.price) / 2;
-              eqLows.push({ price: avgP, startX: getBarX(sw1.idx), endX: getBarX(sw2.idx) });
-            }
-          }
-        }
-      }
-
-      // Draw active EQH lines
-      for (const eq of eqHighs.slice(-3)) {
-        const y = pToY(eq.price);
-        if (y < mainChartTop + 10 || y > mainChartBottom - 10) continue;
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(eq.startX, y);
-        ctx.lineTo(chartW, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-        const txt = `💲 EQH [Buy-side Liq] $${eq.price.toFixed(2)}`;
-        const tw = ctx.measureText(txt).width + 8;
-        ctx.fillStyle = 'rgba(7, 11, 20, 0.94)';
-        ctx.fillRect(chartW - tw - 6, y - 6, tw, 13);
-        ctx.strokeStyle = '#facc15';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(chartW - tw - 6, y - 6, tw, 13);
-        ctx.fillStyle = '#facc15';
-        ctx.textAlign = 'center';
-        ctx.fillText(txt, chartW - tw / 2 - 6, y + 3.5);
-        ctx.restore();
-      }
-
-      // Draw active EQL lines
-      for (const eq of eqLows.slice(-3)) {
-        const y = pToY(eq.price);
-        if (y < mainChartTop + 10 || y > mainChartBottom - 10) continue;
-        ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 1.2;
-        ctx.beginPath();
-        ctx.moveTo(eq.startX, y);
-        ctx.lineTo(chartW, y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-        const txt = `💲 EQL [Sell-side Liq] $${eq.price.toFixed(2)}`;
-        const tw = ctx.measureText(txt).width + 8;
-        ctx.fillStyle = 'rgba(7, 11, 20, 0.94)';
-        ctx.fillRect(chartW - tw - 6, y - 6, tw, 13);
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(chartW - tw - 6, y - 6, tw, 13);
-        ctx.fillStyle = '#38bdf8';
-        ctx.textAlign = 'center';
-        ctx.fillText(txt, chartW - tw / 2 - 6, y + 3.5);
-        ctx.restore();
-      }
-    }
-
-    // 8. Draw EMA 9 / EMA 21 / EMA 50 Curves (Smooth Bezier)
-    if (this.csShowEMA && candles.length > 1) {
-      const drawCurve = (arr, col, width) => {
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        for (let i = 0; i < arr.length; i++) {
-          const x = getBarX(i);
-          const y = pToY(arr[i]);
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-        ctx.restore();
-      };
-      drawCurve(ema50, 'rgba(192, 132, 252, 0.78)', 1.4); // EMA 50 Purple
-      drawCurve(ema21, 'rgba(0, 240, 255, 0.85)', 1.5);   // EMA 21 Cyan
-      drawCurve(ema9,  'rgba(255, 214, 10, 0.92)', 1.6);  // EMA 9 Gold
-    }
-
-        // 8.5 Institutional Master A+ Confluence & SNR Valid Signal Engine (100% Synced with Rekod Signal v74.0+)
-    if (!this._confirmedSignalsCache) {
-      this._confirmedSignalsCache = new Map();
-    }
-
-    try {
-      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'H8': 28800, 'D1': 86400 };
-      const candleInterval = tfSecMap[this.timeframe || 'M1'] || (snapshot && snapshot.candle_interval) || 60;
-
-      // 1. Direct Sync: Map authoritative Server Master Signals (snapshot.bookmap_signals & window.orderFlowApp.signalsList) onto their exact Candle timestamp!
-      const masterSigs = [];
-      if (snapshot && Array.isArray(snapshot.bookmap_signals)) {
-        masterSigs.push(...snapshot.bookmap_signals.filter(s => !window.isAppSignalAllowed || window.isAppSignalAllowed(s)));
-      }
-      if (typeof window !== 'undefined' && window.orderFlowApp && Array.isArray(window.orderFlowApp.signalsList)) {
-        for (const jsig of window.orderFlowApp.signalsList) {
-          if (window.isAppSignalAllowed && !window.isAppSignalAllowed(jsig)) continue;
-          if (!masterSigs.some(m => m.id === jsig.id)) {
-            masterSigs.push({
-              id: jsig.id,
-              timestamp: (jsig.timestamp && jsig.timestamp > 1e11) ? (jsig.timestamp / 1000) : jsig.timestamp,
-              type: jsig.type,
-              direction: jsig.direction,
-              price: jsig.entryPrice,
-              sl: jsig.slPrice,
-              tp: jsig.tpPrice,
-              status: jsig.status,
-              result_pips: jsig.resultPips
-            });
-          }
-        }
-      }
-
-      if (masterSigs.length > 0 && rawCandles.length > 0) {
-        const firstTime = rawCandles[0].time - candleInterval;
-        for (const ms of masterSigs) {
-          const rawTs = Number(ms.timestamp || 0);
-          const tsSec = rawTs > 1e11 ? (rawTs / 1000) : rawTs;
-          if (!tsSec || tsSec < firstTime) continue;
-
-          // Find matching candle bar covering tsSec
-          let matchedCandle = null;
-          for (let k = rawCandles.length - 1; k >= 0; k--) {
-            const c = rawCandles[k];
-            if (tsSec >= c.time && tsSec < c.time + candleInterval) {
-              matchedCandle = c;
-              break;
-            }
-          }
-          if (!matchedCandle) {
-            // Fallback: closest candle within 1 interval
-            let bestDist = Infinity;
-            for (let k = Math.max(0, rawCandles.length - 120); k < rawCandles.length; k++) {
-              const d = Math.abs(rawCandles[k].time - tsSec);
-              if (d < bestDist && d <= candleInterval) {
-                bestDist = d;
-                matchedCandle = rawCandles[k];
-              }
-            }
-          }
-
-          if (matchedCandle) {
-            const dir = (ms.direction || 'BUY').toUpperCase();
-            const isBuy = dir === 'BUY';
-            const entry = Number(ms.price || ms.entryPrice || matchedCandle.close);
-            const sl = Number(ms.sl || ms.slPrice || (isBuy ? entry - 4.0 : entry + 4.0));
-            const tp = Number(ms.tp || ms.tpPrice || (isBuy ? entry + 15.0 : entry - 15.0));
-            const risk = Math.max(1.0, Math.abs(entry - sl));
-            const reward = Math.max(2.0, Math.abs(tp - entry));
-            const rawType = String(ms.type || 'SNR VALID A+');
-            const shortType = rawType.length > 34 ? rawType.slice(0, 34) : rawType;
-            const statusSuffix = (ms.status === 'WIN' || ms.status === 'LOSS')
-              ? ` • ${ms.status} ${ms.result_pips > 0 ? '+' : ''}${ms.result_pips || ''}p`
-              : '';
-            const aPlusSignal = {
-              id: ms.id,
-              direction: dir,
-              technique: 'Master A+ Engine',
-              techKey: 'master_aplus',
-              badge: `${shortType} (${dir})${statusSuffix}`,
-              level: shortType,
-              levelPrice: entry,
-              entry,
-              sl,
-              tp,
-              risk,
-              reward,
-              rr: +(reward / risk).toFixed(1),
-              status: ms.status || 'ACTIVE',
-              fromMaster: true
-            };
-            this._confirmedSignalsCache.set(matchedCandle.time, {
-              aPlusSignal,
-              signalBadge: null,
-              signalCol: isBuy ? '#00e676' : '#ff3366'
-            });
-          }
-        }
-      }
-
-      // 2. High-Precision Institutional SNR + 1 Makan 1 (2MV) + Order Flow Confluence Scanner for Historical Backtest Candles
-      const scanWindow = 80;
-      const scanStart = Math.max(2, rawCandles.length - scanWindow);
-
-      let lastCachedSignalTime = 0;
-      let lastCachedSignalDir = null;
-
-      // Collect authoritative HTF SNR & SNR Valid 1 Makan 1 zones
-      const htfLevels = [];
-      if (snapshot && snapshot.sessions) {
-        const s = snapshot.sessions;
-        const rawLvls = [
-          { name: 'D1 SNR RESISTANCE', price: s.pdh, side: 'RES', tf: 'D1' },
-          { name: 'D1 SNR SUPPORT', price: s.pdl, side: 'SUP', tf: 'D1' },
-          { name: 'H8 SNR RESISTANCE', price: s.h8_res, side: 'RES', tf: 'H8' },
-          { name: 'H8 SNR SUPPORT', price: s.h8_sup, side: 'SUP', tf: 'H8' },
-          { name: 'H4 SNR RESISTANCE', price: s.h4_res, side: 'RES', tf: 'H4' },
-          { name: 'H4 SNR SUPPORT', price: s.h4_sup, side: 'SUP', tf: 'H4' },
-          { name: 'H1 SNR RESISTANCE', price: s.h1_res, side: 'RES', tf: 'H1' },
-          { name: 'H1 SNR SUPPORT', price: s.h1_sup, side: 'SUP', tf: 'H1' },
-          { name: 'M30 SNR RESISTANCE', price: s.m30_res, side: 'RES', tf: 'M30' },
-          { name: 'M30 SNR SUPPORT', price: s.m30_sup, side: 'SUP', tf: 'M30' },
-          { name: 'M15 SNR RESISTANCE', price: s.m15_res, side: 'RES', tf: 'M15' },
-          { name: 'M15 SNR SUPPORT', price: s.m15_sup, side: 'SUP', tf: 'M15' }
-        ];
-        for (const l of rawLvls) {
-          if (l.price && l.price > 0) htfLevels.push(l);
-        }
-      }
-      if (snapshot && Array.isArray(snapshot.snr_valid_zones)) {
-        for (const z of snapshot.snr_valid_zones) {
-          const zp = z.type === 'RESISTANCE' ? z.zone_high : z.zone_low;
-          if (zp > 0) {
-            htfLevels.push({
-              name: `${z.tf || 'H1'} SNR VALID`,
-              price: zp,
-              side: z.type === 'RESISTANCE' ? 'RES' : 'SUP',
-              tf: z.tf || 'H1'
-            });
-          }
-        }
-      }
-
-      for (let i = scanStart; i < rawCandles.length - 1; i++) {
-        const rc = rawCandles[i];
-        const prevC = rawCandles[i - 1];
-        if (!rc || !prevC) continue;
-
-        const existing = this._confirmedSignalsCache.get(rc.time);
-        if (existing && existing.aPlusSignal) {
-          lastCachedSignalTime = rc.time;
-          lastCachedSignalDir = existing.aPlusSignal.direction;
-          continue;
-        }
-
-        const totalRange = Math.max(0.05, rc.high - rc.low);
-        if (totalRange < 0.55) continue; // Ignore tiny low-volatility noise bars
-
-        const body = Math.abs(rc.close - rc.open);
-        const prevBody = Math.abs(prevC.close - prevC.open);
-        const upperWick = rc.high - Math.max(rc.open, rc.close);
-        const lowerWick = Math.min(rc.open, rc.close) - rc.low;
-        const isBull = rc.close >= rc.open;
-        const delta = rc.delta || 0;
-        const poc = rc.poc || ((rc.high + rc.low) / 2);
-
-        // Enforce institutional cooldown (at least 6 bars between same-direction signals, 3 bars for opposite)
-        const timeDiff = rc.time - lastCachedSignalTime;
-        let canEmitBuy = (timeDiff >= candleInterval * 6) || (lastCachedSignalDir === 'SELL' && timeDiff >= candleInterval * 3);
-        let canEmitSell = (timeDiff >= candleInterval * 6) || (lastCachedSignalDir === 'BUY' && timeDiff >= candleInterval * 3);
-
-        // Counter-Trend M15 SNR & VWAP ±2σ Surge Filter (v85.0):
-        // Block counter-trend signals on minor M15 SNR when price is surging/plunging beyond VWAP ±2σ or >$7.50 over 12 bars
-        const vwapObj = (snapshot && snapshot.vwap) ? snapshot.vwap : {};
-        const vwapVal = vwapObj.value || rc.close;
-        const std2Up = vwapObj.std2_up || (vwapVal + 4.50);
-        const std2Dn = vwapObj.std2_down || (vwapVal - 4.50);
-        const refBar12 = rawCandles[Math.max(0, i - 12)] || prevC;
-        const netDisp12 = rc.close - (refBar12.open || rc.open);
-        const isBullSurge2Sigma = (rc.close >= std2Up - 0.25) || (rc.close > vwapVal + 2.80 && netDisp12 >= 7.50) || (netDisp12 >= 9.00);
-        const isBearPlunge2Sigma = (rc.close <= std2Dn + 0.25) || (rc.close < vwapVal - 2.80 && netDisp12 <= -7.50) || (netDisp12 <= -9.00);
-
-        // Must be at an authoritative HTF SNR Zone (D1, H8, H4, H1, M30, M15)
-        let matchedSup = null;
-        let matchedRes = null;
-        for (const l of htfLevels) {
-          if (l.side === 'SUP' && rc.low <= l.price + 1.20 && rc.low >= l.price - 1.80 && rc.close >= l.price - 0.30) {
-            if (isBearPlunge2Sigma && l.tf === 'M15') continue; // Block M15 counter-trend BUY during >2σ bearish plunge
-            matchedSup = l;
-            break;
-          }
-          if (l.side === 'RES' && rc.high >= l.price - 1.20 && rc.high <= l.price + 1.80 && rc.close <= l.price + 0.30) {
-            if (isBullSurge2Sigma && l.tf === 'M15') continue; // Block M15 counter-trend SELL during >2σ bullish surge
-            matchedRes = l;
-            break;
-          }
-        }
-
-        // Check 1 Makan 1 (2MV Engulfing) + Order Flow Confluences (POC Migration + Delta Absorption + Pinbar Sweep)
-        const isBull1Makan1 = isBull && (prevC.close < prevC.open) && (rc.close > prevC.open) && (body >= Math.max(0.45, prevBody * 0.95));
-        const isBear1Makan1 = !isBull && (prevC.close > prevC.open) && (rc.close < prevC.open) && (body >= Math.max(0.45, prevBody * 0.95));
-        const isBullSweepPin = (lowerWick / totalRange >= 0.48) && (rc.close >= rc.low + totalRange * 0.62);
-        const isBearSweepPin = (upperWick / totalRange >= 0.48) && (rc.close <= rc.high - totalRange * 0.62);
-
-        const bullConfluences = [];
-        if (isBull1Makan1) bullConfluences.push('1 MAKAN 1');
-        if (isBullSweepPin) bullConfluences.push('SWEEP');
-        if (delta >= 3.0 || (!isBull && delta >= 4.5)) bullConfluences.push('DELTA+');
-        if (poc <= rc.low + totalRange * 0.42 && rc.close > poc) bullConfluences.push('POC FLOOR');
-
-        const bearConfluences = [];
-        if (isBear1Makan1) bearConfluences.push('1 MAKAN 1');
-        if (isBearSweepPin) bearConfluences.push('SWEEP');
-        if (delta <= -3.0 || (isBull && delta <= -4.5)) bearConfluences.push('DELTA-');
-        if (poc >= rc.high - totalRange * 0.42 && rc.close < poc) bearConfluences.push('POC CEIL');
-
-        let aPlusSignal = null;
-        let signalCol = '#00e676';
-
-        // Require HTF SNR Zone + (1 Makan 1 OR Sweep Pinbar) + at least 2 Institutional Confluences
-        if (matchedSup && (isBull1Makan1 || isBullSweepPin) && bullConfluences.length >= 2 && canEmitBuy) {
-          const entry = rc.close;
-          const sl = +(entry - 4.00).toFixed(2);   // Standardized 40 pips ($4.00) Institutional SL matching Rekod Signal
-          const tp = +(entry + 15.00).toFixed(2);  // Standardized 150 pips ($15.00 / TP3) Target matching Rekod Signal
-          const tag = isBull1Makan1 ? `🏆 [SNR VALID] 1 MAKAN 1 (${matchedSup.tf})` : `⭐ [KONFLUENS A+] ${matchedSup.name}`;
-          aPlusSignal = {
-            direction: 'BUY',
-            technique: 'Institutional A+',
-            techKey: 'master_aplus',
-            badge: `${tag} • ${bullConfluences.slice(0, 2).join('+')}`,
-            level: matchedSup.name,
-            levelPrice: matchedSup.price,
-            entry,
-            sl,
-            tp,
-            risk: 4.0,
-            reward: 15.0,
-            rr: 3.8
-          };
-          signalCol = '#00e676';
-        } else if (matchedRes && (isBear1Makan1 || isBearSweepPin) && bearConfluences.length >= 2 && canEmitSell) {
-          const entry = rc.close;
-          const sl = +(entry + 4.00).toFixed(2);   // Standardized 40 pips ($4.00) Institutional SL matching Rekod Signal
-          const tp = +(entry - 15.00).toFixed(2);  // Standardized 150 pips ($15.00 / TP3) Target matching Rekod Signal
-          const tag = isBear1Makan1 ? `🏆 [SNR VALID] 1 MAKAN 1 (${matchedRes.tf})` : `⭐ [KONFLUENS A+] ${matchedRes.name}`;
-          aPlusSignal = {
-            direction: 'SELL',
-            technique: 'Institutional A+',
-            techKey: 'master_aplus',
-            badge: `${tag} • ${bearConfluences.slice(0, 2).join('+')}`,
-            level: matchedRes.name,
-            levelPrice: matchedRes.price,
-            entry,
-            sl,
-            tp,
-            risk: 4.0,
-            reward: 15.0,
-            rr: 3.8
-          };
-          signalCol = '#ff3366';
-        }
-
-        if (aPlusSignal) {
-          lastCachedSignalTime = rc.time;
-          lastCachedSignalDir = aPlusSignal.direction;
-          this._lastSignalTime = rc.time;
-          this._lastSignalDir = aPlusSignal.direction;
-          this._confirmedSignalsCache.set(rc.time, { aPlusSignal, signalBadge: null, signalCol });
-        }
-      }
-
-      if (this._confirmedSignalsCache.size > 2000) {
-        const keys = Array.from(this._confirmedSignalsCache.keys());
-        for (let k = 0; k < keys.length - 1500; k++) {
-          this._confirmedSignalsCache.delete(keys[k]);
-        }
-      }
-    } catch (engineErr) {
-      console.warn('[Candlestick Master A+ Signal Engine Error]', engineErr);
-    }
-
-    let hoveredCandle = null;
-    let hoveredCandleIdx = -1;
-    let latestSignalCandleIdx = -1;
-
-    for (let i = candles.length - 1; i >= 0; i--) {
-      const c = candles[i];
-      const cx = getBarX(i);
-      if (hoveredCandleIdx === -1 &&
-          this.mousePos.x >= cx - slotW / 2 && this.mousePos.x <= cx + slotW / 2 &&
-          this.mousePos.y >= mainChartTop && this.mousePos.y <= this.height - bottomTimeH) {
-        hoveredCandleIdx = i;
-      }
-      if (latestSignalCandleIdx === -1 && this._confirmedSignalsCache) {
-        const past = this._confirmedSignalsCache.get(c.time);
-        if (past && past.aPlusSignal) {
-          latestSignalCandleIdx = i;
-        }
-      }
-    }
-
-    // 9. Modern Rounded Vector Candlesticks & Internal POC Dots
-    for (let i = 0; i < candles.length; i++) {
-      const c = candles[i];
-      const cx = getBarX(i);
-      const isBull = c.close >= c.open;
-      const isLive = i === candles.length - 1;
-
-      const yHigh = pToY(c.high);
-      const yLow  = pToY(c.low);
-      const yOpen = pToY(c.open);
-      const yClose = pToY(c.close);
-      const bodyTop = Math.min(yOpen, yClose);
-      const rawBodyH = Math.abs(yClose - yOpen);
-      const isDoji = rawBodyH < 1.0;
-      const bodyH = isDoji ? 2.5 : Math.max(3.0, rawBodyH);
-
-      // Clean Anti-Aliased High-Low Wick with Guaranteed Minimum Visibility
-      const wickTop = Math.min(yHigh, bodyTop - 1);
-      const wickBottom = Math.max(yLow, bodyTop + bodyH + 1);
-      ctx.save();
-      ctx.strokeStyle = isBull ? '#00e676' : '#ff3366';
-      ctx.lineWidth = isLive ? 1.8 : 1.3;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(cx, wickTop);
-      ctx.lineTo(cx, wickBottom);
-      ctx.stroke();
-      ctx.restore();
-
-      // Candle Body: Modern Rounded Vector Candlestick with Delta-Dominant Tinting
-      const hasBearDivergence = isBull && (c.delta || 0) < -1.8;
-      const hasBullDivergence = !isBull && (c.delta || 0) > 1.8;
-
-      const bodyX = cx - bodyW / 2;
-      const radius = Math.min(2.0, bodyW / 3);
-
-      if (isDoji) {
-        // Crossbar for Doji
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(bodyX, bodyTop - 1, bodyW, 2.5);
-      } else if (hasBearDivergence) {
-        // Hidden Bearish Absorption
-        drawRoundedRect(bodyX, bodyTop, bodyW, bodyH, radius, '#15803d', '#f59e0b', 1.2);
-        drawRoundedRect(bodyX + 1, bodyTop + 1, Math.max(1, bodyW - 2), Math.max(1, bodyH - 2), radius, 'rgba(239, 68, 68, 0.65)', null, 0);
-      } else if (hasBullDivergence) {
-        // Hidden Bullish Absorption
-        drawRoundedRect(bodyX, bodyTop, bodyW, bodyH, radius, '#b91c1c', '#38bdf8', 1.2);
-        drawRoundedRect(bodyX + 1, bodyTop + 1, Math.max(1, bodyW - 2), Math.max(1, bodyH - 2), radius, 'rgba(16, 185, 129, 0.65)', null, 0);
-      } else {
-        // Normal TradingView Vector Candle with subtle vertical micro-gradient
-        const candleGrad = ctx.createLinearGradient(0, bodyTop, 0, bodyTop + bodyH);
-        if (isBull) {
-          candleGrad.addColorStop(0, '#00e676');
-          candleGrad.addColorStop(1, '#00b050');
-          drawRoundedRect(bodyX, bodyTop, bodyW, bodyH, radius, candleGrad, '#69f0ae', 0.8);
+        const tsMs = (candles[i].time > 1e12) ? candles[i].time : candles[i].time * 1000;
+        const d = new Date(tsMs);
+        let tLbl = '';
+        if (tfMin >= 1440) {
+          tLbl = d.toLocaleDateString('ms-MY', { day: '2-digit', month: 'short' });
+        } else if (tfMin >= 240) {
+          tLbl = d.toLocaleDateString('ms-MY', { day: '2-digit', month: 'short' }) + ' ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
         } else {
-          candleGrad.addColorStop(0, '#ff3366');
-          candleGrad.addColorStop(1, '#d50000');
-          drawRoundedRect(bodyX, bodyTop, bodyW, bodyH, radius, candleGrad, '#ff8a80', 0.8);
+          tLbl = d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
         }
+        ctx.fillStyle = '#64748b';
+        ctx.fillText(tLbl, cx, mainChartBottom + bottomTimeH * 0.5 + 1);
       }
 
-      // Internal Order Flow POC Golden Dot
-      if (this.csShowLevels && c.poc && bodyW >= 7) {
-        const yPoc = pToY(c.poc);
-        if (yPoc >= yHigh - 2 && yPoc <= yLow + 2) {
-          ctx.fillStyle = '#ffd60a';
-          ctx.beginPath();
-          ctx.arc(cx, yPoc, Math.min(2.8, Math.max(1.6, bodyW * 0.20)), 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#04101e';
-          ctx.lineWidth = 0.6;
-          ctx.stroke();
-        }
-      }
-
-      // Permanent Frozen Signal Rendering
-      const cachedSig = this._confirmedSignalsCache ? this._confirmedSignalsCache.get(c.time) : null;
-      const aPlusSignal = cachedSig ? cachedSig.aPlusSignal : null;
-      const signalBadge = cachedSig ? cachedSig.signalBadge : null;
-      const signalCol   = cachedSig ? cachedSig.signalCol : '#00e676';
-
-      if (this.csShowSignals && (typeof window === 'undefined' || window.userAllowSignals !== false) && (aPlusSignal || signalBadge)) {
-        if (aPlusSignal) {
-          const isBuy = aPlusSignal.direction === 'BUY';
-          const isFocus = (i === latestSignalCandleIdx) || (i === hoveredCandleIdx && !!aPlusSignal);
-
-          ctx.save();
-          ctx.fillStyle = signalCol;
-          ctx.beginPath();
-          if (isBuy) {
-            const tipY = Math.min(mainChartBottom - 4, yLow + 4);
-            ctx.moveTo(cx, tipY);
-            ctx.lineTo(cx - 3.5, tipY + 5);
-            ctx.lineTo(cx + 3.5, tipY + 5);
-          } else {
-            const tipY = Math.max(mainChartTop + 4, yHigh - 4);
-            ctx.moveTo(cx, tipY);
-            ctx.lineTo(cx - 3.5, tipY - 5);
-            ctx.lineTo(cx + 3.5, tipY - 5);
-          }
-          ctx.closePath();
-          ctx.fill();
-
-          // v177.0 Clean Focus Signal Badge + True R:R + Zero-Overlap SL/TP placement
-          if (isFocus) {
-            const pegW = Math.min(slotW * 3.2, 85);
-            const rawBadge = String(aPlusSignal.badge || '').trim();
-            const badgeText = rawBadge.length > 34 ? `${rawBadge.slice(0, 32)}…` : rawBadge;
-            const badgeY = isBuy ? Math.min(mainChartBottom - 12, yLow + 19) : Math.max(mainChartTop + 16, yHigh - 19);
-
-            ctx.font = 'bold 8px "Inter", sans-serif';
-            const btw = ctx.measureText(badgeText).width + 10;
-            const bth = 14;
-            // Anchor badge cleanly to the right of the candle (clamped inside chart) so live candles stay 100% unobstructed
-            const btx = Math.max(8, Math.min(chartW - btw - 8, cx + 10));
-            const bty = badgeY - bth / 2;
-
-            ctx.fillStyle = isBuy ? 'rgba(6, 78, 59, 0.92)' : 'rgba(136, 19, 55, 0.92)';
-            ctx.fillRect(btx, bty, btw, bth);
-            ctx.strokeStyle = '#ffd60a';
-            ctx.lineWidth = 1.0;
-            ctx.strokeRect(btx, bty, btw, bth);
-
-            ctx.fillStyle = '#ffd60a';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(badgeText, btx + btw / 2, badgeY + 0.5);
-
-            const ySl = pToY(aPlusSignal.sl);
-            const yTp = pToY(aPlusSignal.tp);
-            const sigEntry = Number(aPlusSignal.entry || aPlusSignal.price || candle.close || 0);
-            const slDistVal = Math.abs(sigEntry - Number(aPlusSignal.sl || 0));
-            const tpDistVal = Math.abs(Number(aPlusSignal.tp || 0) - sigEntry);
-            const exactRr = (slDistVal >= 0.25 && tpDistVal >= 0.25) ? (tpDistVal / slDistVal).toFixed(1) : (aPlusSignal.rr || 1.0);
-            const sigRightYs = Array.isArray(this._csRightLabelYs) ? this._csRightLabelYs : [];
-
-            if (ySl >= mainChartTop && ySl <= mainChartBottom) {
-              ctx.strokeStyle = '#ff3366';
-              ctx.setLineDash([4, 3]);
-              ctx.lineWidth = 1.2;
-              ctx.beginPath();
-              ctx.moveTo(cx, ySl);
-              ctx.lineTo(cx + pegW, ySl);
-              ctx.stroke();
-
-              const slTxt = `SL $${aPlusSignal.sl.toFixed(2)}`;
-              ctx.font = 'bold 8px "JetBrains Mono", monospace';
-              const slTw = ctx.measureText(slTxt).width + 8;
-              const slBx = Math.max(8, Math.min(chartW - slTw - 6, cx + pegW));
-              const slY = this._csAllocRightLabelY ? this._csAllocRightLabelY(sigRightYs, ySl, false) : ySl;
-              ctx.fillStyle = 'rgba(159, 18, 57, 0.94)';
-              ctx.fillRect(slBx, slY - 6.5, slTw, 13);
-              ctx.strokeStyle = '#ff3366';
-              ctx.lineWidth = 0.8;
-              ctx.strokeRect(slBx, slY - 6.5, slTw, 13);
-              ctx.fillStyle = '#ff8a80';
-              ctx.textAlign = 'center';
-              ctx.fillText(slTxt, slBx + slTw / 2, slY + 3);
-            }
-
-            if (yTp >= mainChartTop && yTp <= mainChartBottom) {
-              ctx.strokeStyle = '#00e676';
-              ctx.setLineDash([4, 3]);
-              ctx.lineWidth = 1.2;
-              ctx.beginPath();
-              ctx.moveTo(cx, yTp);
-              ctx.lineTo(cx + pegW, yTp);
-              ctx.stroke();
-
-              const tpTxt = `TP1 $${aPlusSignal.tp.toFixed(2)} [1:${exactRr}]`;
-              ctx.font = 'bold 8px "JetBrains Mono", monospace';
-              const tpTw = ctx.measureText(tpTxt).width + 8;
-              const tpBx = Math.max(8, Math.min(chartW - tpTw - 6, cx + pegW));
-              const tpY = this._csAllocRightLabelY ? this._csAllocRightLabelY(sigRightYs, yTp, true) : yTp;
-              ctx.fillStyle = 'rgba(6, 78, 59, 0.94)';
-              ctx.fillRect(tpBx, tpY - 6.5, tpTw, 13);
-              ctx.strokeStyle = '#00e676';
-              ctx.lineWidth = 0.8;
-              ctx.strokeRect(tpBx, tpY - 6.5, tpTw, 13);
-              ctx.fillStyle = '#bbf7d0';
-              ctx.textAlign = 'center';
-              ctx.fillText(tpTxt, tpBx + tpTw / 2, tpY + 3);
-            }
-          }
-          ctx.restore();
-        }
-      }
-
-    // 9.5. v133.4: Legacy noisy per-bar patterns replaced by clean post-candle HTF (H1/H4/H8/D1 ONLY) 6-pattern engine below!
-
-      if (i === hoveredCandleIdx) {
-        const d = new Date(c.time * 1000);
-        hoveredCandle = {
-          ...c,
-          cx,
-          timeStr: d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }),
-          signalBadge,
-          signalCol,
-          aPlusSignal
-        };
-        this.hoverCell = null; // Clean TradingView/MT5 UX: No floating popup blocking the candles!
-      }
-    }
-
-    const dispC = hoveredCandle || candles[candles.length - 1];
-
-    // 9.5B. v156.0: Institutional Japanese Candlestick Pattern Detector — ALL TIMEFRAMES (M1, M5, M15, M30, H1, H4, H8, D1)!
-    // Detects 6 premier patterns on CLOSED candles (zero repaint, adaptive per-TF anti-noise & location filter):
-    //   1. 🌅 MORNING STAR   2. 🌆 EVENING STAR   3. 🔥 BULL/BEAR ENGULF
-    //   4. 🔨 HAMMER         5. 🌠 S.STAR         6. ➕ D.DOJI / G.DOJI / DOJI
-    const curTfPat = String(this.timeframe || 'M1').toUpperCase();
-    const tfPatCfgMap = {
-      M1:  { minAvgR: 0.25, minBarR: 0.35, zoneTol: 0.85, minGap: 4, maxShow: 4, priorMult: 0.90, minBoxSpan: 0.18, isLtf: true },
-      M5:  { minAvgR: 0.45, minBarR: 0.55, zoneTol: 1.25, minGap: 3, maxShow: 5, priorMult: 0.85, minBoxSpan: 0.22, isLtf: true },
-      M15: { minAvgR: 0.65, minBarR: 0.75, zoneTol: 1.65, minGap: 3, maxShow: 5, priorMult: 0.80, minBoxSpan: 0.25, isLtf: false },
-      M30: { minAvgR: 0.75, minBarR: 0.85, zoneTol: 1.90, minGap: 2, maxShow: 6, priorMult: 0.75, minBoxSpan: 0.28, isLtf: false },
-      H1:  { minAvgR: 0.80, minBarR: 1.00, zoneTol: 2.20, minGap: 2, maxShow: 6, priorMult: 0.70, minBoxSpan: 0.30, isLtf: false },
-      H4:  { minAvgR: 0.80, minBarR: 1.00, zoneTol: 3.50, minGap: 2, maxShow: 6, priorMult: 0.70, minBoxSpan: 0.30, isLtf: false },
-      H8:  { minAvgR: 0.80, minBarR: 1.00, zoneTol: 4.50, minGap: 2, maxShow: 6, priorMult: 0.70, minBoxSpan: 0.30, isLtf: false },
-      D1:  { minAvgR: 0.80, minBarR: 1.00, zoneTol: 6.00, minGap: 2, maxShow: 6, priorMult: 0.70, minBoxSpan: 0.30, isLtf: false },
-    };
-    const patCfg = tfPatCfgMap[curTfPat] || tfPatCfgMap.H1;
-    if ((this.csShowPatterns !== false) && candles.length >= 6) {
-      const closedEnd = candles.length - 1; // Strictly closed bars only (zero live-bar flicker)
-      const rngs = candles.map(bc => Math.max(0.05, Number(bc.high || 0) - Number(bc.low || 0)));
-      const vols = candles.map(bc => Math.max(0.01, Number(bc.volume || 0)));
-      const getLocalAvgR = (idx) => {
-        const s = Math.max(0, idx - 14);
-        let sum = 0, cnt = 0;
-        for (let k = s; k < idx; k++) { sum += rngs[k]; cnt++; }
-        return cnt > 0 ? Math.max(patCfg.minAvgR, sum / cnt) : Math.max(patCfg.minAvgR, rngs[idx]);
-      };
-      const getLocalAvgV = (idx) => {
-        const s = Math.max(0, idx - 14);
-        let sum = 0, cnt = 0;
-        for (let k = s; k < idx; k++) { sum += vols[k]; cnt++; }
-        return cnt > 0 ? Math.max(0.10, sum / cnt) : Math.max(0.10, vols[idx]);
-      };
-
-      // Collect authoritative HTF SNR / BO / RBR / VWAP prices for location relevance check
-      const keyLevels = [];
-      if (window.getMasterBookmapSnrLevels && snapshot && snapshot.sessions) {
-        const snrs = window.getMasterBookmapSnrLevels(snapshot.sessions, lastPrice) || [];
-        for (const lv of snrs) if (lv && lv.valid && lv.price > 100) keyLevels.push(Number(lv.price));
-      }
-      const sessPat = (snapshot && snapshot.sessions) ? snapshot.sessions : null;
-      if (sessPat && Array.isArray(sessPat.htf_breakout_zones)) {
-        for (const bo of sessPat.htf_breakout_zones) {
-          if (bo && bo.valid && bo.trigger_price > 100) keyLevels.push(Number(bo.trigger_price));
-        }
-      }
-      const vwapRefPat = Number((snapshot && (snapshot.current_vwap || (snapshot.vwap_pullback && snapshot.vwap_pullback.vwap))) || 0);
-      if (vwapRefPat > 100) keyLevels.push(vwapRefPat);
-      const zoneTol = patCfg.zoneTol;
-      const isNearKeyZone = (lo, hi) => keyLevels.some(kp => kp >= (lo - zoneTol) && kp <= (hi + zoneTol));
-
-      const detectedPatterns = [];
-      let lastPatIdx = -10;
-      for (let pi = 2; pi < closedEnd; pi++) {
-        if (pi - lastPatIdx < patCfg.minGap) continue;
-        const c0 = candles[pi - 2];
-        const c1 = candles[pi - 1];
-        const c2 = candles[pi];
-        const avgR = getLocalAvgR(pi);
-        const avgV = getLocalAvgV(pi);
-
-        const r0 = Math.max(0.05, c0.high - c0.low);
-        const b0 = Math.abs(c0.close - c0.open);
-        const r1 = Math.max(0.05, c1.high - c1.low);
-        const b1 = Math.abs(c1.close - c1.open);
-        const r2 = Math.max(0.05, c2.high - c2.low);
-        const b2 = Math.abs(c2.close - c2.open);
-        if (r2 < Math.max(patCfg.minBarR, avgR * (patCfg.isLtf ? 0.60 : 0.45))) continue;
-
-        const uW2 = c2.high - Math.max(c2.open, c2.close);
-        const lW2 = Math.min(c2.open, c2.close) - c2.low;
-
-        // v149.0 + v156.0 ZERO-REPAINT Backward-Only Swing & Prior-Trend Context (strictly [pi-lookback .. pi], ZERO pi+1 look-ahead!)
-        const swingBack = patCfg.isLtf ? 8 : 6;
-        let isLocalLow = true;
-        let isLocalHigh = true;
-        let priorMaxHigh = -Infinity;
-        let priorMinLow = Infinity;
-        for (let k = Math.max(0, pi - swingBack); k <= pi; k++) {
-          if (k < pi) {
-            if (candles[k].high > priorMaxHigh) priorMaxHigh = candles[k].high;
-            if (candles[k].low < priorMinLow) priorMinLow = candles[k].low;
-          }
-          if (candles[k].low < c2.low - 0.05) isLocalLow = false;
-          if (candles[k].high > c2.high + 0.05) isLocalHigh = false;
-        }
-        const hadPriorDrop = (priorMaxHigh - Math.min(c1.low, c2.low)) >= avgR * patCfg.priorMult;
-        const hadPriorRally = (Math.max(c1.high, c2.high) - priorMinLow) >= avgR * patCfg.priorMult;
-        const nearZ = isNearKeyZone(c2.low, c2.high);
-        const nearZ3 = isNearKeyZone(Math.min(c1.low, c2.low), Math.max(c1.high, c2.high));
-
-        // Real Order Flow confirmation on the pattern candle (genuine Delta + Volume vs 14-bar baseline)
-        const c2Vol = vols[pi];
-        const c2Delta = Number(c2.delta !== undefined ? c2.delta : ((c2.buy_vol || 0) - (c2.sell_vol || 0)));
-        const minDeltaAbs = patCfg.isLtf ? 0.20 : 0.50;
-        const ofBull = (c2Delta > 0 && c2Vol >= avgV * 0.85) || (c2Delta >= Math.max(minDeltaAbs, c2Vol * 0.12));
-        const ofBear = (c2Delta < 0 && c2Vol >= avgV * 0.85) || (c2Delta <= -Math.max(minDeltaAbs, c2Vol * 0.12));
-
-        let pat = null;
-
-        // 1. 🌅 MORNING STAR (3-Bar Bullish Reversal — strictly gated to Swing Low / SNR + Prior Drop!)
-        const starLowNearExtreme = (Math.min(c1.low, c2.low) <= priorMinLow + avgR * 0.25);
-        const isMorningStar = (
-          hadPriorDrop && (isLocalLow || starLowNearExtreme || nearZ3) &&
-          c0.close < c0.open && b0 >= avgR * 0.45 && (b0 / r0) >= 0.45 &&
-          b1 <= r0 * 0.35 && c1.low <= c0.low + avgR * 0.30 &&
-          c2.close > c2.open && b2 >= avgR * 0.40 && c2.close >= (c0.open + c0.close) * 0.50
-        );
-        // 2. 🌆 EVENING STAR (3-Bar Bearish Reversal — strictly gated to Swing High / SNR + Prior Rally!)
-        const starHighNearExtreme = (Math.max(c1.high, c2.high) >= priorMaxHigh - avgR * 0.25);
-        const isEveningStar = (
-          hadPriorRally && (isLocalHigh || starHighNearExtreme || nearZ3) &&
-          c0.close > c0.open && b0 >= avgR * 0.45 && (b0 / r0) >= 0.45 &&
-          b1 <= r0 * 0.35 && c1.high >= c0.high - avgR * 0.30 &&
-          c2.close < c2.open && b2 >= avgR * 0.40 && c2.close <= (c0.open + c0.close) * 0.50
-        );
-        // 3. 🔥 BULL / BEAR ENGULFING (True Institutional Engulfing at Swing/Zone + Prior Trend)
-        const engulfBodyMin = patCfg.isLtf ? 0.65 : 0.55;
-        const isBullEngulf = (
-          (isLocalLow || nearZ) && hadPriorDrop &&
-          c1.close < c1.open && c2.close > c2.open &&
-          c2.close >= c1.open && c2.open <= c1.close &&
-          b2 >= avgR * engulfBodyMin && b2 >= b1 * 1.15
-        );
-        const isBearEngulf = (
-          (isLocalHigh || nearZ) && hadPriorRally &&
-          c1.close > c1.open && c2.close < c2.open &&
-          c2.close <= c1.open && c2.open >= c1.close &&
-          b2 >= avgR * engulfBodyMin && b2 >= b1 * 1.15
-        );
-        // 4. 🔨 HAMMER (Bullish Pinbar strictly after Prior Drop — NEVER mislabels Hanging Man at uptrend top!)
-        const isHammer = (
-          (isLocalLow || nearZ) && hadPriorDrop && !isLocalHigh &&
-          (lW2 / r2) >= 0.55 && (b2 / r2) <= 0.30 && (uW2 / r2) <= 0.18
-        );
-        // 5. 🌠 SHOOTING STAR (Bearish Pinbar strictly after Prior Rally — NEVER mislabels Inverted Hammer at bottom!)
-        const isShootingStar = (
-          (isLocalHigh || nearZ) && hadPriorRally && !isLocalLow &&
-          (uW2 / r2) >= 0.55 && (b2 / r2) <= 0.30 && (lW2 / r2) <= 0.18
-        );
-        // 6. ➕ DOJI (Dragonfly / Gravestone / Long-Legged strictly at Swing / Zone; LTF requires Swing+Zone or directional wick!)
-        const isDojiBar = (
-          (isLocalLow || isLocalHigh || nearZ) &&
-          (b2 / r2) <= 0.12 && r2 >= avgR * (patCfg.isLtf ? 0.70 : 0.55)
-        );
-
-        const c2MidBody = (c2.open + c2.close) * 0.5;
-        const mSpan = patCfg.minBoxSpan;
-        const tagOf = (isDirBuy, hasSnr) => {
-          const ok = isDirBuy ? ofBull : ofBear;
-          if (ok && hasSnr) return ' ★OF✓';
-          if (ok) return ' [OF✓]';
-          return '';
-        };
-        if (isMorningStar) {
-          const zBot = Math.min(c1.low, c2.low);
-          const zTop = Math.max(zBot + mSpan, c2MidBody);
-          pat = { idx: pi, text: '🌅 MORNING STAR' + tagOf(true, nearZ3), col: '#10b981', fill: 'rgba(16, 185, 129, 0.14)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
-        } else if (isEveningStar) {
-          const zTop = Math.max(c1.high, c2.high);
-          const zBot = Math.min(zTop - mSpan, c2MidBody);
-          pat = { idx: pi, text: '🌆 EVENING STAR' + tagOf(false, nearZ3), col: '#f43f5e', fill: 'rgba(244, 63, 94, 0.14)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
-        } else if (isBullEngulf) {
-          const zBot = c2.low;
-          const zTop = Math.max(zBot + mSpan, c2MidBody);
-          pat = { idx: pi, text: '🔥 BULL ENGULF' + tagOf(true, nearZ), col: '#00e676', fill: 'rgba(0, 230, 118, 0.13)', bg: 'rgba(6, 78, 59, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
-        } else if (isBearEngulf) {
-          const zTop = c2.high;
-          const zBot = Math.min(zTop - mSpan, c2MidBody);
-          pat = { idx: pi, text: '🔥 BEAR ENGULF' + tagOf(false, nearZ), col: '#ff3366', fill: 'rgba(255, 51, 102, 0.13)', bg: 'rgba(76, 5, 25, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
-        } else if (isHammer) {
-          const zBot = c2.low;
-          const zTop = Math.max(zBot + mSpan, Math.max(c2.open, c2.close));
-          pat = { idx: pi, text: '🔨 HAMMER' + tagOf(true, nearZ), col: '#34d399', fill: 'rgba(52, 211, 153, 0.13)', bg: 'rgba(6, 78, 59, 0.90)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
-        } else if (isShootingStar) {
-          const zTop = c2.high;
-          const zBot = Math.min(zTop - mSpan, Math.min(c2.open, c2.close));
-          pat = { idx: pi, text: '🌠 S.STAR' + tagOf(false, nearZ), col: '#fb7185', fill: 'rgba(251, 113, 133, 0.13)', bg: 'rgba(76, 5, 25, 0.90)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
-        } else if (isDojiBar) {
-          if ((lW2 / r2) >= 0.60 && hadPriorDrop) {
-            const zBot = c2.low;
-            const zTop = Math.max(zBot + mSpan, Math.max(c2.open, c2.close));
-            pat = { idx: pi, text: '➕ D.DOJI' + tagOf(true, nearZ), col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: false, price: c2.low, dir: 'BUY', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBull };
-          } else if ((uW2 / r2) >= 0.60 && hadPriorRally) {
-            const zTop = c2.high;
-            const zBot = Math.min(zTop - mSpan, Math.min(c2.open, c2.close));
-            pat = { idx: pi, text: '➕ G.DOJI' + tagOf(false, nearZ), col: '#fbbf24', fill: 'rgba(251, 191, 36, 0.12)', bg: 'rgba(69, 26, 3, 0.92)', above: true, price: c2.high, dir: 'SELL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: ofBear };
-          } else if ((!patCfg.isLtf || nearZ) && (uW2 / r2) >= 0.32 && (lW2 / r2) >= 0.32) {
-            const zBot = c2.low + r2 * 0.25;
-            const zTop = Math.max(zBot + mSpan, c2.high - r2 * 0.25);
-            pat = { idx: pi, text: '➕ DOJI', col: '#facc15', fill: 'rgba(250, 204, 21, 0.10)', bg: 'rgba(69, 26, 3, 0.90)', above: isLocalHigh && !isLocalLow, price: (isLocalHigh && !isLocalLow) ? c2.high : c2.low, dir: 'NEUTRAL', zoneTop: zTop, zoneBot: zBot, avgR, ofConfirmed: false };
-          }
-        }
-
-        if (pat) {
-          // v133.5 + v156.0: Check 4-candle pullback box validity (adaptive buffer for LTF & HTF!)
-          let boxInvalid = false;
-          const closedTol = Math.min(0.15, Math.max(0.06, pat.avgR * 0.08));
-          const liveTol = Math.max(patCfg.isLtf ? 0.20 : 0.50, pat.avgR * 0.25);
-          const scanEnd = Math.min(candles.length - 1, pi + 4);
-          for (let k = pi + 1; k <= scanEnd; k++) {
-            const kc = candles[k];
-            const isClosedK = (k < candles.length - 1);
-            if (pat.dir === 'BUY') {
-              if ((isClosedK && kc.close < pat.zoneBot - closedTol) || (!isClosedK && kc.close < pat.zoneBot - liveTol)) {
-                boxInvalid = true;
-                break;
-              }
-            } else if (pat.dir === 'SELL') {
-              if ((isClosedK && kc.close > pat.zoneTop + closedTol) || (!isClosedK && kc.close > pat.zoneTop + liveTol)) {
-                boxInvalid = true;
-                break;
-              }
-            }
-          }
-          pat.boxValid = !boxInvalid;
-          pat.isLiveActive = ((candles.length - 1 - pi) <= 4) && !boxInvalid;
-          // v149.0: Highlight active box when live price is CURRENTLY inside the 4-candle pullback zone!
-          const refLiveP = Number(lastPrice || (candles[candles.length - 1] && candles[candles.length - 1].close) || 0);
-          pat.inPullbackNow = Boolean(
-            pat.isLiveActive &&
-            pat.dir !== 'NEUTRAL' &&
-            refLiveP > 100 &&
-            refLiveP >= (pat.zoneBot - closedTol) &&
-            refLiveP <= (pat.zoneTop + closedTol)
-          );
-          detectedPatterns.push(pat);
-          lastPatIdx = pi;
-        }
-      }
-
-      // Draw up to maxShow most recent clean patterns + 4-Candle Pullback Entry Boxes (adaptive 4 on M1, 5 on M5/M15, 6 on M30–D1)
-      const showPats = detectedPatterns.slice(-patCfg.maxShow);
-      const placedPatBoxes = [];
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
-      ctx.clip();
-
-      // Pass 1: Draw Smart 4-Candle Pullback Entry Boxes with 50% Optimal Midline (v137.0: capped height so giant FOMC candles never blot out chart!)
-      const maxPatBoxPx = Math.max(28, Math.round((mainChartBottom - mainChartTop) * 0.24));
-      for (const pObj of showPats) {
-        if (!pObj.boxValid || !(pObj.zoneTop > pObj.zoneBot)) continue;
-        const px = getBarX(pObj.idx);
-        const xLeft = Math.max(2, Math.round(px - slotW * 0.42));
-        const xRight = Math.min(chartW - 2, Math.round(px + slotW * 4.42));
-        const boxW = xRight - xLeft;
-        if (boxW < 8) continue;
-
-        let effTop = pObj.zoneTop;
-        let effBot = pObj.zoneBot;
-        const maxZonePriceSpan = Math.max(2.5, (pObj.avgR || 4.0) * 1.45);
-        if ((effTop - effBot) > maxZonePriceSpan) {
-          if (pObj.dir === 'BUY') {
-            effTop = effBot + maxZonePriceSpan;
-          } else if (pObj.dir === 'SELL') {
-            effBot = effTop - maxZonePriceSpan;
-          } else {
-            const mP = (effTop + effBot) * 0.5;
-            effTop = mP + maxZonePriceSpan * 0.5;
-            effBot = mP - maxZonePriceSpan * 0.5;
-          }
-        }
-
-        let yTop = Math.max(mainChartTop + 2, pToY(effTop));
-        let yBot = Math.min(mainChartBottom - 2, pToY(effBot));
-        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
-        if ((yBot - yTop) > maxPatBoxPx) {
-          if (pObj.dir === 'BUY') yTop = yBot - maxPatBoxPx;
-          else yBot = yTop + maxPatBoxPx;
-        }
-        const boxH = Math.max(5, yBot - yTop);
-        const yMid = Math.round((yTop + yBot) * 0.5) + 0.5;
-
-        ctx.save();
-        // Translucent pullback entry box extending 4 candles to the right
-        ctx.fillStyle = pObj.fill;
-        ctx.globalAlpha = pObj.isLiveActive ? 1.0 : 0.72;
-        ctx.fillRect(xLeft, yTop, boxW, boxH);
-
-        // Outer box border (glows bright when price is actively inside 4-candle pullback zone!)
-        ctx.strokeStyle = pObj.inPullbackNow ? '#facc15' : pObj.col;
-        ctx.globalAlpha = pObj.inPullbackNow ? 0.98 : (pObj.isLiveActive ? 0.85 : 0.48);
-        ctx.lineWidth = pObj.inPullbackNow ? 1.85 : (pObj.isLiveActive ? 1.15 : 0.85);
-        ctx.setLineDash(pObj.dir === 'NEUTRAL' ? [3, 3] : []);
-        ctx.strokeRect(xLeft + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(3, boxH - 1));
-
-        // Solid accent SL/invalidation edge (bottom line for BUY, top line for SELL)
-        if (pObj.dir === 'BUY' || pObj.dir === 'SELL') {
-          const slY = (pObj.dir === 'BUY') ? (Math.round(yBot) - 0.5) : (Math.round(yTop) + 0.5);
-          ctx.setLineDash([]);
-          ctx.globalAlpha = pObj.isLiveActive ? 0.95 : 0.65;
-          ctx.lineWidth = pObj.isLiveActive ? 1.6 : 1.2;
-          ctx.beginPath();
-          ctx.moveTo(xLeft, slY);
-          ctx.lineTo(xRight, slY);
-          ctx.stroke();
-        }
-
-        // Dotted 50% Optimal Pullback Entry Midline + Live ⚡ PULLBACK READY alert
-        if (boxH >= 9) {
-          ctx.setLineDash([3, 3]);
-          ctx.globalAlpha = pObj.inPullbackNow ? 0.95 : (pObj.isLiveActive ? 0.75 : 0.45);
-          ctx.lineWidth = pObj.inPullbackNow ? 1.15 : 0.85;
-          ctx.beginPath();
-          ctx.moveTo(xLeft + 1, yMid);
-          ctx.lineTo(xRight - 1, yMid);
-          ctx.stroke();
-          ctx.setLineDash([]);
-
-          if (boxW >= 34 && boxH >= 13 && pObj.dir !== 'NEUTRAL') {
-            ctx.font = 'bold 6.8px "JetBrains Mono", monospace';
-            ctx.fillStyle = pObj.inPullbackNow ? '#fde047' : pObj.col;
-            ctx.globalAlpha = pObj.inPullbackNow ? 1.0 : (pObj.isLiveActive ? 0.92 : 0.62);
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'middle';
-            const pbLbl = pObj.inPullbackNow ? '⚡ PULLBACK READY' : (pObj.isLiveActive ? '50% PB' : '50%');
-            ctx.fillText(pbLbl, xRight - 3, yMid - 0.5);
-          }
-        }
-        ctx.restore();
-      }
-
-      // Pass 2: Draw crisp pattern pills & pointer stems
-      ctx.font = 'bold 7.5px "JetBrains Mono", monospace';
-      for (const pObj of showPats) {
-        const px = getBarX(pObj.idx);
-        const anchorY = pToY(pObj.price);
-        const tw = Math.ceil(ctx.measureText(pObj.text).width) + 10;
-        const bh = 13;
-        let bx = Math.round(px - tw / 2);
-        bx = Math.max(4, Math.min(chartW - tw - 4, bx));
-        let by = pObj.above ? Math.round(anchorY - bh - 10) : Math.round(anchorY + 10);
-        // Shift slightly vertically if colliding with an earlier pattern pill
-        let tries = 0;
-        while (placedPatBoxes.some(b => !(bx + tw < b.x - 2 || bx > b.x + b.w + 2 || by + bh < b.y - 2 || by > b.y + b.h + 2)) && tries < 3) {
-          by += pObj.above ? -(bh + 3) : (bh + 3);
-          tries++;
-        }
-        by = Math.max(mainChartTop + 4, Math.min(mainChartBottom - bh - 4, by));
-        placedPatBoxes.push({ x: bx, y: by, w: tw, h: bh });
-
-        // Thin vertical pointer stem to candle high/low
-        ctx.strokeStyle = pObj.col;
-        ctx.globalAlpha = 0.65;
-        ctx.lineWidth = 0.9;
-        ctx.beginPath();
-        ctx.moveTo(Math.round(px) + 0.5, anchorY);
-        ctx.lineTo(Math.round(px) + 0.5, pObj.above ? (by + bh) : by);
-        ctx.stroke();
-
-        // Compact sleek pill
-        ctx.globalAlpha = 0.93;
-        ctx.fillStyle = pObj.bg;
-        ctx.fillRect(bx, by, tw, bh);
-        ctx.strokeStyle = pObj.col;
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, bh - 1);
-        ctx.fillStyle = pObj.col;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pObj.text, bx + tw / 2, by + bh / 2 + 0.5);
-      }
-      ctx.restore();
-    }
-
-    // 9.5C. v157.0 M15 DOJI ORIGIN 3-STEP ZONES (Step 1 M15 Doji BOS -> Step 2 M5 Reject -> Step 3 M1 BO on M1/M5/M15!)
-    const djState = (snapshot && snapshot.doji_origin_state) ? snapshot.doji_origin_state : null;
-    const djZones = (djState && Array.isArray(djState.active_zones)) ? djState.active_zones : [];
-    if ((curTfPat === 'M1' || curTfPat === 'M5' || curTfPat === 'M15') && (this.csShowPatterns !== false) && djZones.length > 0 && candles.length >= 6) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
-      ctx.clip();
-      const maxDjH = Math.max(24, Math.round((mainChartBottom - mainChartTop) * 0.18));
-
-      for (const z of djZones) {
-        if (!(z.top > z.bot)) continue;
-        let yTop = Math.max(mainChartTop + 2, pToY(z.top));
-        let yBot = Math.min(mainChartBottom - 2, pToY(z.bot));
-        if (yBot <= mainChartTop + 2 || yTop >= mainChartBottom - 2) continue;
-        if ((yBot - yTop) > maxDjH) {
-          if (z.dir === 'SELL') yBot = yTop + maxDjH;
-          else yTop = yBot - maxDjH;
-        }
-        const boxH = Math.max(6, yBot - yTop);
-
-        // Locate zone origin bar X (or start cleanly from left margin if origin is off-screen left)
-        let xLeft = 6;
-        if (z.origin_time) {
-          let bestIdx = -1, bestDiff = Infinity;
-          for (let k = 0; k < candles.length; k++) {
-            let ct = Number(candles[k].time || 0);
-            if (ct > 10000000000) ct = Math.floor(ct / 1000);
-            const df = Math.abs(ct - Number(z.origin_time));
-            if (df < bestDiff) { bestDiff = df; bestIdx = k; }
-          }
-          if (bestIdx >= 0 && bestDiff <= 1800) {
-            xLeft = Math.max(4, Math.round(getBarX(bestIdx) - slotW * 0.45));
-          }
-        }
-        const xRight = chartW - 3;
-        const boxW = xRight - xLeft;
-        if (boxW < 24) continue;
-
-        const isSellZ = (z.dir === 'SELL');
-        const isSt3 = !!z.step3_bo;
-        const isSt2 = !!z.step2_touched;
-        const borderCol = isSt3 ? '#facc15' : (isSt2 ? '#fbbf24' : (isSellZ ? '#fb7185' : '#34d399'));
-        const fillCol = isSt3
-          ? 'rgba(250, 204, 21, 0.16)'
-          : (isSt2
-            ? 'rgba(251, 191, 36, 0.14)'
-            : (isSellZ ? 'rgba(148, 163, 184, 0.16)' : 'rgba(16, 185, 129, 0.13)'));
-
-        ctx.fillStyle = fillCol;
-        ctx.fillRect(xLeft, yTop, boxW, boxH);
-
-        ctx.strokeStyle = borderCol;
-        ctx.lineWidth = isSt3 ? 1.8 : (isSt2 ? 1.4 : 1.0);
-        ctx.setLineDash(isSt2 || isSt3 ? [] : [4, 3]);
-        ctx.strokeRect(xLeft + 0.5, yTop + 0.5, Math.max(2, boxW - 1), Math.max(3, boxH - 1));
-        ctx.setLineDash([]);
-
-        const tagTxt = isSt3
-          ? `🔥 STEP 3 M1 BO ${z.dir} ($${Number(z.bot).toFixed(1)}-${Number(z.top).toFixed(1)})`
-          : (isSt2
-            ? `⚡ STEP 2 M5 REJECT ${z.dir} ($${Number(z.bot).toFixed(1)}-${Number(z.top).toFixed(1)})`
-            : `📦 M15 DOJI ORIGIN ${z.dir} [STEP 1] $${Number(z.bot).toFixed(1)}-${Number(z.top).toFixed(1)}`);
-
-        ctx.font = 'bold 7.3px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(tagTxt).width) + 10;
-        const bh = 13;
-        const bx = Math.max(xLeft + 2, xRight - tw - 2);
-        const by = isSellZ ? Math.max(mainChartTop + 3, yTop + 2) : Math.min(mainChartBottom - bh - 3, Math.max(yTop + 2, yBot - bh - 2));
-        ctx.fillStyle = isSt3 ? 'rgba(69, 26, 3, 0.94)' : (isSellZ ? 'rgba(30, 41, 59, 0.92)' : 'rgba(6, 78, 59, 0.92)');
-        ctx.fillRect(bx, by, tw, bh);
-        ctx.strokeStyle = borderCol;
-        ctx.lineWidth = 0.85;
-        ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, bh - 1);
-        ctx.fillStyle = isSt3 ? '#fde047' : (isSt2 ? '#fde68a' : (isSellZ ? '#fecdd3' : '#a7f3d0'));
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(tagTxt, bx + tw / 2, by + bh / 2 + 0.5);
-      }
-      ctx.restore();
-    }
-
-    // 9.55. v151.0 INSTITUTIONAL CHART PATTERNS (Double Top M, Double Bottom W, Quasimodo QM, Head & Shoulders — H1/H4/D1 ONLY!)
-    const curTfCp = String(this.timeframe || 'M1').toUpperCase();
-    const cpMap = (snapshot && snapshot.chart_patterns) ? snapshot.chart_patterns : null;
-    const cpList = (cpMap && cpMap[curTfCp] && Array.isArray(cpMap[curTfCp].patterns)) ? cpMap[curTfCp].patterns : [];
-    if ((curTfCp === 'H1' || curTfCp === 'H4' || curTfCp === 'D1') && (this.csShowChartPatterns !== false) && cpList.length > 0 && candles.length >= 10) {
-      const findNearestBarIdx = (tSec) => {
-        let bestI = -1, bestD = Infinity;
-        for (let k = 0; k < candles.length; k++) {
-          let ct = Number(candles[k].time || 0);
-          if (ct > 10000000000) ct = Math.floor(ct / 1000);
-          const d = Math.abs(ct - tSec);
-          if (d < bestD) { bestD = d; bestI = k; }
-        }
-        return bestI;
-      };
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, mainChartTop + 2, chartW, Math.max(10, mainChartBottom - mainChartTop - 4));
-      ctx.clip();
-
-      for (const cp of cpList.slice(0, 3)) {
-        const isBuyP = (cp.direction === 'BUY');
-        const colP = isBuyP ? '#38bdf8' : '#f472b6';
-        const pts = (cp.points || []).map(pt => {
-          const bi = findNearestBarIdx(Number(pt.time || 0));
-          return bi >= 0 ? { x: getBarX(bi), y: pToY(Number(pt.price || 0)), tag: pt.tag, price: pt.price } : null;
-        }).filter(Boolean);
-        if (pts.length < 3) continue;
-
-        // 1. Draw crisp connecting structural zigzag (M / W / QM / H&S)
-        ctx.strokeStyle = colP;
-        ctx.globalAlpha = 0.88;
-        ctx.lineWidth = 1.65;
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.moveTo(pts[0].x, pts[0].y);
-        for (let j = 1; j < pts.length; j++) ctx.lineTo(pts[j].x, pts[j].y);
-        ctx.stroke();
-
-        // Draw pivot dots + micro labels (LS, HEAD, T1, T2, NECK)
-        ctx.font = 'bold 7px "JetBrains Mono", monospace';
-        ctx.textAlign = 'center';
-        for (const pt of pts) {
-          ctx.fillStyle = colP;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#f8fafc';
-          ctx.fillText(pt.tag || '', pt.x, pt.y + (isBuyP ? 10 : -8));
-        }
-
-        // 2. Draw dotted Neckline / CHOCH line extending rightwards
-        const yNeck = Math.round(pToY(Number(cp.neckline || 0))) + 0.5;
-        const xStart = Math.max(2, pts[0].x);
-        const xEnd = Math.min(chartW - 4, getBarX(candles.length - 1) + slotW * 2);
-        if (yNeck > mainChartTop + 2 && yNeck < mainChartBottom - 2 && xEnd > xStart) {
-          ctx.strokeStyle = '#facc15';
-          ctx.globalAlpha = 0.72;
-          ctx.lineWidth = 1.0;
-          ctx.setLineDash([4, 3]);
-          ctx.beginPath();
-          ctx.moveTo(xStart, yNeck);
-          ctx.lineTo(xEnd, yNeck);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-
-        // 3. Draw Retest Entry Zone box (QM Shoulder / Neckline Retest)
-        const zTopY = Math.max(mainChartTop + 2, pToY(Number(cp.zone_high || 0)));
-        const zBotY = Math.min(mainChartBottom - 2, pToY(Number(cp.zone_low || 0)));
-        const boIdx = findNearestBarIdx(Number(cp.break_time || 0));
-        const zxL = Math.max(2, boIdx >= 0 ? getBarX(boIdx) : pts[pts.length - 1].x);
-        const zxW = Math.max(18, xEnd - zxL);
-        if (zBotY > zTopY + 1) {
-          ctx.fillStyle = cp.in_zone_now ? 'rgba(250, 204, 21, 0.20)' : (isBuyP ? 'rgba(56, 189, 248, 0.13)' : 'rgba(244, 114, 182, 0.13)');
-          ctx.globalAlpha = 1.0;
-          ctx.fillRect(zxL, zTopY, zxW, zBotY - zTopY);
-          ctx.strokeStyle = cp.in_zone_now ? '#facc15' : colP;
-          ctx.lineWidth = cp.in_zone_now ? 1.5 : 0.9;
-          ctx.strokeRect(zxL + 0.5, zTopY + 0.5, zxW - 1, Math.max(3, zBotY - zTopY - 1));
-        }
-
-        // 4. Crisp Pattern Badge
-        const badgeTxt = `${cp.label} ${cp.in_zone_now ? '⚡RETEST READY' : (cp.status === 'CONFIRMED_RETEST' ? '✓SAH' : '(RETEST)')}`;
-        ctx.font = 'bold 8px "JetBrains Mono", monospace';
-        const bw = Math.ceil(ctx.measureText(badgeTxt).width) + 12;
-        const bh = 14;
-        const midPt = pts[Math.floor(pts.length / 2)];
-        const bx = Math.max(4, Math.min(chartW - bw - 4, Math.round(midPt.x - bw / 2)));
-        const by = Math.max(mainChartTop + 6, Math.min(mainChartBottom - bh - 6, Math.round(midPt.y + (isBuyP ? 16 : -24))));
-        ctx.globalAlpha = 0.94;
-        ctx.fillStyle = isBuyP ? 'rgba(12, 74, 110, 0.94)' : 'rgba(131, 24, 67, 0.94)';
-        ctx.fillRect(bx, by, bw, bh);
-        ctx.strokeStyle = cp.in_zone_now ? '#facc15' : colP;
-        ctx.lineWidth = 1.0;
-        ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
-        ctx.fillStyle = cp.in_zone_now ? '#fde047' : '#f8fafc';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(badgeTxt, bx + bw / 2, by + bh / 2 + 0.5);
-      }
-      ctx.restore();
-    }
-
-    // 9.6. v129.5 Pilihan A: Institutional Liquidity Pools (Unswept PDH/PDL/Sesi) + Liquidity Sweep Renderer in Lilin [4]!
-    //      Active by default in clean Zen mode (without noisy legacy patterns/trendlines) — zero overlap with SNR/RBR/DBD/FVG!
-    if ((this.csShowSweeps !== false) && candles.length >= 8) {
-      let sumRng = 0;
-      for (let k = 0; k < candles.length; k++) sumRng += Math.max(0.10, candles[k].high - candles[k].low);
-      const avgRng = Math.max(0.25, sumRng / candles.length);
-      const minPierce = Math.max(0.15, avgRng * 0.12);
-      const maxPierce = Math.max(1.50, avgRng * 1.65);
-
-      // Collect external HTF/Session liquidity pools (real valid H1-D1 SNR + PDH/PDL + Asian/London/NY H/L)
-      const extHighs = [];
-      const extLows = [];
-      const sessPoolsHigh = [];
-      const sessPoolsLow = [];
-      const sess = (snapshot && snapshot.sessions) ? snapshot.sessions : {};
-      const htfSnr = (snapshot && snapshot.htf_snr) ? snapshot.htf_snr : {};
-      const addExt = (arr, p, lbl, poolArr = null) => {
-        const v = Number(p || 0);
-        if (v > 100 && !arr.some(e => Math.abs(e.price - v) <= 0.25)) {
-          const obj = { price: v, label: lbl };
-          arr.push(obj);
-          if (poolArr) poolArr.push(obj);
-        }
-      };
-      addExt(extHighs, sess.pdh, 'PDH', sessPoolsHigh);
-      addExt(extHighs, sess.london_high, 'LDN H', sessPoolsHigh);
-      addExt(extHighs, sess.asian_high, 'ASIA H', sessPoolsHigh);
-      addExt(extHighs, sess.ny_high, 'NY H', sessPoolsHigh);
-      addExt(extLows, sess.pdl, 'PDL', sessPoolsLow);
-      addExt(extLows, sess.london_low, 'LDN L', sessPoolsLow);
-      addExt(extLows, sess.asian_low, 'ASIA L', sessPoolsLow);
-      addExt(extLows, sess.ny_low, 'NY L', sessPoolsLow);
-      const vSnrArr = Array.isArray(htfSnr.valid_htf_snr) ? htfSnr.valid_htf_snr : [];
-      for (const lv of vSnrArr) {
-        if (!lv || lv.valid === false) continue;
-        const p = Number(lv.price || 0);
-        const tfTag = String(lv.tf || 'HTF').toUpperCase();
-        if (String(lv.side || '').toUpperCase() === 'RES') addExt(extHighs, p, tfTag);
-        else addExt(extLows, p, tfTag);
-      }
-
-      // Draw up to 2 nearest UNSWEPT Liquidity Pools above price (BSL) + 2 below price (SSL) subtly on Lilin [4]
-      const rightYs = Array.isArray(this._csRightLabelYs) ? this._csRightLabelYs : [];
-      const unsweptHighPools = sessPoolsHigh
-        .filter(pl => pl.price > lastPrice + 0.15)
-        .sort((a, b) => Math.abs(a.price - lastPrice) - Math.abs(b.price - lastPrice))
-        .slice(0, 2);
-      const unsweptLowPools = sessPoolsLow
-        .filter(pl => pl.price < lastPrice - 0.15)
-        .sort((a, b) => Math.abs(a.price - lastPrice) - Math.abs(b.price - lastPrice))
-        .slice(0, 2);
-
-      for (const pl of [...unsweptHighPools.map(x => ({ ...x, isHigh: true })), ...unsweptLowPools.map(x => ({ ...x, isHigh: false }))]) {
-        const yPl = Math.round(pToY(pl.price)) + 0.5;
-        if (yPl < mainChartTop + 10 || yPl > mainChartBottom - 10) continue;
-        const col = pl.isHigh ? '#fbbf24' : '#38bdf8';
-        const bgCol = pl.isHigh ? 'rgba(69, 26, 3, 0.88)' : 'rgba(8, 47, 73, 0.88)';
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.44;
-        ctx.lineWidth = 0.9;
-        ctx.setLineDash([2, 4]);
-        ctx.beginPath();
-        ctx.moveTo(Math.round(chartW * 0.25), yPl);
-        ctx.lineTo(chartW, yPl);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const tagY = this._csAllocRightLabelY
-          ? this._csAllocRightLabelY(rightYs, yPl, !pl.isHigh)
-          : Math.max(mainChartTop + 10, Math.min(mainChartBottom - 10, yPl));
-
-        const pTxt = `💧 ${pl.label} LIQ`;
-        ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(pTxt).width) + 10;
-        const bx = Math.max(4, chartW - tw - 8);
-        const by = Math.round(tagY - 6);
-        ctx.globalAlpha = 0.88;
-        ctx.fillStyle = bgCol;
-        ctx.fillRect(bx, by, tw, 12);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(bx, by, tw, 12);
-        ctx.fillStyle = col;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pTxt, bx + 5, by + 6.5);
-        ctx.restore();
-      }
-
-      // Identify visible 2-bar fractal swing highs & lows
-      const swingHighs = [];
-      const swingLows = [];
-      for (let idx = 2; idx < candles.length - 2; idx++) {
-        const h = candles[idx].high;
-        const l = candles[idx].low;
-        if (h >= candles[idx - 1].high && h >= candles[idx - 2].high && h > candles[idx + 1].high && h >= candles[idx + 2].high) {
-          swingHighs.push({ idx, price: h });
-        }
-        if (l <= candles[idx - 1].low && l <= candles[idx - 2].low && l < candles[idx + 1].low && l <= candles[idx + 2].low) {
-          swingLows.push({ idx, price: l });
-        }
-      }
-
-      const detectedSweeps = [];
-      let lastSweepBar = -10;
-      for (let idx = 5; idx < candles.length; idx++) {
-        if (idx - lastSweepBar < 4) continue;
-        const c = candles[idx];
-        const rng = Math.max(0.10, c.high - c.low);
-        const uWick = c.high - Math.max(c.open, c.close);
-        const lWick = Math.min(c.open, c.close) - c.low;
-
-        // 1. Check High Sweep (Bearish Stop-Hunt)
-        if (uWick / rng >= 0.40 && uWick >= Math.max(0.22, avgRng * 0.28)) {
-          let hit = null;
-          // Prefer HTF/Session level sweep first
-          for (const eh of extHighs) {
-            const pierce = c.high - eh.price;
-            if (pierce >= minPierce && pierce <= maxPierce && c.close < eh.price - 0.05) {
-              hit = { kind: 'HIGH', idx, startIdx: Math.max(0, idx - 8), level: eh.price, peak: c.high, tag: `⚡ SWEEP ${eh.label}` };
-              break;
-            }
-          }
-          // Otherwise check untouched prior fractal swing high
-          if (!hit) {
-            for (let s = swingHighs.length - 1; s >= 0; s--) {
-              const sh = swingHighs[s];
-              if (sh.idx >= idx - 2 || idx - sh.idx > 32) continue;
-              const pierce = c.high - sh.price;
-              if (pierce < minPierce || pierce > maxPierce || c.close >= sh.price - 0.05) continue;
-              let alreadyBroken = false;
-              for (let m = sh.idx + 1; m < idx; m++) {
-                if (candles[m].high > sh.price + minPierce * 0.5) { alreadyBroken = true; break; }
-              }
-              if (!alreadyBroken) {
-                hit = { kind: 'HIGH', idx, startIdx: sh.idx, level: sh.price, peak: c.high, tag: '⚡ SWEEP HIGH' };
-                break;
-              }
-            }
-          }
-          if (hit) {
-            detectedSweeps.push(hit);
-            lastSweepBar = idx;
-            continue;
-          }
-        }
-
-        // 2. Check Low Sweep (Bullish Stop-Hunt)
-        if (lWick / rng >= 0.40 && lWick >= Math.max(0.22, avgRng * 0.28)) {
-          let hit = null;
-          for (const el of extLows) {
-            const pierce = el.price - c.low;
-            if (pierce >= minPierce && pierce <= maxPierce && c.close > el.price + 0.05) {
-              hit = { kind: 'LOW', idx, startIdx: Math.max(0, idx - 8), level: el.price, peak: c.low, tag: `⚡ SWEEP ${el.label}` };
-              break;
-            }
-          }
-          if (!hit) {
-            for (let s = swingLows.length - 1; s >= 0; s--) {
-              const sl = swingLows[s];
-              if (sl.idx >= idx - 2 || idx - sl.idx > 32) continue;
-              const pierce = sl.price - c.low;
-              if (pierce < minPierce || pierce > maxPierce || c.close <= sl.price + 0.05) continue;
-              let alreadyBroken = false;
-              for (let m = sl.idx + 1; m < idx; m++) {
-                if (candles[m].low < sl.price - minPierce * 0.5) { alreadyBroken = true; break; }
-              }
-              if (!alreadyBroken) {
-                hit = { kind: 'LOW', idx, startIdx: sl.idx, level: sl.price, peak: c.low, tag: '⚡ SWEEP LOW' };
-                break;
-              }
-            }
-          }
-          if (hit) {
-            detectedSweeps.push(hit);
-            lastSweepBar = idx;
-          }
-        }
-      }
-
-      // v137.0: Draw up to 2 most recent clean Institutional Liquidity Sweeps within last 30 candles (zero clutter!)
-      const minSweepIdx = Math.max(0, candles.length - 30);
-      const showSweeps = detectedSweeps.filter(sw => sw.idx >= minSweepIdx).slice(-2);
-      for (const sw of showSweeps) {
-        const isHigh = (sw.kind === 'HIGH');
-        const col = isHigh ? '#f43f5e' : '#10b981';
-        const bgCol = isHigh ? 'rgba(76, 5, 25, 0.94)' : 'rgba(6, 78, 59, 0.94)';
-        const x1 = getBarX(sw.startIdx);
-        const x2 = getBarX(sw.idx);
-        const yLvl = Math.round(pToY(sw.level)) + 0.5;
-        const yPeak = pToY(sw.peak);
-        if (yLvl < mainChartTop + 4 || yLvl > mainChartBottom - 4) continue;
-
-        ctx.save();
-        // Dotted liquidity pool line from swept pivot to sweeping candle
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.72;
-        ctx.lineWidth = 1.05;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(x1, yLvl);
-        ctx.lineTo(x2 + Math.max(4, bodyW * 0.5), yLvl);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        // Small crisp dot at swept level intersection
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.95;
-        ctx.beginPath();
-        ctx.arc(x2, yLvl, 2.4, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Compact pill badge cleanly positioned outside wick tip
-        const sY = isHigh
-          ? Math.max(mainChartTop + 12, yPeak - 14)
-          : Math.min(mainChartBottom - 12, yPeak + 14);
-        ctx.font = 'bold 7.6px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(sw.tag).width) + 10;
-        const bx = Math.max(4, Math.min(chartW - tw - 4, Math.round(x2 - tw / 2)));
-        ctx.fillStyle = bgCol;
-        ctx.fillRect(bx, Math.round(sY - 6.5), tw, 13);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 0.95;
-        ctx.strokeRect(bx, Math.round(sY - 6.5), tw, 13);
-        ctx.fillStyle = col;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(sw.tag, bx + tw / 2, sY + 0.5);
-        ctx.restore();
-      }
-
-      // Live Backend HTF Sweep Alert Pill (shown cleanly for 90s when a confirmed HTF/Session Sweep fires)
-      const liveSw = (snapshot && snapshot.sessions && snapshot.sessions.sweep_alert) ? snapshot.sessions.sweep_alert : null;
-      if (liveSw && liveSw.is_sweep && liveSw.timestamp && (Date.now() - Number(liveSw.timestamp)) <= 90000) {
-        const isSell = String(liveSw.bias || '').toUpperCase() === 'SELL';
-        const col = isSell ? '#fb7185' : '#34d399';
-        const bg = isSell ? 'rgba(76, 5, 25, 0.92)' : 'rgba(4, 47, 36, 0.92)';
-        const alertTxt = `🔥 LIVE SWEEP ${liveSw.level_name} ($${Number(liveSw.level_price || 0).toFixed(2)}) • ${liveSw.score || 'Sah'}`;
-        ctx.save();
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-        const tw = Math.ceil(ctx.measureText(alertTxt).width) + 14;
-        const bx = Math.max(8, Math.round((chartW - tw) * 0.5));
-        const by = mainChartTop + 6;
-        ctx.fillStyle = bg;
-        ctx.fillRect(bx, by, tw, 17);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.05;
-        ctx.strokeRect(bx, by, tw, 17);
-        ctx.fillStyle = col;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(alertTxt, bx + tw / 2, by + 9);
-        ctx.restore();
-      }
-    }
-
-    // 9.8. v167.0: Rock-Solid Full-History Auto Trendline (uses up to 160 closed bars so TL NEVER vanishes on zoom/pan/new candle!)
-    if (this.showAutoTrendline !== false) {
-      this._drawAutoTrendlines(ctx, rawUpToView, candles.length, getBarX, pToY, chartW, mainChartTop, mainChartBottom);
-    }
-
-    // 10. Bottom Volume + Order Flow Delta Sub-Pane + CVD Curve (Starts below Primary Candlestick Time Axis)
-    const volTop = mainChartBottom + midTimeH;
-    ctx.fillStyle = '#060a12';
-    ctx.fillRect(0, volTop, chartW, volPaneH);
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, volTop);
-    ctx.lineTo(chartW, volTop);
-    ctx.stroke();
-
-    // v137.0: Smooth Volume & CVD Sub-Pane (P97 + gentle power curve so live M1 bars NEVER flatten into a 100% solid wall,
-    //         and top 20px header strip is 100% protected from bar/CVD overlap!)
-    const volArr = [];
-    for (let i = 0; i < candles.length; i++) {
-      const c = candles[i];
-      const rv = Number(c.volume || 0);
-      const rng = Math.max(0.15, (c.high || 0) - (c.low || 0));
-      volArr.push(rv > 25 ? rv : Math.round(rng * 180 + 25));
-    }
-    const sortedV = volArr.slice().sort((a, b) => a - b);
-    const p97Vol = sortedV[Math.min(sortedV.length - 1, Math.floor(sortedV.length * 0.97))] || maxVol || 10;
-    const rawMaxV = sortedV[sortedV.length - 1] || p97Vol;
-    const scaleVol = Math.max(10, Math.max(p97Vol, rawMaxV * 0.82));
-    const volHeaderH = 20;
-    const volPlotTop = volTop + volHeaderH;
-    const volPlotH = Math.max(14, volPaneH - volHeaderH - 3);
-
-    let runCvd = 0;
-    let minCvd = 0, maxCvd = 0;
-    const cvdPoints = [];
-
-    for (let i = 0; i < candles.length; i++) {
-      const c = candles[i];
-      const cx = getBarX(i);
-      const vNorm = Math.min(1.0, volArr[i] / scaleVol);
-      const vRatio = Math.pow(vNorm, 0.80);
-      const barH = Math.max(3, vRatio * volPlotH);
-      const by = volTop + volPaneH - barH - 2;
-      const isPosDelta = (c.delta !== undefined && c.delta !== 0) ? (c.delta >= 0) : (c.close >= c.open);
-
-      ctx.fillStyle = isPosDelta ? 'rgba(0, 230, 118, 0.48)' : 'rgba(255, 51, 102, 0.48)';
-      ctx.fillRect(cx - bodyW / 2, by, bodyW, barH);
-      if (bodyW >= 4) {
-        ctx.strokeStyle = isPosDelta ? '#00e676' : '#ff3366';
-        ctx.lineWidth = 0.7;
-        ctx.strokeRect(cx - bodyW / 2, by, bodyW, barH);
-      }
-
-      const dStep = (c.delta !== undefined && Math.abs(c.delta) <= scaleVol * 2) ? c.delta : (isPosDelta ? volArr[i] * 0.25 : -volArr[i] * 0.25);
-      runCvd += dStep;
-      if (runCvd < minCvd) minCvd = runCvd;
-      if (runCvd > maxCvd) maxCvd = runCvd;
-      cvdPoints.push({ x: cx, v: runCvd });
-    }
-
-    const cvdMidY = volPlotTop + volPlotH / 2;
-    ctx.save();
-    ctx.setLineDash([2, 4]);
-    ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
-    ctx.lineWidth = 0.8;
-    ctx.beginPath();
-    ctx.moveTo(0, cvdMidY);
-    ctx.lineTo(chartW, cvdMidY);
-    ctx.stroke();
-    ctx.restore();
-
-    if (cvdPoints.length > 1) {
-      const cvdSpan = Math.max(1, maxCvd - minCvd);
-      const cvdBotY = volTop + volPaneH - 4;
-      const cvdDrawH = Math.max(10, volPlotH - 4);
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      for (let i = 0; i < cvdPoints.length; i++) {
-        const py = cvdBotY - ((cvdPoints[i].v - minCvd) / cvdSpan) * cvdDrawH;
-        if (i === 0) ctx.moveTo(cvdPoints[i].x, py);
-        else ctx.lineTo(cvdPoints[i].x, py);
-      }
-      ctx.stroke();
-
-      const lastPt = cvdPoints[cvdPoints.length - 1];
-      const lastPy = cvdBotY - ((lastPt.v - minCvd) / cvdSpan) * cvdDrawH;
-      ctx.fillStyle = '#00f0ff';
-      ctx.beginPath();
-      ctx.arc(lastPt.x, lastPy, 2.8, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Sub-pane Header Tag & Collision-Free Responsive Telemetry (Protected Dark Pills!)
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
-    ctx.fillRect(6, volTop + 3, 142, 14);
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 0.7;
-    ctx.strokeRect(6, volTop + 3, 142, 14);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = 'bold 8px "JetBrains Mono", monospace';
-    ctx.textAlign = 'left';
-    ctx.fillText('📊 VOLUM & DELTA FLOW', 10, volTop + 13);
-
-    // Responsive telemetry inside a sleek dark pill so it NEVER overlaps any volume bar or CVD line
-    if (chartW > 360) {
-      const subTeleTxt = chartW > 520
-        ? `Vol:${(dispC.volume || 0).toFixed(0)}L  Δ:${(dispC.delta || 0) >= 0 ? '+' : ''}${(dispC.delta || 0).toFixed(1)}L  CVD:${runCvd >= 0 ? '+' : ''}${runCvd.toFixed(1)}L`
-        : `Δ:${(dispC.delta || 0) >= 0 ? '+' : ''}${(dispC.delta || 0).toFixed(1)}L CVD:${runCvd >= 0 ? '+' : ''}${runCvd.toFixed(1)}L`;
-      ctx.font = 'bold 8px "JetBrains Mono", monospace';
-      const stW = Math.ceil(ctx.measureText(subTeleTxt).width) + 12;
-      const stX = Math.max(154, chartW - stW - 6);
-      ctx.fillStyle = 'rgba(9, 15, 28, 0.92)';
-      ctx.fillRect(stX, volTop + 3, stW, 14);
+      // Axis separator lines
       ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 0.7;
-      ctx.strokeRect(stX, volTop + 3, stW, 14);
-      ctx.fillStyle = '#cbd5e1';
-      ctx.textAlign = 'left';
-      ctx.fillText(subTeleTxt, stX + 6, volTop + 13);
-    }
-
-    // 10.5. Historical POCs are already rendered as crisp internal golden dots inside each candle (Zero clutter rays)
-
-    // 11. Live Price Dashed Ray + Countdown Timer
-    const liveY = pToY(lastPrice);
-    if (liveY >= mainChartTop && liveY <= mainChartBottom) {
-      const liveCandle = candles[candles.length - 1];
-      const isUp = lastPrice >= liveCandle.open;
-      const badgeCol = isUp ? '#00e676' : '#ff3366';
-
-      ctx.save();
-      ctx.setLineDash([4, 4]);
-      ctx.strokeStyle = badgeCol;
-      ctx.lineWidth = 1.1;
-      ctx.beginPath();
-      ctx.moveTo(0, liveY);
-      ctx.lineTo(chartW, liveY);
-      ctx.stroke();
-      ctx.restore();
-
-      ctx.fillStyle = badgeCol;
-      ctx.fillRect(chartW + 1, liveY - 9, rightAxisW - 2, 18);
-      ctx.fillStyle = '#04101e';
-      ctx.font = 'bold 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(lastPrice.toFixed(2), chartW + rightAxisW / 2, liveY + 3.5);
-
-      const tfSecMap = { 'M1': 60, 'M5': 300, 'M15': 900, 'M30': 1800, 'H1': 3600, 'H4': 14400, 'H8': 28800, 'D1': 86400 };
-      const intervalSec = tfSecMap[this.timeframe || 'M1'] || 60;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const remSec = Math.max(0, intervalSec - (nowSec % intervalSec));
-      const hh = Math.floor(remSec / 3600);
-      const mm = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
-      const ss = String(remSec % 60).padStart(2, '0');
-      const timerLabel = hh > 0 ? `⏱ ${hh}h${mm}m` : `⏱ ${mm}:${ss}`;
-
-      const timerY = Math.min(mainChartBottom - 10, liveY + 9);
-      ctx.fillStyle = '#1e293b';
-      ctx.fillRect(chartW + 1, timerY, rightAxisW - 2, 14);
-      ctx.fillStyle = '#ffd60a';
-      ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-      ctx.fillText(timerLabel, chartW + rightAxisW / 2, timerY + 10);
-    }
-
-    // 11b. v137.0: Live 5-Module Consensus Radar Pill + MTF Trend Bias Matrix (Positioned CLEANLY below Top-Right Toolbar Pills — ZERO overlap!)
-    if (chartW > 240) {
-      ctx.save();
-      let hudY = mainChartTop + (chartW < 760 ? 54 : 30);
-
-      // 1. Live 5-Module Consensus Sniper Radar Pill (Top-Right, synced across all 4 modules!)
-      const c5m = snapshot && snapshot.consensus_5m;
-      if (c5m && c5m.summary) {
-        const sc = Number(c5m.best_score || 0);
-        const isRdy = (sc >= 5 && Number(c5m.veto_count || 0) === 0);
-        const isCls = (sc >= 4 && Number(c5m.veto_count || 0) === 0);
-        const pillTxt = `👑 5-MODUL: ${c5m.summary}`;
-        ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-        const pw = Math.ceil(ctx.measureText(pillTxt).width) + 14;
-        const ph = 16;
-        const px = chartW - pw - 8;
-        ctx.fillStyle = isRdy ? 'rgba(6, 78, 59, 0.94)' : (isCls ? 'rgba(66, 32, 6, 0.92)' : 'rgba(15, 23, 42, 0.88)');
-        ctx.fillRect(px, hudY, pw, ph);
-        ctx.strokeStyle = isRdy ? '#22c55e' : (isCls ? '#f59e0b' : '#475569');
-        ctx.lineWidth = isRdy ? 1.3 : 0.9;
-        ctx.strokeRect(px, hudY, pw, ph);
-        ctx.fillStyle = isRdy ? '#4ade80' : (isCls ? '#fde047' : '#cbd5e1');
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(pillTxt, px + 7, hudY + ph / 2 + 0.5);
-        hudY += ph + 4;
-      }
-
-      // 2. Compact MTF Trend Bias Matrix (M5 | M15 | H1 | H4) directly underneath
-      const mtf = snapshot && snapshot.mtf_confluence;
-      if (mtf) {
-        const items = [
-          { tf: 'M5',  b: String((mtf.m5  && mtf.m5.bias)  || 'NEUTRAL').toUpperCase() },
-          { tf: 'M15', b: String((mtf.m15 && mtf.m15.bias) || 'NEUTRAL').toUpperCase() },
-          { tf: 'H1',  b: String((mtf.h1  && mtf.h1.bias)  || 'NEUTRAL').toUpperCase() },
-          { tf: 'H4',  b: String((mtf.h4  && mtf.h4.bias)  || (mtf.h1 && mtf.h1.bias) || 'NEUTRAL').toUpperCase() }
-        ];
-        const segs = items.map(it => ({
-          txt: `${it.tf} ${it.b === 'BUY' ? '▲' : (it.b === 'SELL' ? '▼' : '●')}`,
-          col: it.b === 'BUY' ? '#34d399' : (it.b === 'SELL' ? '#fb7185' : '#94a3b8')
-        }));
-        ctx.font = 'bold 8.2px "JetBrains Mono", monospace';
-        const sep = ' │ ';
-        const fullW = Math.ceil(ctx.measureText('🧭 ' + segs.map(s => s.txt).join(sep)).width) + 14;
-        const mh = 15;
-        const mx = chartW - fullW - 8;
-        ctx.fillStyle = 'rgba(9, 15, 28, 0.90)';
-        ctx.fillRect(mx, hudY, fullW, mh);
-        ctx.strokeStyle = '#334155';
-        ctx.lineWidth = 0.85;
-        ctx.strokeRect(mx, hudY, fullW, mh);
-
-        let cxPos = mx + 7;
-        const midY = hudY + mh / 2 + 0.5;
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillText('🧭 ', cxPos, midY);
-        cxPos += ctx.measureText('🧭 ').width;
-        segs.forEach((sg, idx) => {
-          ctx.fillStyle = sg.col;
-          ctx.fillText(sg.txt, cxPos, midY);
-          cxPos += ctx.measureText(sg.txt).width;
-          if (idx < segs.length - 1) {
-            ctx.fillStyle = '#475569';
-            ctx.fillText(sep, cxPos, midY);
-            cxPos += ctx.measureText(sep).width;
-          }
-        });
-      }
-      ctx.restore();
-    }
-
-    // 12. Interactive Crosshair & High-Contrast Hovered Candle Time Pill (TradingView / MT5 Style)
-    if (this.mousePos.x > 0 && this.mousePos.x < chartW && this.mousePos.y > mainChartTop && this.mousePos.y < this.height - bottomTimeH) {
-      const snapX = hoveredCandle ? hoveredCandle.cx : this.mousePos.x;
-      ctx.save();
-      ctx.setLineDash([3, 4]);
-      ctx.strokeStyle = 'rgba(226, 232, 240, 0.45)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      if (this.mousePos.y <= mainChartBottom) {
-        ctx.moveTo(0, this.mousePos.y);
-        ctx.lineTo(chartW, this.mousePos.y);
-      }
-      ctx.moveTo(snapX, mainChartTop);
-      ctx.lineTo(snapX, this.height - bottomTimeH);
+      ctx.moveTo(chartW + 0.5, 0);
+      ctx.lineTo(chartW + 0.5, this.height);
+      ctx.moveTo(0, mainChartBottom + 0.5);
+      ctx.lineTo(this.width, mainChartBottom + 0.5);
       ctx.stroke();
+
+      // 5. Pure Japanese Candlesticks (Crisp TradingView Green / Red)
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, mainChartTop, chartW, mainChartH);
+      ctx.clip();
+
+      for (let i = 0; i < candles.length; i++) {
+        const c = candles[i];
+        const cx = idxToX(i);
+        const yO = pToY(c.open);
+        const yC = pToY(c.close);
+        const yH = pToY(c.high);
+        const yL = pToY(c.low);
+        const isBull = c.close >= c.open;
+        const colBody = isBull ? '#00e676' : '#ff3366';
+        const colWick = isBull ? '#10b981' : '#f43f5e';
+
+        // Wick
+        ctx.strokeStyle = colWick;
+        ctx.lineWidth = Math.max(1, Math.min(2, bodyW * 0.16));
+        ctx.beginPath();
+        ctx.moveTo(Math.round(cx) + 0.5, yH);
+        ctx.lineTo(Math.round(cx) + 0.5, yL);
+        ctx.stroke();
+
+        // Body
+        const topY = Math.min(yO, yC);
+        const hBody = Math.max(1.5, Math.abs(yC - yO));
+        ctx.fillStyle = colBody;
+        ctx.fillRect(cx - bodyW / 2, topY, bodyW, hBody);
+      }
+
+      // 6. Live Current Price Line
+      const liveY = pToY(lastPrice);
+      const isLiveBull = lastCandle ? (lastCandle.close >= lastCandle.open) : true;
+      const liveCol = isLiveBull ? '#00e676' : '#ff3366';
+      if (liveY >= mainChartTop && liveY <= mainChartBottom) {
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = liveCol;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, Math.round(liveY) + 0.5);
+        ctx.lineTo(chartW, Math.round(liveY) + 0.5);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // User manual drawings (if any)
+      if (typeof this._drawUserDrawings === 'function') {
+        this._drawUserDrawings(ctx, chartW, mainChartH);
+      }
       ctx.restore();
 
-      if (this.mousePos.y <= mainChartBottom) {
-        const cursorP = yToP(this.mousePos.y);
-        ctx.fillStyle = '#38bdf8';
-        ctx.fillRect(chartW + 1, this.mousePos.y - 8, rightAxisW - 2, 16);
-        ctx.fillStyle = '#04101e';
-        ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
+      // 7. Right Axis Live Price Tag + Candle Countdown
+      if (liveY >= mainChartTop - 10 && liveY <= mainChartBottom + 10) {
+        const tagY = Math.max(mainChartTop + 12, Math.min(mainChartBottom - 18, liveY));
+        ctx.fillStyle = liveCol;
+        ctx.fillRect(chartW + 1, tagY - 10, rightAxisW - 2, 20);
+        ctx.fillStyle = '#040812';
+        ctx.font = 'bold 10.5px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(cursorP.toFixed(2), chartW + rightAxisW / 2, this.mousePos.y + 3.5);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lastPrice.toFixed(2), chartW + rightAxisW / 2, tagY);
+
+        // Candle remaining countdown
+        const tfSec = tfMin * 60;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const remSec = Math.max(0, tfSec - (nowSec % tfSec));
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        const cdStr = remSec >= 3600 ? `${Math.floor(remSec / 3600)}h${String(Math.floor((remSec % 3600) / 60)).padStart(2, '0')}` : `${mm}:${ss}`;
+        ctx.fillStyle = '#0c1322';
+        ctx.fillRect(chartW + 1, tagY + 10, rightAxisW - 2, 14);
+        ctx.fillStyle = '#facc15';
+        ctx.font = 'bold 9px JetBrains Mono, monospace';
+        ctx.fillText(cdStr, chartW + rightAxisW / 2, tagY + 17);
       }
 
-      // Draw Glowing Gold/Cyan Time Pill directly under the hovered candle on BOTH Time Axes!
-      if (hoveredCandle && hoveredCandle.time) {
-        const hd = new Date(hoveredCandle.time * 1000);
-        const hDateStr = hd.toLocaleDateString('ms-MY', { day: '2-digit', month: 'short' });
-        const hTimeStr = hd.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-        const fullTimeBadge = `🕒 ${hTimeStr} (${hDateStr})`;
-        ctx.font = 'bold 9.5px "JetBrains Mono", monospace';
-        const bw = Math.ceil(ctx.measureText(fullTimeBadge).width) + 14;
-        const bx = Math.max(4, Math.min(chartW - bw - 4, snapX - bw / 2));
+      // 8. Clean Minimal OHLC Header (Top-Left) + Crosshair on Hover
+      let activeC = lastCandle;
+      if (this.mouseX != null && this.mouseY != null && this.mouseX >= 0 && this.mouseX <= chartW && this.mouseY >= mainChartTop && this.mouseY <= mainChartBottom) {
+        const hIdx = Math.max(0, Math.min(candles.length - 1, Math.floor(this.mouseX / slotW)));
+        activeC = candles[hIdx] || lastCandle;
+        const hx = Math.round(idxToX(hIdx)) + 0.5;
+        const hy = Math.round(this.mouseY) + 0.5;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(hx, mainChartTop);
+        ctx.lineTo(hx, mainChartBottom);
+        ctx.moveTo(0, hy);
+        ctx.lineTo(chartW, hy);
+        ctx.stroke();
+        ctx.restore();
 
-        // Primary Time Axis Hover Pill (Directly under Candlesticks)
-        drawRoundedRect(bx, midTimeY + 1, bw, midTimeH - 2, 3, '#facc15', '#ffffff', 1.0);
-        ctx.fillStyle = '#020617';
+        // Crosshair price badge on right axis
+        const hp = yToP(this.mouseY);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(chartW + 1, this.mouseY - 9, rightAxisW - 2, 18);
+        ctx.fillStyle = '#f8fafc';
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(fullTimeBadge, bx + bw / 2, midTimeY + 13.5);
-
-        // Bottom Time Axis Hover Pill
-        drawRoundedRect(bx, timeStripY + 2, bw, bottomTimeH - 4, 3, '#facc15', '#ffffff', 1.0);
-        ctx.fillStyle = '#020617';
-        ctx.fillText(fullTimeBadge, bx + bw / 2, timeStripY + 15);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(hp.toFixed(2), chartW + rightAxisW / 2, this.mouseY);
       }
-    }
 
-    // 13. Clean Top-Left OHLC + Candle Time Strip & Compact Top-Right Layer Pills (Zero Overlap)
-    const chg = dispC.close - dispC.open;
-    const isUpC = chg >= 0;
-    const dispDate = new Date((dispC.time || Date.now() / 1000) * 1000);
-    const dispTimeLabel = dispDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-
-    // Top-Left Translucent HUD Pill (Instrument + Candle Time + OHLC + Delta)
-    const ohlcTxt = `🕯️ XAUUSD [${this.timeframe || 'M1'}] 🕒 ${dispTimeLabel}   O:${dispC.open.toFixed(2)}  H:${dispC.high.toFixed(2)}  L:${dispC.low.toFixed(2)}  C:${dispC.close.toFixed(2)} (${isUpC ? '+' : ''}${chg.toFixed(2)})  Δ:${(dispC.delta || 0) >= 0 ? '+' : ''}${(dispC.delta || 0).toFixed(1)}L`;
-    ctx.font = 'bold 9px "JetBrains Mono", monospace';
-    const hudW = Math.min(chartW - 16, Math.ceil(ctx.measureText(ohlcTxt).width) + 18);
-    drawRoundedRect(8, 6, hudW, 20, 4, 'rgba(9, 15, 28, 0.88)', '#1e293b', 0.9);
-    ctx.fillStyle = isUpC ? '#00e676' : '#ff3366';
-    ctx.textAlign = 'left';
-    ctx.fillText(ohlcTxt, 16, 19);
-
-    // Compact Top-Right Toggle Pills
-    const pills = [
-      { label: '20L', active: (this.csVisibleBars || 35) <= 22, col: '#38bdf8', fn: () => { this.csVisibleBars = 20; } },
-      { label: '35L', active: (this.csVisibleBars || 35) > 22 && (this.csVisibleBars || 35) <= 40, col: '#38bdf8', fn: () => { this.csVisibleBars = 35; } },
-      { label: '50L', active: (this.csVisibleBars || 35) > 40, col: '#38bdf8', fn: () => { this.csVisibleBars = 50; } },
-      { label: '🎯 SNR', active: !!this.csShowLevels, col: '#fbbf24', fn: () => { this.csShowLevels = !this.csShowLevels; } },
-      { label: '🌐 VWAP', active: !!this.csShowVWAP, col: '#00f0ff', fn: () => { this.csShowVWAP = !this.csShowVWAP; } },
-      { label: '📈 EMA', active: !!this.csShowEMA, col: '#ffd60a', fn: () => { this.csShowEMA = !this.csShowEMA; } },
-      { label: '⭐ Signal', active: !!this.csShowSignals, col: '#00e676', fn: () => { this.csShowSignals = !this.csShowSignals; } }
-    ];
-
-    ctx.font = 'bold 8.5px "JetBrains Mono", monospace';
-    let totalPillsW = 0;
-    const pillMetrics = pills.map(p => {
-      const w = Math.ceil(ctx.measureText(p.label).width) + 12;
-      totalPillsW += (w + 4);
-      return { ...p, w };
-    });
-
-    let curPx = Math.max(8, chartW - totalPillsW - 6);
-    const pillY = (curPx < hudW + 16) ? 30 : 6;
-    for (const p of pillMetrics) {
-      const h = 20;
-      if (curPx + p.w > chartW - 4) break;
-      drawRoundedRect(curPx, pillY, p.w, h, 3, p.active ? 'rgba(15, 23, 42, 0.92)' : 'rgba(9, 15, 28, 0.75)', p.active ? p.col : '#334155', p.active ? 1.1 : 0.8);
-      ctx.fillStyle = p.active ? p.col : '#64748b';
-      ctx.textAlign = 'center';
-      ctx.fillText(p.label, curPx + p.w / 2, pillY + 13);
-      this.cdToolbarHitboxes.push({ x: curPx, y: pillY, w: p.w, h, onClick: p.fn });
-      curPx += p.w + 4;
-    }
-
-    // Master Bookmap SNR Zones already drawn in Step 6
-    if (false && this.csShowLevels && snapshot && snapshot.snr_valid_zones && snapshot.snr_valid_zones.length > 0) {
-      const midP = (minP + maxP) / 2;
-      const resZ = snapshot.snr_valid_zones.filter(z => z.type === 'RESISTANCE' && z.zone_low >= midP - 1.5).sort((a, b) => a.zone_low - b.zone_low);
-      const supZ = snapshot.snr_valid_zones.filter(z => z.type !== 'RESISTANCE' && z.zone_high <= midP + 1.5).sort((a, b) => b.zone_high - a.zone_high);
-      const zonesToDraw = [...resZ.slice(0, 1), ...supZ.slice(0, 1)];
-      for (const z of zonesToDraw) {
-        const yTop = pToY(z.zone_high);
-        const yBot = pToY(z.zone_low);
-        if (yBot < mainChartTop + 15 || yTop > mainChartBottom - 15) continue;
-        const isRes = z.type === 'RESISTANCE';
-        const col = isRes ? '#f43f5e' : '#00e676';
-        const h = Math.max(5, Math.abs(yBot - yTop));
-        const y = Math.min(yTop, yBot);
-        ctx.fillStyle = isRes ? 'rgba(244, 63, 94, 0.08)' : 'rgba(0, 230, 118, 0.08)';
-        ctx.fillRect(0, y, chartW, h);
-        ctx.strokeStyle = isRes ? 'rgba(244, 63, 94, 0.45)' : 'rgba(0, 230, 118, 0.45)';
-        ctx.lineWidth = 0.8;
-        ctx.strokeRect(0, y, chartW, h);
+      if (activeC) {
+        const chg = activeC.close - activeC.open;
+        const cCol = chg >= 0 ? '#00e676' : '#ff3366';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.font = 'bold 10.5px JetBrains Mono, monospace';
+        ctx.fillStyle = '#e2e8f0';
+        ctx.fillText(`XAUUSD [${this.timeframe || 'M5'}]`, 10, 8);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '10px JetBrains Mono, monospace';
+        ctx.fillText(
+          `O ${activeC.open.toFixed(2)}   H ${activeC.high.toFixed(2)}   L ${activeC.low.toFixed(2)}   C ${activeC.close.toFixed(2)}`,
+          118, 8
+        );
+        ctx.fillStyle = cCol;
+        ctx.fillText(`(${chg >= 0 ? '+' : ''}${chg.toFixed(2)})`, 418, 8);
       }
-    }
 
-    // Floating bottom 🎯 PUSAT / ➕ / ➖ capsule
-    this._drawMobileToolbar(ctx);
+      // Floating zoom / center controls
+      this._drawMobileToolbar(ctx);
     } catch (renderErr) {
       console.error('[Candlestick Render Error]', renderErr);
     } finally {
       ctx.restore();
     }
   }
-
 
   zoomIn() {
     if (this.viewMode === 'candlestick') {
