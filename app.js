@@ -3362,33 +3362,33 @@ class App {
       if (sg === 'BUY' || sg === 'SELL') addCh(`ASIA ${sg}`, true);
       else if (asb.in_window && String(asb.stage || '').includes('NEAR_ASIAN_')) addCh(`ASIA ${String(asb.stage).endsWith('H') ? 'H' : 'L'}`);
     }
-    const o9s = s.orb_9am_myt_state || null;
-    if (o9s) {
-      const sg = String(o9s.signal || 'WAIT').toUpperCase();
+    const chO9 = s.orb_9am_myt_state || null;
+    if (chO9) {
+      const sg = String(chO9.signal || 'WAIT').toUpperCase();
       if (sg === 'BUY' || sg === 'SELL') addCh(`ORB9 ${sg}`, true);
-      else if (o9s.in_window) addCh(`ORB9 LIVE`);
+      else if (chO9.in_window) addCh(`ORB9 LIVE`);
     }
     if (snd) {
       const sg = String(snd.signal || 'WAIT').toUpperCase();
       if (sg === 'BUY' || sg === 'SELL') addCh(`SND ${sg}`, true);
       else if (String(snd.stage || '').includes('NEAR_')) addCh(`NEAR ${String(snd.stage).includes('RBR') ? 'RBR' : 'DBD'}`);
     }
-    const mobS = s.marubozu_ob_state || null;
-    if (mobS && (mobS.signal === 'BUY' || mobS.signal === 'SELL')) addCh(`MARU ${mobS.signal}`, true);
-    const mf1 = s.ma_fractal_h1_state || null;
-    const mf4 = s.ma_fractal_h4_state || null;
-    if (mf1 && (mf1.signal === 'BUY' || mf1.signal === 'SELL')) addCh(`MAF1 ${mf1.signal}`, true);
-    else if (mf4 && (mf4.signal === 'BUY' || mf4.signal === 'SELL')) addCh(`MAF4 ${mf4.signal}`, true);
-    else if (mf4 && String(mf4.stage || '').includes('BOUNCE')) addCh(`MAF4 BOUNCE`);
-    const vp1 = s.vp_escape_h1_state || null;
-    const vp4 = s.vp_escape_h4_state || null;
-    if (vp1 && (vp1.signal === 'BUY' || vp1.signal === 'SELL')) addCh(`VP1 ${vp1.signal}`, true);
-    else if (vp4 && (vp4.signal === 'BUY' || vp4.signal === 'SELL')) addCh(`VP4 ${vp4.signal}`, true);
-    const steS = s.stoch_ema_h1_state || null;
-    if (steS) {
-      const sg = String(steS.signal || 'WAIT').toUpperCase();
+    const chMob = s.marubozu_ob_state || null;
+    if (chMob && (chMob.signal === 'BUY' || chMob.signal === 'SELL')) addCh(`MARU ${chMob.signal}`, true);
+    const chMf1 = s.ma_fractal_h1_state || null;
+    const chMf4 = s.ma_fractal_h4_state || null;
+    if (chMf1 && (chMf1.signal === 'BUY' || chMf1.signal === 'SELL')) addCh(`MAF1 ${chMf1.signal}`, true);
+    else if (chMf4 && (chMf4.signal === 'BUY' || chMf4.signal === 'SELL')) addCh(`MAF4 ${chMf4.signal}`, true);
+    else if (chMf4 && String(chMf4.stage || '').includes('BOUNCE')) addCh(`MAF4 BOUNCE`);
+    const chVp1 = s.vp_escape_h1_state || null;
+    const chVp4 = s.vp_escape_h4_state || null;
+    if (chVp1 && (chVp1.signal === 'BUY' || chVp1.signal === 'SELL')) addCh(`VP1 ${chVp1.signal}`, true);
+    else if (chVp4 && (chVp4.signal === 'BUY' || chVp4.signal === 'SELL')) addCh(`VP4 ${chVp4.signal}`, true);
+    const chSte = s.stoch_ema_h1_state || null;
+    if (chSte) {
+      const sg = String(chSte.signal || 'WAIT').toUpperCase();
       if (sg === 'BUY' || sg === 'SELL') addCh(`STOCH ${sg}`, true);
-      else if (String(steS.stage || '').includes('WATCH')) addCh(`STOCH ${String(steS.stage).includes('OVERBOUGHT') ? 'OB' : 'OS'}`);
+      else if (String(chSte.stage || '').includes('WATCH')) addCh(`STOCH ${String(chSte.stage).includes('OVERBOUGHT') ? 'OB' : 'OS'}`);
     }
     setHud('hudChampionsActive', champActive.length ? champActive.slice(0, 3).join(' · ') : '11/11 SCAN', champCol);
     const chWrap = document.getElementById('hudChampionsActiveWrap');
