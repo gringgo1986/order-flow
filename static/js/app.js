@@ -5101,130 +5101,148 @@ class App {
     if (!tbody) return;
     if (visibleRows.length === 0) {
       const emptyMsg = this._newsFilterTab === 'UPCOMING'
-        ? 'Semua berita USD High-Impact minggu ini telah selesai. Klik tab <b>✅ Selesai</b> untuk melihat audit ketepatan & pips.'
+        ? 'Semua berita USD High-Impact minggu ini telah selesai. Klik tab <b>Selesai</b> untuk melihat audit impak &amp; reaksi.'
         : 'Tiada acara USD High-Impact ditemui dalam suapan Forex Factory minggu ini.';
-      tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; padding:20px; color:#94a3b8;">${emptyMsg}</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:18px; color:#64748b; font-family:var(--font-mono);">${emptyMsg}</td></tr>`;
       return;
     }
 
-    tbody.innerHTML = visibleRows.map((ev) => {
+    // v180.0 Institutional Macro News Desk (Bloomberg / FinancialJuice style — zero cartoon badges, grouped by date, sticky header)
+    let lastDateGrp = '';
+    const htmlRows = [];
+    for (const ev of visibleRows) {
+      const dateLbl = String(ev.date_myt || ev.date_key || 'TARIKH').toUpperCase();
+      if (dateLbl !== lastDateGrp) {
+        lastDateGrp = dateLbl;
+        htmlRows.push(`
+          <tr style="background:#0d1526; border-top:1px solid #1e293b; border-bottom:1px solid #1e293b;">
+            <td colspan="7" style="padding:3px 10px; font-family:var(--font-mono); font-size:9.2px; font-weight:800; color:#64748b; letter-spacing:0.8px;">
+              ${esc(dateLbl)}
+            </td>
+          </tr>
+        `);
+      }
+
       const isLive = ev.status === 'LIVE_WINDOW';
       const isUp = ev.status === 'UPCOMING';
       const isDone = !isLive && !isUp;
+      const isMega = ev.tier === 'MEGA';
+      const accentBar = isLive ? '#ef4444' : (isMega ? '#f43f5e' : '#f59e0b');
       const rowBg = isLive
-        ? 'background:rgba(239,68,68,0.16); border-left:3px solid #ef4444;'
-        : (isUp
-            ? 'background:rgba(56,189,248,0.07); border-left:3px solid #38bdf8;'
-            : 'background:rgba(15,23,42,0.35); border-left:3px solid #334155; opacity:0.86;');
-      let biasColor = '#cbd5e1';
-      let biasBg = 'rgba(148,163,184,0.14)';
-      if (ev.pre_bias === 'BUY') {
-        biasColor = '#34d399';
-        biasBg = 'rgba(16,185,129,0.18)';
-      } else if (ev.pre_bias === 'SELL') {
-        biasColor = '#f87171';
-        biasBg = 'rgba(239,68,68,0.18)';
-      } else if (ev.pre_bias === 'VOLATILE') {
-        biasColor = '#fbbf24';
-        biasBg = 'rgba(245,158,11,0.18)';
-      }
-      const tierBadge = ev.tier === 'MEGA'
-        ? '<span style="background:rgba(239,68,68,0.28); color:#fca5a5; border:1px solid #ef4444; padding:0px 4px; border-radius:3px; font-size:9px; font-weight:900; margin-right:4px;">MEGA</span>'
-        : '<span style="background:rgba(245,158,11,0.22); color:#fde68a; border:1px solid #f59e0b; padding:0px 4px; border-radius:3px; font-size:9px; font-weight:900; margin-right:4px;">HIGH</span>';
+        ? 'background:rgba(239,68,68,0.12);'
+        : (isUp ? 'background:rgba(14,165,233,0.04);' : 'background:transparent;');
       const canCalc = ev.rule_type !== 'SPEECH_STATEMENT';
-      const clickAttr = canCalc ? `data-news-id="${esc(ev.id)}" style="cursor:pointer; border-bottom:1px solid #1e293b; ${rowBg}" title="Klik untuk pilih acara ini dalam Kalkulator Actual"` : `style="border-bottom:1px solid #1e293b; ${rowBg}"`;
-      const statusColor = isLive ? '#f87171' : (isUp ? '#38bdf8' : '#94a3b8');
+      const clickAttr = canCalc
+        ? `data-news-id="${esc(ev.id)}" style="cursor:pointer; border-bottom:1px solid rgba(30,41,59,0.75); border-left:3px solid ${accentBar}; ${rowBg}" title="Klik untuk semak / taip Actual di Kalkulator"`
+        : `style="border-bottom:1px solid rgba(30,41,59,0.75); border-left:3px solid ${accentBar}; ${rowBg}"`;
 
-      // Audit Verdict + Exact Pips + Mini Green/Red Visual Pips Bar
+      const tierTag = isMega
+        ? '<span style="color:#fb7185; font-family:var(--font-mono); font-size:8.8px; font-weight:900; letter-spacing:0.5px; margin-right:5px;">[MEGA]</span>'
+        : '<span style="color:#fbbf24; font-family:var(--font-mono); font-size:8.8px; font-weight:800; letter-spacing:0.5px; margin-right:5px;">[HIGH]</span>';
+
+      const prevStr = esc(ev.previous || '—');
+      const fcstStr = esc(ev.forecast || '—');
+      const actRaw = String(ev.actual || '').trim();
+      const hasAct = Boolean(actRaw && actRaw !== '—' && actRaw !== '-');
+      const actCell = hasAct
+        ? `<span style="color:#f8fafc; font-weight:900;">${esc(actRaw)}</span>`
+        : `<span style="color:#475569; font-weight:600;">—</span>`;
+
       const aud = ev.audit || {};
-      let audColor = '#94a3b8';
-      let audBg = 'rgba(148,163,184,0.12)';
-      if (aud.verdict === 'BETUL') {
-        audColor = '#34d399';
-        audBg = 'rgba(16,185,129,0.22)';
-      } else if (aud.verdict === 'SALAH') {
-        audColor = '#fb7185';
-        audBg = 'rgba(244,63,94,0.22)';
-      } else if (aud.verdict === 'INFO') {
-        audColor = aud.actual_dir === 'BUY' ? '#34d399' : (aud.actual_dir === 'SELL' ? '#f87171' : '#fbbf24');
-        audBg = aud.actual_dir === 'BUY' ? 'rgba(16,185,129,0.14)' : (aud.actual_dir === 'SELL' ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.16)');
-      } else if (aud.verdict === 'NEUTRAL_MOVE') {
-        audColor = '#fbbf24';
-        audBg = 'rgba(245,158,11,0.16)';
-      }
-      const pipsColor = aud.actual_dir === 'BUY' ? '#34d399' : (aud.actual_dir === 'SELL' ? '#f87171' : '#cbd5e1');
       const upP = Number(aud.up_pips || 0);
       const dnP = Number(aud.down_pips || 0);
+      const netP = Number(aud.net_pips || 0);
+      const peakP = Number(aud.peak_pips || Math.max(upP, dnP) || 0);
       const totP = upP + dnP;
-      const upBarPct = totP > 0 ? Math.max(8, Math.min(92, Math.round((upP / totP) * 100))) : 50;
-      const miniPipsBar = totP > 0
-        ? `<div style="margin-top:3px; width:126px; height:4px; border-radius:99px; background:#ef4444; overflow:hidden; display:flex;" title="Naik +${upP}p vs Turun -${dnP}p"><div style="width:${upBarPct}%; height:100%; background:#10b981;"></div></div>`
-        : '';
+      const upBarPct = totP > 0 ? Math.max(6, Math.min(94, Math.round((upP / totP) * 100))) : 50;
 
-      const est = ev.est_pips || null;
-      const estColor = (est && est.direction === 'BUY') ? '#34d399' : ((est && est.direction === 'SELL') ? '#f87171' : '#fde68a');
-      const pendingEstHtml = est
-        ? `
-          <div style="color:#94a3b8; font-size:9.3px; font-weight:800;">${esc(aud.verdict_label || '⏳ MENANTI')}</div>
-          <div style="color:${estColor}; font-family:var(--font-mono); font-size:10.3px; font-weight:900; margin-top:2px; white-space:nowrap;">${esc(est.short_text)}</div>
-          <div style="color:#64748b; font-family:var(--font-mono); font-size:8.7px; white-space:nowrap;">${esc(est.price_text || ('ATR-1J: ' + est.atr_1h_pips + 'p'))}</div>
-        `
-        : `<span style="color:#64748b; font-size:10px; font-weight:700;">${esc(aud.verdict_label || '⏳ MENANTI')}</span>`;
+      let impactHtml = '';
+      let reactionHtml = '';
 
-      const auditCellHtml = aud.audited
-        ? `
-          <span style="display:inline-block; background:${audBg}; color:${audColor}; border:1px solid ${audColor}66; padding:1px 6px; border-radius:4px; font-size:9.3px; font-weight:900; white-space:nowrap;">${esc(aud.verdict_label)}</span>
-          <div style="color:${pipsColor}; font-family:var(--font-mono); font-size:10.3px; font-weight:900; margin-top:2px; white-space:nowrap;">${esc(aud.pips_text)}</div>
-          ${miniPipsBar}
-          <div style="color:#94a3b8; font-family:var(--font-mono); font-size:8.8px; margin-top:1px; white-space:nowrap;">${esc(aud.price_text)}</div>
-        `
-        : pendingEstHtml;
-
-      // Clean 2-Line Aligned Playbook Rules (ZERO awkward wrap!)
-      const buyCond = ev.buy_cond || 'Data Lemah';
-      const sellCond = ev.sell_cond || 'Data Kukuh';
-      const guideHtml = `
-        <div style="display:flex; flex-direction:column; gap:2px; font-family:var(--font-mono); font-size:9.8px; white-space:nowrap;">
-          <div style="color:#6ee7b7; font-weight:800;">🟢 BUY &nbsp;: ${esc(buyCond)}</div>
-          <div style="color:#fca5a5; font-weight:800;">🔴 SELL : ${esc(sellCond)}</div>
-        </div>
-      `;
-
-      // v175.0 Honest Factual Status Column: Show actual market move direction (NAIK / TURUN / 2-HALA / SELESAI) instead of misleading priced-in WIN/LOSS
-      let statusCellHtml = `<span style="color:${statusColor};">${esc(ev.countdown_text)}</span>`;
       if (isDone && aud.audited) {
-        if (aud.actual_dir === 'BUY') {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(16,185,129,0.18); border:1px solid #10b981; color:#34d399; padding:2px 8px; border-radius:4px; font-size:9.8px; font-weight:900;">🟢 NAIK</span>';
-        } else if (aud.actual_dir === 'SELL') {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(239,68,68,0.18); border:1px solid #ef4444; color:#f87171; padding:2px 8px; border-radius:4px; font-size:9.8px; font-weight:900;">🔴 TURUN</span>';
-        } else if (aud.actual_dir === 'WHIPSAW') {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; color:#fde68a; padding:2px 7px; border-radius:4px; font-size:9.8px; font-weight:900;">⚡ 2-HALA</span>';
-        } else {
-          statusCellHtml = '<span style="display:inline-block; background:rgba(148,163,184,0.14); border:1px solid #475569; color:#cbd5e1; padding:2px 7px; border-radius:4px; font-size:9.8px; font-weight:800;">✅ SELESAI</span>';
+        const isBullMove = aud.actual_dir === 'BUY';
+        const isBearMove = aud.actual_dir === 'SELL';
+        const moveCol = isBullMove ? '#10b981' : (isBearMove ? '#f43f5e' : '#f59e0b');
+        const arrow = isBullMove ? '▲' : (isBearMove ? '▼' : '↕');
+        const signedPeak = isBullMove ? `+${Math.round(peakP)}p` : (isBearMove ? `-${Math.round(peakP)}p` : `±${Math.round(peakP)}p`);
+        const signedNet = `${netP >= 0 ? '+' : ''}${Math.round(netP)}p`;
+        const miniBar = totP > 0
+          ? `<div style="margin-top:3px; width:100%; max-width:160px; height:3px; background:#f43f5e; border-radius:2px; overflow:hidden; display:flex;" title="Naik +${upP}p vs Turun -${dnP}p"><div style="width:${upBarPct}%; height:100%; background:#10b981;"></div></div>`
+          : '';
+        impactHtml = `
+          <div style="display:flex; align-items:baseline; gap:6px; font-family:var(--font-mono); white-space:nowrap;">
+            <span style="color:${moveCol}; font-weight:900; font-size:10.5px;">${arrow} ${signedPeak}</span>
+            <span style="color:#64748b; font-size:9.3px; font-weight:700;">Net ${signedNet}</span>
+          </div>
+          ${miniBar}
+          <div style="color:#64748b; font-family:var(--font-mono); font-size:8.7px; margin-top:2px; white-space:nowrap;">${esc(aud.price_text || '')}</div>
+        `;
+
+        // Institutional reaction classification (eliminates 3x redundant "TURUN" badges!)
+        const retainRatio = peakP > 0 ? Math.abs(netP) / peakP : 0;
+        let rxLabel = 'SELESAI';
+        let rxSub = 'Imbang';
+        let rxCol = '#94a3b8';
+        if (aud.actual_dir === 'WHIPSAW') {
+          rxLabel = '2-HALA / CHOP';
+          rxSub = 'Sapuan Dua Arah';
+          rxCol = '#f59e0b';
+        } else if (peakP >= 40 && retainRatio < 0.40) {
+          const retPct = Math.round((1 - retainRatio) * 100);
+          rxLabel = 'SWEEP / FADE';
+          rxSub = `Retrace ${retPct}%`;
+          rxCol = '#38bdf8';
+        } else if (isBullMove) {
+          rxLabel = 'TREND BULL';
+          rxSub = `Kekal ${Math.round(retainRatio * 100)}%`;
+          rxCol = '#10b981';
+        } else if (isBearMove) {
+          rxLabel = 'TREND BEAR';
+          rxSub = `Kekal ${Math.round(retainRatio * 100)}%`;
+          rxCol = '#f43f5e';
         }
+        reactionHtml = `
+          <div style="font-family:var(--font-mono); font-size:10px; font-weight:900; color:${rxCol}; letter-spacing:0.4px; white-space:nowrap;">${rxLabel}</div>
+          <div style="font-family:var(--font-mono); font-size:8.8px; color:#64748b; margin-top:1px; white-space:nowrap;">${rxSub}</div>
+        `;
+      } else {
+        const est = ev.est_pips || null;
+        impactHtml = est
+          ? `
+            <div style="color:#e2e8f0; font-family:var(--font-mono); font-size:10px; font-weight:800; white-space:nowrap;">${esc(est.short_text)}</div>
+            <div style="color:#64748b; font-family:var(--font-mono); font-size:8.7px; margin-top:1px; white-space:nowrap;">${esc(est.price_text || ('ATR-1J: ' + est.atr_1h_pips + 'p'))}</div>
+          `
+          : `<span style="color:#64748b; font-family:var(--font-mono); font-size:9.8px;">Menanti data</span>`;
+
+        const buyCond = ev.buy_cond || 'Lemah';
+        const sellCond = ev.sell_cond || 'Kukuh';
+        const cdCol = isLive ? '#ef4444' : '#38bdf8';
+        reactionHtml = `
+          <div style="font-family:var(--font-mono); font-size:9.8px; font-weight:900; color:${cdCol}; white-space:nowrap;">${isLive ? 'LIVE WINDOW' : esc(ev.countdown_text || 'MENANTI')}</div>
+          <div style="font-family:var(--font-mono); font-size:8.8px; color:#94a3b8; margin-top:1px; white-space:nowrap;">
+            <span style="color:#10b981;">B:${esc(buyCond)}</span> · <span style="color:#f43f5e;">S:${esc(sellCond)}</span>
+          </div>
+        `;
       }
 
-      return `
+      htmlRows.push(`
         <tr ${clickAttr}>
-          <td style="padding:7px 9px; font-family:var(--font-mono); white-space:nowrap;">
-            <div style="color:#f8fafc; font-weight:800; font-size:10.5px;">${esc(ev.date_myt)}</div>
-            <div style="color:#38bdf8; font-size:10px; font-weight:800;">${esc(ev.time_myt)} MYT</div>
+          <td style="padding:5px 8px; font-family:var(--font-mono); font-size:10px; font-weight:800; color:${isLive ? '#f87171' : (isUp ? '#38bdf8' : '#94a3b8')}; white-space:nowrap;">
+            ${esc(ev.time_myt || '')}
           </td>
-          <td style="padding:7px 9px;">
-            <div style="color:#f8fafc; font-weight:800; line-height:1.28; font-size:11px;">${tierBadge}${esc(ev.title)}</div>
-            <div style="color:#94a3b8; font-size:9.3px; margin-top:2px;">${esc(ev.category)}</div>
+          <td style="padding:5px 8px;">
+            <div style="color:${isDone ? '#cbd5e1' : '#f8fafc'}; font-weight:800; font-size:10.8px; line-height:1.25;">${tierTag}${esc(ev.title)}</div>
+            <div style="color:#64748b; font-size:9px; margin-top:1px;">${esc(ev.category || '')}</div>
           </td>
-          <td style="padding:7px 7px; text-align:center; font-family:var(--font-mono); color:#94a3b8; font-weight:700;">${esc(ev.previous)}</td>
-          <td style="padding:7px 7px; text-align:center; font-family:var(--font-mono); color:#fde68a; font-weight:900;">${esc(ev.forecast)}</td>
-          <td style="padding:7px 9px;">
-            <span style="display:inline-block; background:${biasBg}; color:${biasColor}; border:1px solid ${biasColor}55; padding:2px 6px; border-radius:4px; font-size:9.8px; font-weight:900; white-space:nowrap;">${esc(ev.pre_label)}</span>
-          </td>
-          <td style="padding:7px 9px;">${auditCellHtml}</td>
-          <td style="padding:7px 9px;">${guideHtml}</td>
-          <td style="padding:7px 9px; text-align:right; font-family:var(--font-mono); font-size:10px; font-weight:800; white-space:nowrap;">${statusCellHtml}</td>
+          <td style="padding:5px 8px; text-align:right; font-family:var(--font-mono); font-size:10.3px; color:#94a3b8; font-weight:700; white-space:nowrap;">${prevStr}</td>
+          <td style="padding:5px 8px; text-align:right; font-family:var(--font-mono); font-size:10.3px; color:#fbbf24; font-weight:800; white-space:nowrap;">${fcstStr}</td>
+          <td style="padding:5px 8px; text-align:right; font-family:var(--font-mono); font-size:10.3px; white-space:nowrap;">${actCell}</td>
+          <td style="padding:5px 10px;">${impactHtml}</td>
+          <td style="padding:5px 10px; text-align:right;">${reactionHtml}</td>
         </tr>
-      `;
-    }).join('');
+      `);
+    }
+    tbody.innerHTML = htmlRows.join('');
 
     // Clicking a numeric row pre-selects it in the Calculator (and expands Calculator if collapsed!)
     tbody.querySelectorAll('tr[data-news-id]').forEach((tr) => {
