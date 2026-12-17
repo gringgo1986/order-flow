@@ -5477,11 +5477,109 @@ class FootprintRenderer {
       ctx.lineTo(this.width, mainChartBottom + 0.5);
       ctx.stroke();
 
-      // 5. Pure Japanese Candlesticks (Crisp TradingView Green / Red)
+      // 5. Pure Japanese Candlesticks + Clean Auto-Marked H1 / H4 / D1 SNR Zones Only
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, mainChartTop, chartW, mainChartH);
       ctx.clip();
+
+      // 5a. Auto-Marked Institutional SNR Zones (H1, H4, D1 — synced 100% with AI Precision SNR Sniper)
+      const rawSnr = (snapshot && snapshot.sessions && Array.isArray(snapshot.sessions.valid_htf_snr))
+        ? snapshot.sessions.valid_htf_snr : [];
+      if (rawSnr.length > 0) {
+        const halfWMap = { H1: 1.80, H4: 2.60, D1: 3.50 };
+        const parsedZones = [];
+        for (let z = 0; z < rawSnr.length; z++) {
+          const lv = rawSnr[z];
+          if (!lv || lv.broken || lv.valid === false) continue;
+          const lp = Number(lv.price || 0);
+          if (lp <= 100) continue;
+          const tfRaw = String(lv.tf || lv.timeframe || '').toUpperCase().trim();
+          const tfNorm = tfRaw.includes('D1') ? 'D1' : (tfRaw.includes('H4') ? 'H4' : (tfRaw.includes('H1') ? 'H1' : ''));
+          if (!tfNorm) continue;
+          const roleRaw = String(lv.role || lv.type || '').toUpperCase();
+          const flipK = String(lv.flip_kind || '').toUpperCase();
+          const isSup = roleRaw.includes('SUP') || roleRaw.includes('RBS') || flipK.includes('RBS');
+          const isRes = roleRaw.includes('RES') || roleRaw.includes('SBR') || flipK.includes('SBR');
+          if (!isSup && !isRes) continue;
+          const tagRole = isSup ? (flipK.includes('RBS') || roleRaw.includes('RBS') ? 'RBS' : 'SUP') : (flipK.includes('SBR') || roleRaw.includes('SBR') ? 'SBR' : 'RES');
+          const hw = halfWMap[tfNorm] || 2.0;
+          parsedZones.push({
+            tf: tfNorm,
+            isRes,
+            label: `${tfNorm} ${tagRole} $${lp.toFixed(2)}`,
+            price: lp,
+            low: lp - hw,
+            high: lp + hw,
+            dist: Math.abs(lp - lastPrice),
+          });
+        }
+        // Keep strictly max 2 nearest RES above + max 2 nearest SUP below (zero overlap, ultra clean!)
+        const resZones = parsedZones.filter(z => z.isRes && z.high >= viewMinP && z.low <= viewMaxP).sort((a, b) => a.dist - b.dist).slice(0, 2);
+        const supZones = parsedZones.filter(z => !z.isRes && z.high >= viewMinP && z.low <= viewMaxP).sort((a, b) => a.dist - b.dist).slice(0, 2);
+        const drawZones = [...resZones, ...supZones];
+        const usedLabelYs = [];
+
+        for (let i = 0; i < drawZones.length; i++) {
+          const zn = drawZones[i];
+          const yTop = pToY(zn.high);
+          const yBot = pToY(zn.low);
+          const yMid = pToY(zn.price);
+          const zH = Math.max(4, Math.abs(yBot - yTop));
+          const zY = Math.min(yTop, yBot);
+          const inZone = (lastPrice >= zn.low && lastPrice <= zn.high);
+
+          // Soft translucent zone band
+          ctx.fillStyle = inZone
+            ? (zn.isRes ? 'rgba(244, 63, 94, 0.16)' : 'rgba(16, 185, 129, 0.16)')
+            : (zn.isRes ? 'rgba(244, 63, 94, 0.08)' : 'rgba(16, 185, 129, 0.08)');
+          ctx.fillRect(0, zY, chartW, zH);
+
+          // Top & bottom subtle zone borders
+          ctx.strokeStyle = inZone
+            ? '#facc15'
+            : (zn.isRes ? 'rgba(244, 63, 94, 0.35)' : 'rgba(16, 185, 129, 0.35)');
+          ctx.lineWidth = inZone ? 1.1 : 0.75;
+          ctx.beginPath();
+          ctx.moveTo(0, zY + 0.5); ctx.lineTo(chartW, zY + 0.5);
+          ctx.moveTo(0, zY + zH - 0.5); ctx.lineTo(chartW, zY + zH - 0.5);
+          ctx.stroke();
+
+          // Center dashed SNR price line
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = zn.isRes ? 'rgba(244, 63, 94, 0.65)' : 'rgba(16, 185, 129, 0.65)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(0, Math.round(yMid) + 0.5);
+          ctx.lineTo(chartW, Math.round(yMid) + 0.5);
+          ctx.stroke();
+          ctx.restore();
+
+          // Clean non-overlapping left pill label
+          let lblY = Math.max(mainChartTop + 26, Math.min(mainChartBottom - 14, yMid));
+          for (let tries = 0; tries < 6; tries++) {
+            if (!usedLabelYs.some(uy => Math.abs(uy - lblY) < 18)) break;
+            lblY += (zn.isRes ? -18 : 18);
+          }
+          usedLabelYs.push(lblY);
+
+          const fullLbl = inZone ? `${zn.label}  [IN ZONE]` : zn.label;
+          ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+          const tw = ctx.measureText(fullLbl).width + 12;
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.90)';
+          ctx.fillRect(8, lblY - 8, tw, 16);
+          ctx.strokeStyle = inZone ? '#facc15' : (zn.isRes ? '#f43f5e' : '#10b981');
+          ctx.lineWidth = 1;
+          ctx.strokeRect(8, lblY - 8, tw, 16);
+          ctx.fillStyle = inZone ? '#fde047' : (zn.isRes ? '#fda4af' : '#6ee7b7');
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(fullLbl, 14, lblY);
+        }
+      }
+
+      // 5b. Pure Japanese Candlesticks (Crisp TradingView Green / Red)
 
       for (let i = 0; i < candles.length; i++) {
         const c = candles[i];
