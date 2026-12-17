@@ -4942,6 +4942,7 @@ class OrderFlowEngine:
                 "countdown_text": ev_countdown,
                 "previous": previous_str or "—",
                 "forecast": forecast_str or "—",
+                "actual": str(ev.get("actual") or "").strip() or "—",
                 "forecast_num": fc_num,
                 "forecast_unit": fc_unit,
                 "previous_num": pr_num,
