@@ -305,6 +305,14 @@ class OrderFlowEngine:
             "of_hits": 0, "of_tags": [], "hud_summary": "H1✗ M15✗ M5-OF✗ (0/3)",
             "reasons_accepted": [], "reasons_blocked": [],
         }
+        self.ai_snr_sniper_state: Dict[str, Any] = {
+            "strategy_name": "AI PRECISION SNR SNIPER (H1·H4·D1)",
+            "signal": "NONE", "direction": "NONE", "stage": "SCANNING", "score": 0,
+            "in_zone": False, "active_zone_label": "--", "active_zone_tf": "",
+            "nearest_res": "--", "nearest_sup": "--", "rejection_type": "MENUNGGU",
+            "of_tags": [], "hud_summary": "SCAN H1/H4/D1", "detail": "Memantau zon SNR H1, H4, D1...",
+            "reasons_accepted": [], "reasons_blocked": [],
+        }
         self.precision_panel: Dict[str, Any] = {
             "h1_bias": "NEUTRAL", "m15_liquidity": "NONE", "m5_structure": "NONE",
             "bookmap": "NONE", "footprint": "NEUTRAL DELTA", "cvd": "FLAT", "dom": "BALANCED",
@@ -8728,7 +8736,7 @@ class OrderFlowEngine:
                 m15_closed=m15_closed,
                 m5_closed=m5_closed,
                 live_price=p,
-                snr_levels=getattr(self, "snr_levels", None),
+                snr_levels=getattr(self, "snr_valid_zones", None),
                 bookmap_intel=self.bookmap_intel,
                 footprint_intel=self.footprint_intel,
                 ofi_state=getattr(self, "ofi_state", None),
@@ -8822,6 +8830,89 @@ class OrderFlowEngine:
                         "_lbl_clean": True,
                     }
                     self.bookmap_signals.append(sop_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # v182.0 CHAMPION #14: AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1 + DEEP REJECTION WATCH)
+        try:
+            self.ai_snr_sniper_state = gold_champ_eng.evaluate_ai_precision_snr_sniper(
+                snr_valid_zones=getattr(self, "snr_valid_zones", None),
+                m5_closed=m5_closed,
+                m15_closed=m15_closed,
+                live_price=p,
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                utc_ts=now,
+            )
+            asn = self.ai_snr_sniper_state or {}
+            asn_act = str(asn.get("signal", "NONE") or "NONE").upper()
+            asn_zk = str(asn.get("zone_key", "") or "")
+            asn_ent = round(float(asn.get("entry", p) or p), 2)
+            asn_sl = round(float(asn.get("sl", 0.0) or 0.0), 2)
+            asn_tp1 = round(float(asn.get("tp1", 0.0) or 0.0), 2)
+            asn_tp2 = round(float(asn.get("tp2", 0.0) or 0.0), 2)
+            asn_tp3 = round(float(asn.get("tp3", 0.0) or 0.0), 2)
+            if asn_act in ("BUY", "SELL") and asn_sl > 100.0 and asn_tp2 > 100.0 and asn_zk:
+                asn_hist = [
+                    s for s in self.bookmap_signals
+                    if (str(s.get("id", "")).startswith("aisnr_") or str(s.get("module_tier", "")).upper() == "AI_PRECISION_SNR")
+                ]
+                has_open_asn = any(
+                    (not s.get("is_closed")) and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    for s in asn_hist
+                )
+                zone_cd_map = getattr(self, "_ai_snr_zone_cd", None)
+                if not isinstance(zone_cd_map, dict):
+                    zone_cd_map = {}
+                    self._ai_snr_zone_cd = zone_cd_map
+                last_z_ts = float(zone_cd_map.get(asn_zk, 0.0) or 0.0)
+                last_any_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in asn_hist] + [last_z_ts])
+                # Cooldown 60 minit per zon (dan minimum 30 minit antara signal AI Precision SNR)
+                if (not has_open_asn) and (now - last_z_ts >= 3600.0) and (now - last_any_ts >= 1800.0):
+                    zone_cd_map[asn_zk] = now
+                    asn_risk = max(3.0, abs(asn_ent - asn_sl))
+                    asn_sl_pips = round(float(asn.get("sl_pips", asn_risk * 10.0) or (asn_risk * 10.0)), 1)
+                    asn_s = 1.0 if asn_act == "BUY" else -1.0
+                    asn_sc = int(asn.get("score", 92) or 92)
+                    asn_tf = str(asn.get("active_zone_tf") or "H1")
+                    asn_lbl = str(asn.get("active_zone_label") or "SNR ZONE")
+                    asn_rej = str(asn.get("rejection_type") or "REJECTION")
+                    asn_of = " ".join(asn.get("of_tags") or []) or "OF✓"
+                    asn_sig = {
+                        "id": f"aisnr_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🧠 [AI PRECISION SNR] {asn_lbl} • {asn_rej} ({asn_sc}/100)",
+                        "trigger": f"IN ZONE {asn_lbl} + {asn_rej} + {asn_of} • SL {int(asn_sl_pips)}p • 50% @ TP1 + BE",
+                        "direction": asn_act,
+                        "price": asn_ent,
+                        "sl": asn_sl,
+                        "initial_sl": asn_sl,
+                        "sl_pips": asn_sl_pips,
+                        "tp1": asn_tp1,
+                        "tp2": asn_tp2,
+                        "tp3": asn_tp3,
+                        "tp4": round(asn_ent + asn_s * asn_risk * 3.8, 2),
+                        "tp5": round(asn_ent + asn_s * asn_risk * 4.8, 2),
+                        "zone": f"AI SNR {asn_tf} | {asn_lbl}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if asn_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🧠 [AI SNR {asn_tf} {asn_act}]",
+                        "module_tier": "AI_PRECISION_SNR",
+                        "confidence": asn_sc,
+                        "rr_ratio": float(asn.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": f"AI PRECISION SNR SNIPER ({asn_tf})",
+                        "invalidation_conditions": str(asn.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": str(asn.get("cashflow_plan", "") or ""),
+                        "is_swing": False,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(asn_sig)
                     if len(self.bookmap_signals) > 500:
                         self.bookmap_signals.pop(0)
         except Exception:
@@ -9241,11 +9332,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -9525,8 +9616,8 @@ class OrderFlowEngine:
             return ("SNIPER S++" in t_str) or str(sig.get("id", "")).startswith("snp_")
         if filter_mode == "A_PLUS":
             if m_tier:
-                return m_tier in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+", "SOP_GRINGGO_MTF")
-            return ("SNIPER S++" in t_str) or ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str) or ("SOP GRINGGO MTF" in t_str)
+                return m_tier in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR")
+            return ("SNIPER S++" in t_str) or ("5-MODUL" in t_str) or ("S+]" in t_str) or ("KONFLUENS A+" in t_str) or ("BOOKMAP ZON A+" in t_str) or ("SOP GRINGGO MTF" in t_str) or ("AI PRECISION SNR" in t_str)
         return True
 
     def _process_auto_trade_signals(self, p: float, now: float):
@@ -10441,6 +10532,7 @@ class OrderFlowEngine:
             "orb_9am_myt_state": getattr(self, "orb_9am_myt_state", {}),
             "stoch_ema_h1_state": getattr(self, "stoch_ema_h1_state", {}),
             "sop_gringgo_mtf_state": getattr(self, "sop_gringgo_mtf_state", {}),
+            "ai_snr_sniper_state": getattr(self, "ai_snr_sniper_state", {}),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
             "data_feed_badge": (
