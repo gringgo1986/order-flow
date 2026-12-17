@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=179.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=180.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -804,22 +804,21 @@
                   <span id="newsWeekCountBadge" style="background:rgba(239,68,68,0.18); border:1px solid rgba(239,68,68,0.45); color:#fca5a5; padding:2px 8px; border-radius:4px; font-size:10px; font-weight:800; font-family:var(--font-mono);">0 Acara</span>
                 </div>
               </div>
-              <div style="overflow-x:auto; border:1px solid #1e293b; border-radius:7px; background:#090d16;">
-                <table style="width:100%; border-collapse:collapse; font-size:11px; text-align:left; min-width:860px;">
-                  <thead>
-                    <tr style="background:#0f172a; border-bottom:1px solid #334155; color:#94a3b8; font-size:9.8px; text-transform:uppercase;">
-                      <th style="padding:7px 9px;">Tarikh &amp; MYT</th>
-                      <th style="padding:7px 9px;">Tajuk Berita USD</th>
-                      <th style="padding:7px 7px; text-align:center;">Prev</th>
-                      <th style="padding:7px 7px; text-align:center;">Forecast</th>
-                      <th style="padding:7px 9px;">Jangkaan (Priced-In)</th>
-                      <th style="padding:7px 9px;">Audit Gerakan (60m)</th>
-                      <th style="padding:7px 9px;">Panduan Actual (2-Baris)</th>
-                      <th style="padding:7px 9px; text-align:right;">Status</th>
+              <div style="max-height:310px; overflow-y:auto; overflow-x:auto; border:1px solid #1e293b; border-radius:6px; background:#070b14;">
+                <table style="width:100%; border-collapse:collapse; font-size:11px; text-align:left; min-width:820px; font-variant-numeric:tabular-nums;">
+                  <thead style="position:sticky; top:0; z-index:4;">
+                    <tr style="background:#0c1322; border-bottom:1px solid #334155; color:#64748b; font-family:var(--font-mono); font-size:9.3px; letter-spacing:0.5px; text-transform:uppercase;">
+                      <th style="padding:6px 8px; width:76px;">Masa MYT</th>
+                      <th style="padding:6px 8px;">Acara Makro USD</th>
+                      <th style="padding:6px 8px; text-align:right; width:64px;">Prev</th>
+                      <th style="padding:6px 8px; text-align:right; width:64px;">Fcst</th>
+                      <th style="padding:6px 8px; text-align:right; width:68px;">Actual</th>
+                      <th style="padding:6px 10px; width:210px;">Impak XAUUSD (60m)</th>
+                      <th style="padding:6px 10px; text-align:right; width:175px;">Reaksi / Trigger</th>
                     </tr>
                   </thead>
                   <tbody id="newsTableBody">
-                    <tr><td colspan="8" style="text-align:center; padding:18px; color:#94a3b8;">Memuatkan jadual rasmi Forex Factory...</td></tr>
+                    <tr><td colspan="7" style="text-align:center; padding:18px; color:#64748b; font-family:var(--font-mono);">Memuatkan jadual rasmi Forex Factory...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1166,10 +1165,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=179.0"></script>
-  <script src="/static/js/footprint.js?v=179.0"></script>
-  <script src="/static/js/dom.js?v=179.0"></script>
-  <script src="/static/js/app.js?v=179.0"></script>
+  <script src="/static/js/bookmap.js?v=180.0"></script>
+  <script src="/static/js/footprint.js?v=180.0"></script>
+  <script src="/static/js/dom.js?v=180.0"></script>
+  <script src="/static/js/app.js?v=180.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
