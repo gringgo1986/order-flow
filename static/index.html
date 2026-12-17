@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=183.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=184.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -900,20 +900,55 @@
               </div>
             </div>
 
-            <!-- 8-Factor Micro Score Strip -->
+            <!-- TIER 1B (v184.0): Active Zone Watchlist Strip (SNR H1/H4/D1 + SWING D1/H4 Side-by-Side — Always Visible!) -->
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:7px;">
+              <!-- Left: SNR H1/H4/D1 Sniper Card -->
+              <div id="precSnrSniperCard" style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #38bdf8; border-radius:4px; padding:6px 10px; display:flex; flex-direction:column; gap:4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <div style="display:flex; align-items:center; gap:7px;">
+                    <span style="font-size:9.3px; font-weight:900; color:#38bdf8; letter-spacing:0.6px;">SNR SNIPER (H1 · H4 · D1)</span>
+                    <span id="precSnrSniperBadge" style="padding:1px 6px; border-radius:3px; font-size:9.3px; font-weight:900; background:#1e293b; color:#e2e8f0;">SCAN</span>
+                    <span id="precSnrSniperScore" style="font-size:9.3px; font-weight:900; color:#f59e0b;">0/100</span>
+                  </div>
+                  <div id="precSnrSniperRej" style="font-size:8.8px; color:#94a3b8;">Rejection: MENUNGGU</div>
+                </div>
+                <div id="precSnrSniperZone" style="font-size:9.3px; font-weight:800; color:#facc15; border-top:1px solid #1e293b; padding-top:4px;">RES: -- | SUP: --</div>
+                <div id="precSnrSniperDetail" style="font-size:8.8px; color:#64748b;">Memantau harga masuk zon SNR H1, H4, dan D1...</div>
+              </div>
+
+              <!-- Right: Swing Desk Card (D1/H4 -> H1) -->
+              <div id="precSwingCard" style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #f59e0b; border-radius:4px; padding:6px 10px; display:flex; flex-direction:column; gap:4px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
+                  <div style="display:flex; align-items:center; gap:7px;">
+                    <span style="font-size:9.3px; font-weight:900; color:#f59e0b; letter-spacing:0.6px;">SWING DESK (D1/H4 → H1)</span>
+                    <span id="precSwingBadge" style="padding:1px 6px; border-radius:3px; font-size:9.3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span>
+                    <span id="precSwingStageTxt" style="font-size:9px; font-weight:800; color:#38bdf8;">SCANNING</span>
+                    <span id="precSwingScoreTxt" style="font-size:9.3px; font-weight:900; color:#f59e0b;">0/100</span>
+                  </div>
+                  <div id="precSwingMacroTxt" style="font-size:8.6px; color:#94a3b8;">D1: -- | H4: --</div>
+                </div>
+                <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; font-size:8.8px; border-top:1px solid #1e293b; padding-top:4px; color:#94a3b8;">
+                  <div><span style="color:#64748b;">ZON:</span> <span id="precSwingZonePat" style="color:#cbd5e1;">--</span></div>
+                  <div><span style="color:#64748b;">PELAN:</span> <span id="precSwingPlanTxt" style="color:#10b981;">--</span></div>
+                  <div><span style="color:#64748b;">2YR:</span> <span id="precSwingBtTxt" style="color:#cbd5e1;">--</span></div>
+                </div>
+                <div id="precSwingReasonLine" style="font-size:8.6px; color:#64748b;">Memantau trend makro D1/H4 + zon nilai H4...</div>
+              </div>
+            </div>
+
+            <!-- TIER 2: 8-Factor Score Strip + Confirmed vs Blocking Gates -->
             <div id="precScoreGrid" style="display:grid; grid-template-columns:repeat(8, minmax(90px, 1fr)); gap:5px; font-size:9px; overflow-x:auto;">
               <!-- Populated live by app.js -->
             </div>
 
-            <!-- Compact Pass / Blocked Gate Log -->
             <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
-              <div style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #10b981; border-radius:4px; padding:6px 10px; max-height:84px; overflow-y:auto;">
+              <div style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #10b981; border-radius:4px; padding:6px 10px; max-height:80px; overflow-y:auto;">
                 <div style="color:#10b981; font-weight:900; font-size:8.8px; letter-spacing:0.6px; margin-bottom:3px;">CONFIRMED CONFLUENCES</div>
                 <ul id="precAcceptedList" style="margin:0; padding-left:14px; color:#cbd5e1; font-size:9.3px; line-height:1.4;">
                   <li style="color:#64748b;">Menunggu data pasaran...</li>
                 </ul>
               </div>
-              <div style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #f43f5e; border-radius:4px; padding:6px 10px; max-height:84px; overflow-y:auto;">
+              <div style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #f43f5e; border-radius:4px; padding:6px 10px; max-height:80px; overflow-y:auto;">
                 <div style="color:#f43f5e; font-weight:900; font-size:8.8px; letter-spacing:0.6px; margin-bottom:3px;">ACTIVE BLOCKING GATES</div>
                 <ul id="precRejectedList" style="margin:0; padding-left:14px; color:#fda4af; font-size:9.3px; line-height:1.4;">
                   <li style="color:#64748b;">Tiada sekatan aktif...</li>
@@ -921,30 +956,11 @@
               </div>
             </div>
 
-            <!-- Compact Swing Desk Strip (D1/H4 -> H1) -->
-            <div id="precSwingCard" style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #f59e0b; border-radius:4px; padding:6px 10px; display:flex; flex-direction:column; gap:4px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span style="font-size:9.3px; font-weight:900; color:#f59e0b; letter-spacing:0.6px;">SWING DESK (D1/H4 → H1)</span>
-                  <span id="precSwingBadge" style="padding:1px 6px; border-radius:3px; font-size:9.5px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span>
-                  <span id="precSwingStageTxt" style="font-size:9.3px; font-weight:800; color:#38bdf8;">SCANNING</span>
-                  <span id="precSwingScoreTxt" style="font-size:9.5px; font-weight:900; color:#f59e0b;">0/100</span>
-                </div>
-                <div id="precSwingMacroTxt" style="font-size:9px; color:#94a3b8;">D1: -- | H4: -- | EMA50/200: --/-- | ATR: --</div>
-              </div>
-              <div style="display:grid; grid-template-columns:repeat(3, minmax(180px, 1fr)); gap:6px; font-size:9px; border-top:1px solid #1e293b; padding-top:4px; color:#94a3b8;">
-                <div><span style="color:#64748b;">ZON HTF:</span> <span id="precSwingZonePat" style="color:#cbd5e1;">--</span></div>
-                <div><span style="color:#64748b;">PELAN:</span> <span id="precSwingPlanTxt" style="color:#10b981;">--</span></div>
-                <div><span style="color:#64748b;">2YR BT:</span> <span id="precSwingBtTxt" style="color:#cbd5e1;">--</span></div>
-              </div>
-              <div id="precSwingReasonLine" style="font-size:8.8px; color:#64748b; border-top:1px dashed rgba(51,65,85,0.45); padding-top:3px;">Memantau trend makro D1/H4 + zon nilai H4...</div>
-            </div>
-
-            <!-- Collapsible 1-Row-Per-Engine Institutional Telemetry Matrix -->
+            <!-- TIER 3 (Collapsible Expert Mode): 8-Engine Quantitative Telemetry Matrix -->
             <details style="background:#070b14; border:1px solid #1e293b; border-radius:4px; padding:5px 9px;">
-              <summary style="cursor:pointer; font-size:9.5px; font-weight:900; color:#38bdf8; letter-spacing:0.6px; list-style:none; display:flex; justify-content:space-between; align-items:center;">
-                <span>MATRIKS TELEMETRI KUANTITATIF (9 MODUL)</span>
-                <span style="font-size:8.8px; color:#64748b;">SNR H1/H4/D1 · REGIME · OFI · ABSORPTION · VWAP · BREAKOUT · SWEEP · NEWS · RISK</span>
+              <summary style="cursor:pointer; font-size:9.3px; font-weight:900; color:#94a3b8; letter-spacing:0.6px; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+                <span>BUTIRAN TEKNIKAL PAKAR (8 ENJIN · KLIK UNTUK BUKA)</span>
+                <span style="font-size:8.6px; color:#64748b;">REGIME · OFI · ABSORPTION · VWAP · BREAKOUT · SWEEP · NEWS · RISK</span>
               </summary>
               <div style="margin-top:6px; overflow-x:auto;">
                 <table style="width:100%; border-collapse:collapse; font-size:9.2px; text-align:left; min-width:760px;">
@@ -957,12 +973,6 @@
                     </tr>
                   </thead>
                   <tbody>
-                    <tr id="precSnrSniperCard" style="border-bottom:1px solid #1e293b; background:rgba(56,189,248,0.04);">
-                      <td style="padding:5px 7px; color:#38bdf8; font-weight:900;">SNR H1/H4/D1</td>
-                      <td style="padding:5px 7px;"><span id="precSnrSniperBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">SCAN</span> <span id="precSnrSniperScore" style="color:#f59e0b; font-weight:800;">0/100</span></td>
-                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precSnrSniperZone">RES: -- | SUP: --</div><div id="precSnrSniperRej" style="color:#64748b; font-size:8.6px;">Rejection: MENUNGGU</div></td>
-                      <td style="padding:5px 7px; color:#94a3b8; font-size:8.8px;"><div id="precSnrSniperDetail">Memantau harga masuk zon SNR H1, H4, dan D1...</div></td>
-                    </tr>
                     <tr id="precRegimeCard" style="border-bottom:1px solid #1e293b;">
                       <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">MARKET REGIME</td>
                       <td style="padding:5px 7px;"><span id="precRegimeBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">INIT</span></td>
@@ -1068,10 +1078,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=183.0"></script>
-  <script src="/static/js/footprint.js?v=183.0"></script>
-  <script src="/static/js/dom.js?v=183.0"></script>
-  <script src="/static/js/app.js?v=183.0"></script>
+  <script src="/static/js/bookmap.js?v=184.0"></script>
+  <script src="/static/js/footprint.js?v=184.0"></script>
+  <script src="/static/js/dom.js?v=184.0"></script>
+  <script src="/static/js/app.js?v=184.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
