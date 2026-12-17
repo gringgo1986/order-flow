@@ -66,15 +66,15 @@ class App {
         return isSwg;
       }
       if (mode === 'AI_PRECISION') {
-        if (tier) return tier === 'AI_PRECISION_A+' || tier === 'AI_PRECISION_A';
-        return t.includes('AI PRECISION') || idStr.startsWith('aip_');
+        if (tier) return tier === 'AI_PRECISION_A+' || tier === 'AI_PRECISION_A' || tier === 'AI_PRECISION_SNR';
+        return t.includes('AI PRECISION') || idStr.startsWith('aip_') || idStr.startsWith('aisnr_');
       }
       if (mode === 'SNIPER') {
-        if (tier) return tier === 'SNIPER_S++' || tier === 'AI_PRECISION_A+';
-        return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || idStr.startsWith('snp_') || idStr.startsWith('aip_');
+        if (tier) return tier === 'SNIPER_S++' || tier === 'AI_PRECISION_A+' || tier === 'AI_PRECISION_SNR';
+        return t.includes('SNIPER S++') || t.includes('AI PRECISION A+') || t.includes('AI PRECISION SNR') || idStr.startsWith('snp_') || idStr.startsWith('aip_') || idStr.startsWith('aisnr_');
       }
       if (isSwg) return true;
-      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
+      if (tier) return ['SNIPER_S++', 'AI_PRECISION_A+', 'AI_PRECISION_A', 'AI_PRECISION_SNR', 'SWING_H4_H1', 'CTA_SQUEEZE_H1', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'NY_SILVER_BULLET', 'DOJI_ORIGIN_A+', '5MOD_S+', 'KONFLUENS_A+', 'BOOKMAP_A+'].includes(tier);
       return t.includes('SNIPER S++') || t.includes('AI PRECISION') || t.includes('[SWING') || t.includes('[CTA SQUEEZE') || t.includes('[WEEKLY PWH') || t.includes('[PDH/PDL') || t.includes('[ASIAN BOX') || t.includes('[ORB 9 PAGI') || t.includes('[SND RBR') || t.includes('[SND DBD') || t.includes('[MARUBOZU') || t.includes('[MA FRACTAL') || t.includes('[VP ESCAPE') || t.includes('[STOCH-EMA') || t.includes('[SOP GRINGGO') || t.includes('[NY SILVER') || t.includes('[DOJI M15') || t.includes('5-MODUL') || t.includes('S+]') || t.includes('KONFLUENS A+') || t.includes('BOOKMAP ZON A+');
     };
     this._tfCandleCache = {};
@@ -3020,6 +3020,22 @@ class App {
       confBarEl.style.background = cVal >= 80 ? '#10b981' : (cVal >= 55 ? '#f59e0b' : (cVal >= 35 ? '#38bdf8' : '#475569'));
     }
 
+    // v182.0 Update AI Precision SNR Sniper (H1/H4/D1) row in Quant Telemetry Matrix
+    const asn = s.ai_snr_sniper_state || null;
+    if (asn) {
+      const asnSig = String(asn.signal || 'NONE').toUpperCase();
+      const asnStg = String(asn.stage || 'SCANNING').toUpperCase();
+      const badgeTxt = (asnSig === 'BUY' || asnSig === 'SELL') ? `${asnSig} SAH` : (asn.in_zone ? 'IN ZONE' : 'SCAN');
+      const badgeCol = asnSig === 'BUY' ? '#10b981' : (asnSig === 'SELL' ? '#f43f5e' : (asn.in_zone ? '#f59e0b' : '#94a3b8'));
+      const bEl = document.getElementById('precSnrSniperBadge');
+      if (bEl) { bEl.textContent = badgeTxt; bEl.style.color = badgeCol; }
+      setEl('precSnrSniperScore', `${asn.score || 0}/100`, (asn.score || 0) >= 88 ? '#10b981' : '#f59e0b');
+      const zTxt = asn.in_zone ? `AKTIF: ${asn.active_zone_label || '--'}` : `RES: ${asn.nearest_res || '--'} | SUP: ${asn.nearest_sup || '--'}`;
+      setEl('precSnrSniperZone', zTxt, asn.in_zone ? '#facc15' : '#cbd5e1');
+      setEl('precSnrSniperRej', `Rejection: ${asn.rejection_type || 'MENUNGGU'} | OF: ${(asn.of_tags || []).join(' ') || '0/3'}`, asnStg.includes('CONFIRMED') ? '#10b981' : '#94a3b8');
+      setEl('precSnrSniperDetail', asn.detail || 'Memantau zon SNR H1, H4, dan D1...', asnStg.includes('BROKEN') ? '#f43f5e' : '#94a3b8');
+    }
+
     // Engine 9 additional explicit fields + v148.0 Session Quality Note & Engine 11 Validation Lazy-Loader
     setEl('precActiveStratTxt', `STRAT: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
     const dq = String(pp.data_quality || 'LIVE VERIFIED');
@@ -3376,6 +3392,19 @@ class App {
       const sopWrap = document.getElementById('hudSopMtfWrap');
       if (sopWrap) {
         sopWrap.title = `SOP GRINGGO MTF (${sop.score || 0}/100)\nL1: ${sop.l1_detail || '-'}\nL2: ${sop.l2_detail || '-'}\nL3: ${sop.l3_detail || '-'}\nL4: ${sop.l4_detail || '-'}`;
+      }
+    }
+
+    const asnHud = s.ai_snr_sniper_state || null;
+    if (asnHud) {
+      const aSig = String(asnHud.signal || 'NONE').toUpperCase();
+      let aCol = asnHud.in_zone ? '#facc15' : '#94a3b8';
+      if (aSig === 'BUY') aCol = '#00e676';
+      else if (aSig === 'SELL') aCol = '#ff5252';
+      setHud('hudAiSnrSniper', String(asnHud.hud_summary || 'SCAN H1/H4/D1'), aCol);
+      const aWrap = document.getElementById('hudAiSnrSniperWrap');
+      if (aWrap) {
+        aWrap.title = `AI PRECISION SNR SNIPER (${asnHud.score || 0}/100)\n${asnHud.detail || ''}\nRES: ${asnHud.nearest_res || '--'}\nSUP: ${asnHud.nearest_sup || '--'}`;
       }
     }
 
@@ -6573,8 +6602,8 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
       idStrCf.startsWith('asb_') || idStrCf.startsWith('snd_') || idStrCf.startsWith('mob_') ||
       idStrCf.startsWith('maf1_') || idStrCf.startsWith('maf4_') || idStrCf.startsWith('vpe1_') ||
-      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('ste1_') || idStrCf.startsWith('sopmtf_') || idStrCf.startsWith('aip_') ||
-      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('ste1_') || idStrCf.startsWith('sopmtf_') || idStrCf.startsWith('aisnr_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'AI_PRECISION_SNR', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
     );
     const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
     const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
