@@ -3012,11 +3012,19 @@ class App {
       }
     }
 
+    // v181.0 Update Confluence Visual Meter Bar (#precConfBarFill)
+    const confBarEl = document.getElementById('precConfBarFill');
+    if (confBarEl) {
+      const cVal = Math.max(0, Math.min(100, Number(pp.confidence || 0)));
+      confBarEl.style.width = `${cVal}%`;
+      confBarEl.style.background = cVal >= 80 ? '#10b981' : (cVal >= 55 ? '#f59e0b' : (cVal >= 35 ? '#38bdf8' : '#475569'));
+    }
+
     // Engine 9 additional explicit fields + v148.0 Session Quality Note & Engine 11 Validation Lazy-Loader
-    setEl('precActiveStratTxt', `Strategi Aktif: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
+    setEl('precActiveStratTxt', `STRAT: ${pp.active_strategy_name || 'HYBRID PRECISION'}`, '#38bdf8');
     const dq = String(pp.data_quality || 'LIVE VERIFIED');
-    const sessNote = pp.session_quality_note ? ` • ${pp.session_quality_note}` : '';
-    setEl('precDataQualTxt', `Kualiti Data: ${dq}${sessNote}`, dq.includes('UNAVAILABLE') ? '#f87171' : '#34d399');
+    const sessNote = pp.session_quality_note ? ` · ${pp.session_quality_note}` : '';
+    setEl('precDataQualTxt', `DATA: ${dq}${sessNote}`, dq.includes('UNAVAILABLE') ? '#f43f5e' : '#10b981');
     if (!this._e11ReportLoaded) {
       const paneP = document.getElementById('tabPanePrecision');
       if (paneP && paneP.style.display !== 'none') {
@@ -3037,7 +3045,7 @@ class App {
               const netCol = Number(m.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
               const nyCol = Number(ny.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
               const lonCol = Number(lon.net_pips || 0) >= 0 ? '#34d399' : '#f87171';
-              const medal = idx === 0 ? '🏆 ' : `${idx + 1}. `;
+              const medal = `#${idx + 1} `;
               return `<tr style="border-bottom:1px solid rgba(30,41,59,0.65); ${idx === 0 ? 'background:rgba(16,185,129,0.08); font-weight:800;' : ''}">
                 <td style="text-align:left; padding:4px 6px; color:${idx === 0 ? '#34d399' : '#e2e8f0'};">${medal}${row.strategy}</td>
                 <td style="padding:4px 6px;">${m.trades || 0}</td>
@@ -3063,23 +3071,23 @@ class App {
     // ENGINE 8 Exact 100-Point Scoring Breakdown (15+15+10+15+15+15+10+5 = 100)
     const bd = pp.breakdown || {};
     const scoreItems = [
-      ['Regime & H1', bd.regime_h1_trend ?? bd.h1_trend ?? 0, 15],
-      ['Breakout / MSS', bd.breakout_mss ?? bd.m5_mss ?? 0, 15],
-      ['VWAP & EMA', bd.vwap_ema ?? 0, 10],
-      ['OFI (Book)', bd.ofi ?? 0, 15],
-      ['Footprint/CVD', bd.footprint_cvd ?? bd.footprint_delta ?? 0, 15],
-      ['Bookmap Abs', bd.bookmap_absorption ?? bd.bookmap ?? 0, 15],
-      ['Sweep / Retest', bd.sweep_retest ?? bd.m15_liquidity ?? 0, 10],
-      ['News/Spread', bd.news_spread_vol ?? bd.market_conditions ?? 0, 5],
+      ['REGIME/H1', bd.regime_h1_trend ?? bd.h1_trend ?? 0, 15],
+      ['BRK / MSS', bd.breakout_mss ?? bd.m5_mss ?? 0, 15],
+      ['VWAP/EMA', bd.vwap_ema ?? 0, 10],
+      ['OFI BOOK', bd.ofi ?? 0, 15],
+      ['FP / CVD', bd.footprint_cvd ?? bd.footprint_delta ?? 0, 15],
+      ['BM ABSORB', bd.bookmap_absorption ?? bd.bookmap ?? 0, 15],
+      ['SWP/RET', bd.sweep_retest ?? bd.m15_liquidity ?? 0, 10],
+      ['NEWS/SPD', bd.news_spread_vol ?? bd.market_conditions ?? 0, 5],
     ];
     const gridEl = document.getElementById('precScoreGrid');
     if (gridEl) {
       gridEl.innerHTML = scoreItems.map(([lbl, v, mx]) => {
         const pct = Math.min(100, Math.round((v / mx) * 100));
-        const barCol = pct >= 70 ? '#34d399' : (pct >= 40 ? '#fbbf24' : '#64748b');
-        return `<div style="background:#0b1120; border:1px solid #1e293b; border-radius:6px; padding:6px 8px;">
-          <div style="display:flex; justify-content:space-between; color:#94a3b8; margin-bottom:4px;"><span>${lbl}</span><strong style="color:${barCol};">${v}/${mx}</strong></div>
-          <div style="height:4px; background:#1e293b; border-radius:2px; overflow:hidden;"><div style="width:${pct}%; height:100%; background:${barCol};"></div></div>
+        const barCol = pct >= 70 ? '#10b981' : (pct >= 40 ? '#f59e0b' : '#475569');
+        return `<div style="background:#070b14; border:1px solid #1e293b; border-radius:4px; padding:4px 7px;">
+          <div style="display:flex; justify-content:space-between; color:#64748b; margin-bottom:3px; font-size:8.4px; letter-spacing:0.3px;"><span>${lbl}</span><strong style="color:${barCol};">${v}/${mx}</strong></div>
+          <div style="height:3px; background:#1e293b; border-radius:2px; overflow:hidden;"><div style="width:${pct}%; height:100%; background:${barCol};"></div></div>
         </div>`;
       }).join('');
     }
