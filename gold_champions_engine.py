@@ -2870,3 +2870,304 @@ def evaluate_sop_gringgo_mtf(
         out["stage"] = "SOP_READY_WAIT_OF" if (l1_ok and l2_ok and not l3_ok) else "SCANNING"
         out["hud_summary"] = f"H1{t1} M15{t2} M5-OF{t3} ({of_hits}/3)"
     return out
+
+
+# ─── CHAMPION #14 (v182.0): AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1 + DEEP REJECTION WATCH) ───
+
+def evaluate_ai_precision_snr_sniper(
+    snr_valid_zones: Optional[List[Dict[str, Any]]],
+    m5_closed: List[Dict[str, Any]],
+    m15_closed: List[Dict[str, Any]],
+    live_price: float,
+    bookmap_intel: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    utc_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v182.0 AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1):
+      Fasa 1: Petakan zon SNR sah dari H1, H4, dan D1 dengan julat zon dinamik [zone_low, zone_high].
+      Fasa 2: Apabila harga masuk zon, aktifkan pemantauan terperinci (IN_ZONE_WATCH) untuk Pin Bar /
+              Wick Rejection (>=40%) / Engulfing pada M5 & M15 + Order Flow (BM/FP/DOM).
+      Fasa 3: Hanya keluarkan signal BUY/SELL selepas rejection disahkan dan zon TIDAK ditembusi.
+    """
+    now = float(utc_ts if utc_ts is not None else time.time())
+    p = round(float(live_price or 0.0), 2)
+    out: Dict[str, Any] = {
+        "strategy_name": "AI PRECISION SNR SNIPER (H1·H4·D1)",
+        "signal": "NONE",
+        "direction": "NONE",
+        "stage": "SCANNING",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "zone_key": "",
+        "in_zone": False,
+        "active_zone_label": "--",
+        "active_zone_tf": "",
+        "active_zone_low": 0.0,
+        "active_zone_high": 0.0,
+        "nearest_res": "--",
+        "nearest_sup": "--",
+        "rejection_type": "MENUNGGU",
+        "of_tags": [],
+        "hud_summary": "SCAN H1/H4/D1",
+        "detail": "Memantau zon SNR H1, H4, dan D1...",
+        "invalidation_rule": "",
+        "cashflow_plan": "",
+        "reasons_accepted": [],
+        "reasons_blocked": [],
+    }
+
+    if p <= 100.0 or (not m5_closed) or len(m5_closed) < 15 or (not m15_closed) or len(m15_closed) < 10:
+        out["reasons_blocked"].append("Data M5/M15 belum mencukupi untuk AI Precision SNR Sniper")
+        return out
+
+    # ── FASA 1: PETAKAN ZON SNR H1, H4, D1 ──
+    tf_half_width = {"H1": 1.80, "H4": 2.60, "H8": 3.00, "D1": 3.50}
+    tf_weight = {"D1": 3, "H4": 2, "H8": 2, "H1": 1}
+    zones: List[Dict[str, Any]] = []
+    if isinstance(snr_valid_zones, list):
+        for lv in snr_valid_zones:
+            try:
+                if lv.get("broken") or (lv.get("valid") is False):
+                    continue
+                lv_p = float(lv.get("price", 0.0) or 0.0)
+                if lv_p <= 100.0:
+                    continue
+                tf_raw = str(lv.get("tf", lv.get("timeframe", "")) or "").upper().strip()
+                tf_norm = "D1" if "D1" in tf_raw else ("H4" if "H4" in tf_raw else ("H8" if "H8" in tf_raw else ("H1" if "H1" in tf_raw else "")))
+                if not tf_norm:
+                    continue
+                role_raw = str(lv.get("role", lv.get("type", "")) or "").upper()
+                flip_k = str(lv.get("flip_kind", "") or "").upper()
+                if "SUP" in role_raw or "RBS" in role_raw or "RBS" in flip_k:
+                    role = "SUP"
+                    tag_role = "RBS" if ("RBS" in flip_k or "RBS" in role_raw) else "SUP"
+                elif "RES" in role_raw or "SBR" in role_raw or "SBR" in flip_k:
+                    role = "RES"
+                    tag_role = "SBR" if ("SBR" in flip_k or "SBR" in role_raw) else "RES"
+                else:
+                    continue
+                hw = tf_half_width.get(tf_norm, 2.0)
+                zones.append({
+                    "tf": tf_norm,
+                    "weight": tf_weight.get(tf_norm, 1),
+                    "role": role,
+                    "tag": f"{tf_norm} {tag_role}",
+                    "price": round(lv_p, 2),
+                    "low": round(lv_p - hw, 2),
+                    "high": round(lv_p + hw, 2),
+                    "touches": int(lv.get("touches", 0) or 0),
+                })
+            except Exception:
+                continue
+
+    if not zones:
+        out["detail"] = "Tiada zon SNR H1/H4/D1 aktif ditemui buat masa ini"
+        return out
+
+    # Jejak RES terdekat di atas & SUP terdekat di bawah untuk paparan telus
+    res_above = sorted([z for z in zones if z["role"] == "RES" and z["high"] >= p - 1.0], key=lambda z: abs(z["price"] - p))
+    sup_below = sorted([z for z in zones if z["role"] == "SUP" and z["low"] <= p + 1.0], key=lambda z: abs(z["price"] - p))
+    if res_above:
+        r0 = res_above[0]
+        out["nearest_res"] = f"{r0['tag']} ${r0['price']:.2f} (+{abs(r0['price'] - p) * 10:.0f}p)"
+    if sup_below:
+        s0 = sup_below[0]
+        out["nearest_sup"] = f"{s0['tag']} ${s0['price']:.2f} (-{abs(p - s0['price']) * 10:.0f}p)"
+
+    # ── FASA 2: SEMAK SAMA ADA HARGA MASUK ZON H1/H4/D1 ──
+    c5 = m5_closed[-1]
+    c5_prev = m5_closed[-2]
+    c15 = m15_closed[-1]
+    c15_prev = m15_closed[-2]
+    atr_m5 = max(1.0, _atr_series(m5_closed, 14)[-1])
+
+    c5_o, c5_h, c5_l, c5_c = float(c5["open"]), float(c5["high"]), float(c5["low"]), float(c5["close"])
+    c15_o, c15_h, c15_l, c15_c = float(c15["open"]), float(c15["high"]), float(c15["low"]), float(c15["close"])
+
+    touched_zones = []
+    for z in zones:
+        in_live = (z["low"] <= p <= z["high"])
+        in_c5 = (c5_l <= z["high"] and c5_h >= z["low"])
+        in_c15 = (c15_l <= z["high"] and c15_h >= z["low"])
+        if in_live or in_c5 or in_c15:
+            touched_zones.append(z)
+
+    if not touched_zones:
+        out["stage"] = "SCANNING"
+        out["hud_summary"] = f"SCAN (R:{res_above[0]['tf'] if res_above else '-'} S:{sup_below[0]['tf'] if sup_below else '-'})"
+        out["detail"] = f"Menunggu harga masuk zon | RES: {out['nearest_res']} | SUP: {out['nearest_sup']}"
+        return out
+
+    # Pilih zon paling kuat (D1 > H4 > H1) & paling dekat dengan harga semasa
+    touched_zones.sort(key=lambda z: (-z["weight"], abs(z["price"] - p)))
+    az = touched_zones[0]
+    sig_dir = "BUY" if az["role"] == "SUP" else "SELL"
+
+    out["in_zone"] = True
+    out["direction"] = sig_dir
+    out["active_zone_tf"] = az["tf"]
+    out["active_zone_low"] = az["low"]
+    out["active_zone_high"] = az["high"]
+    out["active_zone_label"] = f"{az['tag']} ${az['low']:.2f}–${az['high']:.2f}"
+    out["reasons_accepted"].append(f"Harga memasuki zon {out['active_zone_label']}")
+
+    # Saringan Anti-Breakout: jangan entry jika lilin M5/M15 tutup menembusi zon!
+    break_margin = max(0.80, atr_m5 * 0.45)
+    if sig_dir == "BUY" and (c5_c < az["low"] - break_margin or p < az["low"] - break_margin):
+        out["stage"] = "ZONE_BROKEN"
+        out["score"] = 20
+        out["rejection_type"] = "ZON DITEMBUSI (BATAL)"
+        out["hud_summary"] = f"{az['tf']} SUP BROKEN"
+        out["detail"] = f"Zon {out['active_zone_label']} ditembusi ke bawah — tiada entry BUY"
+        out["reasons_blocked"].append("Zon Support ditembusi (Breakout ke bawah)")
+        return out
+    if sig_dir == "SELL" and (c5_c > az["high"] + break_margin or p > az["high"] + break_margin):
+        out["stage"] = "ZONE_BROKEN"
+        out["score"] = 20
+        out["rejection_type"] = "ZON DITEMBUSI (BATAL)"
+        out["hud_summary"] = f"{az['tf']} RES BROKEN"
+        out["detail"] = f"Zon {out['active_zone_label']} ditembusi ke atas — tiada entry SELL"
+        out["reasons_blocked"].append("Zon Resistance ditembusi (Breakout ke atas)")
+        return out
+
+    # ── PENGESAHAN REJECTION TERPERINCI (M5 & M15) ──
+    def _check_candle_rejection(cur_b: Dict[str, Any], prev_b: Dict[str, Any], side: str, tf_name: str) -> str:
+        o, h, l, c = float(cur_b["open"]), float(cur_b["high"]), float(cur_b["low"]), float(cur_b["close"])
+        po, pc = float(prev_b["open"]), float(prev_b["close"])
+        rng = max(0.01, h - l)
+        body = abs(c - o)
+        lw = min(o, c) - l
+        uw = h - max(o, c)
+        if side == "BUY":
+            if (lw / rng >= 0.40) and (c >= l + rng * 0.55) and (l <= az["high"]):
+                return f"{tf_name} PIN BAR ({int(lw / rng * 100)}% WICK)"
+            if (c > o) and (pc < po) and (c >= po) and (body / rng >= 0.45):
+                return f"{tf_name} BULL ENGULFING"
+            if (c > o) and (body / rng >= 0.55) and (c > az["low"]) and (l <= az["high"]):
+                return f"{tf_name} STRONG BULL REJECT"
+        else:
+            if (uw / rng >= 0.40) and (c <= h - rng * 0.55) and (h >= az["low"]):
+                return f"{tf_name} PIN BAR ({int(uw / rng * 100)}% WICK)"
+            if (c < o) and (pc > po) and (c <= po) and (body / rng >= 0.45):
+                return f"{tf_name} BEAR ENGULFING"
+            if (c < o) and (body / rng >= 0.55) and (c < az["high"]) and (h >= az["low"]):
+                return f"{tf_name} STRONG BEAR REJECT"
+        return ""
+
+    rej_m15 = _check_candle_rejection(c15, c15_prev, sig_dir, "M15")
+    rej_m5 = _check_candle_rejection(c5, c5_prev, sig_dir, "M5")
+    rej_label = rej_m15 or rej_m5
+    rej_ok = bool(rej_label)
+
+    # ── PENGESAHAN ORDER FLOW DI ZON (BM / FP / DOM) ──
+    bm = bookmap_intel or {}
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    bid_oz = float(bm.get("dom_bid_oz", 0.0) or 0.0)
+    ask_oz = float(bm.get("dom_ask_oz", 0.0) or 0.0)
+    tot_oz = max(0.01, bid_oz + ask_oz)
+    bid_pct = (bid_oz / tot_oz) * 100.0 if (bid_oz + ask_oz) > 0 else 50.0
+    ask_pct = 100.0 - bid_pct
+    nb_wall = float(bm.get("nearest_bid_wall_lots", bm.get("bid_wall_lots", 0.0)) or 0.0)
+    na_wall = float(bm.get("nearest_ask_wall_lots", bm.get("ask_wall_lots", 0.0)) or 0.0)
+    bm_bias = str(bm.get("bias", bm.get("bookmap_bias", "")) or "").upper()
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    m5_d = _bar_delta(c5)
+
+    of_tags: List[str] = []
+    if sig_dir == "BUY":
+        if (nb_wall >= 15.0) or (bid_oz >= 18.0 and bid_oz > ask_oz) or ("BULL" in bm_bias or "BUY" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d > 0.15) or ("BUY" in ofi_st) or (m5_d > 0.0):
+            of_tags.append("FP✓")
+        if bid_pct >= 53.0:
+            of_tags.append("DOM✓")
+    else:
+        if (na_wall >= 15.0) or (ask_oz >= 18.0 and ask_oz > bid_oz) or ("BEAR" in bm_bias or "SELL" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d < -0.15) or ("SELL" in ofi_st) or (m5_d < 0.0):
+            of_tags.append("FP✓")
+        if ask_pct >= 53.0:
+            of_tags.append("DOM✓")
+
+    of_ok = len(of_tags) >= 2
+    out["of_tags"] = of_tags
+
+    # News & Spread Gate
+    np7 = news_protection or {}
+    news_ok = not bool(np7.get("news_blocked", False))
+    sp_val = float(spread or 0.50)
+    spread_ok = sp_val <= 0.85
+    risk_ok = news_ok and spread_ok
+
+    # Skor penuh 0-100: In Zone (30) + HTF Bonus (10) + Rejection Candle (30) + Order Flow (20) + Risk Safe (10)
+    htf_bonus = 10 if az["tf"] in ("D1", "H4", "H8") else 6
+    score = 30 + htf_bonus + (30 if rej_ok else 0) + (20 if len(of_tags) >= 2 else (10 if len(of_tags) == 1 else 0)) + (10 if risk_ok else 0)
+    out["score"] = min(100, int(score))
+    out["rejection_type"] = rej_label if rej_ok else "PANTAU REJECTION M5/M15"
+
+    if rej_ok:
+        out["reasons_accepted"].append(f"Rejection SAH: {rej_label}")
+    else:
+        out["reasons_blocked"].append("Harga dalam zon — menunggu Pin Bar / Engulfing Rejection M5/M15")
+
+    if of_ok:
+        out["reasons_accepted"].append(f"Order Flow Zon SAH ({' '.join(of_tags)})")
+    else:
+        out["reasons_blocked"].append(f"Menunggu ≥2/3 Order Flow sokong pantulan ({' '.join(of_tags) if of_tags else '0/3'})")
+
+    if not risk_ok:
+        out["reasons_blocked"].append("News Blackout aktif" if not news_ok else f"Spread tinggi (${sp_val:.2f})")
+
+    # Kira SL ketat di luar zon SNR (45–95 pips) + TP1 1.0R / TP2 2.0R / TP3 3.0R
+    if sig_dir == "BUY":
+        raw_sl_d = max(p - (az["low"] - max(1.2, atr_m5 * 0.5)), 4.5)
+        sl_d = round(min(9.5, max(4.5, raw_sl_d)), 2)
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.0, 2)
+        tp3 = round(p + sl_d * 3.0, 2)
+        inv = f"Batal jika M15 tutup di bawah zon {az['tag']} (${az['low']:.2f}) atau SL ${sl:.2f}"
+    else:
+        raw_sl_d = max((az["high"] + max(1.2, atr_m5 * 0.5)) - p, 4.5)
+        sl_d = round(min(9.5, max(4.5, raw_sl_d)), 2)
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.0, 2)
+        tp3 = round(p - sl_d * 3.0, 2)
+        inv = f"Batal jika M15 tutup di atas zon {az['tag']} (${az['high']:.2f}) atau SL ${sl:.2f}"
+
+    out.update({
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "zone_key": f"AISNR_{az['tf']}_{az['role']}_{int(round(az['price']))}",
+        "invalidation_rule": inv,
+        "cashflow_plan": f"Tutup 50% @ TP1 (${tp1:.2f} / +1.0R) → BE +5p → 50% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
+    })
+
+    if rej_ok and of_ok and risk_ok and out["score"] >= 88:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_REJECTION_{sig_dir}"
+        out["hud_summary"] = f"⚡ {az['tf']} {sig_dir} ({rej_label.split(' ')[0]} {out['score']})"
+        out["detail"] = f"REJECTION SAH di {out['active_zone_label']} | {rej_label} + {' '.join(of_tags)}"
+    else:
+        out["stage"] = "IN_ZONE_WATCH"
+        out["hud_summary"] = f"IN {az['tag']} • PANTAU REJ"
+        out["detail"] = f"IN ZONE {out['active_zone_label']} — Pantau Rejection M5/M15 ({' '.join(of_tags) if of_tags else 'OF 0/3'})"
+    return out
