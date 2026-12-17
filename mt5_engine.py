@@ -7886,14 +7886,10 @@ class OrderFlowEngine:
                 now_ts=now,
             )
             dj_st = self.doji_origin_state or {}
-            dj_act = str(dj_st.get("signal", "WAIT") or "WAIT").upper()
-            dj_ent = round(float(dj_st.get("entry", p) or p), 2)
-            dj_sl = round(float(dj_st.get("sl", 0.0) or 0.0), 2)
-            dj_tp1 = round(float(dj_st.get("tp1", 0.0) or 0.0), 2)
-            dj_tp2 = round(float(dj_st.get("tp2", 0.0) or 0.0), 2)
-            dj_tp3 = round(float(dj_st.get("tp3", 0.0) or 0.0), 2)
-            last_dj_ts = float(getattr(self, "_last_doji_origin_signal_ts", 0.0) or 0.0)
-            if dj_act in ("BUY", "SELL") and dj_sl > 100.0 and dj_tp2 > 100.0 and (now - last_dj_ts >= 1800.0):
+            # v179.0: DOJI M15->M5->M1 diturunkan ke WATCH-ONLY (HUD & zon carta kekal aktif,
+            # tetapi signal auto disekat kerana 2 audit live berturut-turut negatif: 0W/1L/8E & 1W/3L -103.3p).
+            dj_act = "WAIT"
+            if False and dj_act in ("BUY", "SELL"):
                 has_open_dj_same = any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -8750,14 +8746,45 @@ class OrderFlowEngine:
             sop_tp3 = round(float(sop_st.get("tp3", 0.0) or 0.0), 2)
             last_sop_bk = str(getattr(self, "_last_sopmtf_key", "") or "")
             if sop_act in ("BUY", "SELL") and sop_sl > 100.0 and sop_tp2 > 100.0 and sop_bk and (sop_bk != last_sop_bk):
+                sop_hist = [
+                    s for s in self.bookmap_signals
+                    if (str(s.get("id", "")).startswith("sopmtf_") or str(s.get("module_tier", "")).upper() == "SOP_GRINGGO_MTF")
+                ]
                 has_open_sop = any(
-                    (not s.get("is_closed"))
-                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
-                    and (str(s.get("id", "")).startswith("sopmtf_") or str(s.get("module_tier", "")).upper() == "SOP_GRINGGO_MTF")
-                    for s in self.bookmap_signals
+                    (not s.get("is_closed")) and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    for s in sop_hist
                 )
-                if not has_open_sop:
+                # v179.0 Anti-Spam Cooldown: minimum 60 minit antara signal SOP MTF (elak spam 36x sehari)
+                last_sop_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in sop_hist] + [float(getattr(self, "_last_sopmtf_ts", 0.0) or 0.0)])
+                cooldown_ok = (now - last_sop_ts) >= 3600.0
+
+                # v179.0 Anti-Reversal Guard: henti arah sama hari ini jika sudah kena >= 2x SL berturut-turut
+                myt_day_now = time.strftime("%Y-%m-%d", time.gmtime(now + 8 * 3600))
+                same_dir_today = [
+                    s for s in sop_hist
+                    if str(s.get("direction", "")).upper() == sop_act
+                    and time.strftime("%Y-%m-%d", time.gmtime(float(s.get("timestamp", 0.0) or 0.0) + 8 * 3600)) == myt_day_now
+                    and any(k in str(s.get("status", "")).upper() for k in ("WIN", "TP", "LOSS", "SL"))
+                ]
+                consec_sl = 0
+                for s_rec in reversed(same_dir_today):
+                    st_u = str(s_rec.get("status", "")).upper()
+                    if "LOSS" in st_u or "SL" in st_u:
+                        consec_sl += 1
+                    else:
+                        break
+                loss_limit_ok = consec_sl < 2
+
+                if not cooldown_ok:
+                    rem_m = max(1, int((3600.0 - (now - last_sop_ts)) / 60.0))
+                    self.sop_gringgo_mtf_state["hud_summary"] = f"COOLDOWN ({rem_m}m)"
+                    self.sop_gringgo_mtf_state["signal"] = "NONE"
+                elif not loss_limit_ok:
+                    self.sop_gringgo_mtf_state["hud_summary"] = f"PAUSED {sop_act} (2x SL)"
+                    self.sop_gringgo_mtf_state["signal"] = "NONE"
+                elif not has_open_sop:
                     self._last_sopmtf_key = sop_bk
+                    self._last_sopmtf_ts = now
                     sop_risk = max(3.0, abs(sop_ent - sop_sl))
                     sop_sl_pips = round(float(sop_st.get("sl_pips", sop_risk * 10.0) or (sop_risk * 10.0)), 1)
                     sop_s = 1.0 if sop_act == "BUY" else -1.0
