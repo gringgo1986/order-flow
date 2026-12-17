@@ -8835,13 +8835,16 @@ class OrderFlowEngine:
         except Exception:
             pass
 
-        # v182.0 CHAMPION #14: AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1 + DEEP REJECTION WATCH)
+        # v182.0 + v190.0 CHAMPION #14: AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1 + 6 JAPANESE CANDLES WATCH)
         try:
             self.ai_snr_sniper_state = gold_champ_eng.evaluate_ai_precision_snr_sniper(
                 snr_valid_zones=(self.sessions_data or {}).get("valid_htf_snr", []),
                 m5_closed=m5_closed,
                 m15_closed=m15_closed,
                 live_price=p,
+                h1_closed=h1_closed,
+                h4_closed=h4_closed,
+                d1_closed=d1_closed,
                 bookmap_intel=self.bookmap_intel,
                 footprint_intel=self.footprint_intel,
                 ofi_state=getattr(self, "ofi_state", None),
