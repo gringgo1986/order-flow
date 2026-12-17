@@ -5623,6 +5623,122 @@ class FootprintRenderer {
         ctx.restore();
       }
 
+      // 6b. v189.0 AI Precision SNR Sniper Signals (BUY/SELL Markers + Active Entry/SL/TP Lines on Lilin Chart)
+      const allSigs = (snapshot && Array.isArray(snapshot.bookmap_signals)) ? snapshot.bookmap_signals : [];
+      const snrSigs = allSigs.filter(sg =>
+        sg && (
+          String(sg.id || '').startsWith('aisnr_') ||
+          String(sg.module_tier || '').toUpperCase() === 'AI_PRECISION_SNR' ||
+          String(sg.type || '').toUpperCase().includes('AI PRECISION SNR')
+        )
+      );
+      if (snrSigs.length > 0 && candles.length > 0) {
+        const firstT = candles[0].time > 1e12 ? candles[0].time / 1000 : candles[0].time;
+        const lastT = candles[candles.length - 1].time > 1e12 ? candles[candles.length - 1].time / 1000 : candles[candles.length - 1].time;
+        const tfSecSpan = tfMin * 60;
+
+        for (let si = 0; si < snrSigs.length; si++) {
+          const sg = snrSigs[si];
+          const sgTs = Number(sg.timestamp || 0);
+          const sgTsSec = sgTs > 1e12 ? sgTs / 1000 : sgTs;
+          const isBuySg = String(sg.direction || '').toUpperCase() === 'BUY';
+          const sgCol = isBuySg ? '#00e676' : '#ff3366';
+          const isActiveSg = (!sg.is_closed) && String(sg.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
+
+          // Find matching candle X within visible window
+          if (sgTsSec >= firstT - tfSecSpan && sgTsSec <= lastT + tfSecSpan) {
+            let bestIdx = candles.length - 1;
+            let bestDiff = Infinity;
+            for (let ci = 0; ci < candles.length; ci++) {
+              const ct = candles[ci].time > 1e12 ? candles[ci].time / 1000 : candles[ci].time;
+              const diff = Math.abs(ct - sgTsSec);
+              if (diff < bestDiff) { bestDiff = diff; bestIdx = ci; }
+            }
+            const sx = idxToX(bestIdx);
+            const cRef = candles[bestIdx];
+            const sy = isBuySg ? (pToY(cRef.low) + 14) : (pToY(cRef.high) - 14);
+            const clampedY = Math.max(mainChartTop + 28, Math.min(mainChartBottom - 16, sy));
+
+            // Crisp BUY / SELL marker pill + arrow
+            const mLbl = isBuySg ? '▲ BUY SNR' : '▼ SELL SNR';
+            ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+            const mw = ctx.measureText(mLbl).width + 12;
+            const mx = Math.max(4, Math.min(chartW - mw - 4, sx - mw / 2));
+            ctx.fillStyle = isBuySg ? 'rgba(0, 230, 118, 0.22)' : 'rgba(255, 51, 102, 0.22)';
+            ctx.fillRect(mx, clampedY - 9, mw, 18);
+            ctx.strokeStyle = sgCol;
+            ctx.lineWidth = 1.2;
+            ctx.strokeRect(mx, clampedY - 9, mw, 18);
+            ctx.fillStyle = sgCol;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(mLbl, mx + mw / 2, clampedY);
+          }
+
+          // For ACTIVE AI Precision SNR signal, draw clean Entry / SL / TP1 / TP2 levels
+          if (isActiveSg) {
+            const entP = Number(sg.price || 0);
+            const slP = Number(sg.sl || 0);
+            const tp1P = Number(sg.tp1 || 0);
+            const tp2P = Number(sg.tp2 || 0);
+            const slDist = Math.max(0.01, Math.abs(entP - slP));
+            const drawLvl = (lvlP, lbl, col, dash) => {
+              if (!lvlP || lvlP <= 100) return;
+              const ly = pToY(lvlP);
+              if (ly < mainChartTop + 6 || ly > mainChartBottom - 6) return;
+              ctx.save();
+              ctx.setLineDash(dash);
+              ctx.strokeStyle = col;
+              ctx.lineWidth = 1.1;
+              ctx.beginPath();
+              ctx.moveTo(chartW * 0.48, Math.round(ly) + 0.5);
+              ctx.lineTo(chartW, Math.round(ly) + 0.5);
+              ctx.stroke();
+              ctx.restore();
+              ctx.font = 'bold 9px JetBrains Mono, monospace';
+              const lw = ctx.measureText(lbl).width + 10;
+              ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+              ctx.fillRect(chartW - lw - 6, ly - 8, lw, 16);
+              ctx.strokeStyle = col;
+              ctx.lineWidth = 1;
+              ctx.strokeRect(chartW - lw - 6, ly - 8, lw, 16);
+              ctx.fillStyle = col;
+              ctx.textAlign = 'right';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(lbl, chartW - 11, ly);
+            };
+            drawLvl(entP, `${isBuySg ? 'BUY' : 'SELL'} ENTRY $${entP.toFixed(2)}`, '#38bdf8', [5, 3]);
+            drawLvl(slP, `SL $${slP.toFixed(2)}`, '#f43f5e', [3, 3]);
+            if (tp1P > 100) drawLvl(tp1P, `TP1 $${tp1P.toFixed(2)} [1:${(Math.abs(tp1P - entP) / slDist).toFixed(1)}]`, '#10b981', [3, 3]);
+            if (tp2P > 100) drawLvl(tp2P, `TP2 $${tp2P.toFixed(2)} [1:${(Math.abs(tp2P - entP) / slDist).toFixed(1)}]`, '#00e676', [2, 3]);
+          }
+        }
+      }
+
+      // 6c. Compact Top-Right AI SNR Watch Badge (shows live AI monitoring status right on the Lilin chart!)
+      const asnLive = (snapshot && snapshot.ai_snr_sniper_state) ? snapshot.ai_snr_sniper_state : null;
+      if (asnLive) {
+        const aSig = String(asnLive.signal || 'NONE').toUpperCase();
+        const badgeStr = (aSig === 'BUY' || aSig === 'SELL')
+          ? `AI SNR: ${aSig} SAH (${asnLive.score || 95}/100)`
+          : (asnLive.in_zone
+              ? `AI SNR WATCH: ${asnLive.active_zone_label || 'IN ZONE'} · ${asnLive.rejection_type || 'M5/M15'}`
+              : `AI SNR: SCAN H1/H4/D1`);
+        const bCol = aSig === 'BUY' ? '#00e676' : (aSig === 'SELL' ? '#ff3366' : (asnLive.in_zone ? '#facc15' : '#64748b'));
+        ctx.font = 'bold 9.3px JetBrains Mono, monospace';
+        const bw = ctx.measureText(badgeStr).width + 14;
+        const bx = Math.max(8, chartW - bw - 8);
+        ctx.fillStyle = 'rgba(7, 11, 20, 0.88)';
+        ctx.fillRect(bx, 6, bw, 18);
+        ctx.strokeStyle = bCol;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, 6, bw, 18);
+        ctx.fillStyle = bCol;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeStr, bx + 7, 15);
+      }
+
       // User manual drawings (if any)
       if (typeof this._drawUserDrawings === 'function') {
         this._drawUserDrawings(ctx, chartW, mainChartH);
