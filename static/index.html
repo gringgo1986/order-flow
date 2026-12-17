@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=181.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=182.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -297,6 +297,7 @@
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">VP Escape: <b id="hudVpEscape" style="color:#cbd5e1;">IN VA</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Stoch-EMA H1: <b id="hudStochEma" style="color:#cbd5e1;">SCAN</b></span>
           <span id="hudSopMtfWrap" title="SOP GRINGGO MTF v179.0: H1/H4 + M15 Selari -> M5 3/3 OF (BM+FP+DOM) -> 60m Cooldown & Anti-Reversal" style="background:rgba(15,23,42,0.95); border:1px solid #eab308; border-radius:4px; padding:1px 6px; color:#fde047;">🛡️ SOP MTF: <b id="hudSopMtf" style="color:#cbd5e1;">H1✗ M15✗ M5-OF✗</b></span>
+          <span id="hudAiSnrSniperWrap" title="AI Precision SNR Sniper (H1/H4/D1): Pantau harga masuk zon SNR -> tunggu Rejection M5/M15 + Order Flow baru keluar signal" style="background:rgba(15,23,42,0.95); border:1px solid #38bdf8; border-radius:4px; padding:1px 6px; color:#7dd3fc;">SNR H1/H4/D1: <b id="hudAiSnrSniper" style="color:#cbd5e1;">SCAN</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">Footprint/CVD: <b id="hudFootprint" style="color:#cbd5e1;">--</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">News/Vol: <b id="hudNews" style="color:#34d399;">SAFE</b></span>
           <span style="background:rgba(15,23,42,0.9); border:1px solid #334155; border-radius:4px; padding:1px 6px; color:#94a3b8;">DXY/10Y: <b id="hudMacroYields" style="color:#cbd5e1;">--</b></span>
@@ -942,8 +943,8 @@
             <!-- Collapsible 1-Row-Per-Engine Institutional Telemetry Matrix -->
             <details style="background:#070b14; border:1px solid #1e293b; border-radius:4px; padding:5px 9px;">
               <summary style="cursor:pointer; font-size:9.5px; font-weight:900; color:#38bdf8; letter-spacing:0.6px; list-style:none; display:flex; justify-content:space-between; align-items:center;">
-                <span>MATRIKS TELEMETRI KUANTITATIF (8 MODUL)</span>
-                <span style="font-size:8.8px; color:#64748b;">REGIME · OFI · ABSORPTION · VWAP · BREAKOUT · SWEEP · NEWS · RISK</span>
+                <span>MATRIKS TELEMETRI KUANTITATIF (9 MODUL)</span>
+                <span style="font-size:8.8px; color:#64748b;">SNR H1/H4/D1 · REGIME · OFI · ABSORPTION · VWAP · BREAKOUT · SWEEP · NEWS · RISK</span>
               </summary>
               <div style="margin-top:6px; overflow-x:auto;">
                 <table style="width:100%; border-collapse:collapse; font-size:9.2px; text-align:left; min-width:760px;">
@@ -956,6 +957,12 @@
                     </tr>
                   </thead>
                   <tbody>
+                    <tr id="precSnrSniperCard" style="border-bottom:1px solid #1e293b; background:rgba(56,189,248,0.04);">
+                      <td style="padding:5px 7px; color:#38bdf8; font-weight:900;">SNR H1/H4/D1</td>
+                      <td style="padding:5px 7px;"><span id="precSnrSniperBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">SCAN</span> <span id="precSnrSniperScore" style="color:#f59e0b; font-weight:800;">0/100</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precSnrSniperZone">RES: -- | SUP: --</div><div id="precSnrSniperRej" style="color:#64748b; font-size:8.6px;">Rejection: MENUNGGU</div></td>
+                      <td style="padding:5px 7px; color:#94a3b8; font-size:8.8px;"><div id="precSnrSniperDetail">Memantau harga masuk zon SNR H1, H4, dan D1...</div></td>
+                    </tr>
                     <tr id="precRegimeCard" style="border-bottom:1px solid #1e293b;">
                       <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">MARKET REGIME</td>
                       <td style="padding:5px 7px;"><span id="precRegimeBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">INIT</span></td>
@@ -1090,10 +1097,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=181.0"></script>
-  <script src="/static/js/footprint.js?v=181.0"></script>
-  <script src="/static/js/dom.js?v=181.0"></script>
-  <script src="/static/js/app.js?v=181.0"></script>
+  <script src="/static/js/bookmap.js?v=182.0"></script>
+  <script src="/static/js/footprint.js?v=182.0"></script>
+  <script src="/static/js/dom.js?v=182.0"></script>
+  <script src="/static/js/app.js?v=182.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
