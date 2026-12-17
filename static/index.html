@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=180.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=181.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -834,280 +834,205 @@
           </div>
         </div>
 
-        <!-- Tab 4: v151.0 Phase 7 Institutional AI Precision Confirmation Dashboard -->
-        <div id="tabPanePrecision" style="display:none; padding:10px 12px; font-family:var(--font-sans);">
-          <div style="display:flex; flex-direction:column; gap:9px;">
-            <!-- Header & Safety Lock Strip -->
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:rgba(15,23,42,0.85); border:1px solid rgba(192,132,252,0.35); border-radius:7px; padding:8px 12px;">
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <span style="font-size:12px; font-weight:900; color:#e9d5ff; letter-spacing:0.5px;">🧠 INSTITUTIONAL PRECISION CONFIRMATION ENGINE</span>
-                <span id="precDataFeedBadge" style="background:rgba(16,185,129,0.15); border:1px solid #10b981; color:#6ee7b7; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:900; font-family:var(--font-mono);">🟢 L2 --s • Real Tape --t</span>
-                <span id="precSafetyBadge" style="background:rgba(245,158,11,0.18); border:1px solid #f59e0b; color:#fde68a; padding:2px 7px; border-radius:4px; font-size:9.5px; font-weight:900; font-family:var(--font-mono);">🔒 LIVE AUTO-TRADE DISABLED (DEV/TEST)</span>
+        <!-- Tab 4: v181.0 Institutional Quant Decision Terminal (Bloomberg / Sierra Style — Zero Cartoon Emoji) -->
+        <div id="tabPanePrecision" style="display:none; padding:8px 10px; font-family:var(--font-mono); font-variant-numeric:tabular-nums;">
+          <div style="display:flex; flex-direction:column; gap:7px;">
+            <!-- Top Status Strip -->
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; background:#0c1322; border:1px solid #1e293b; border-left:3px solid #38bdf8; border-radius:5px; padding:5px 10px;">
+              <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <span style="font-size:10.5px; font-weight:900; color:#f8fafc; letter-spacing:0.8px;">QUANT DECISION ENGINE</span>
+                <span style="color:#334155;">|</span>
+                <span id="precDataFeedBadge" style="color:#10b981; font-size:9.3px; font-weight:800;">L2 --s · TAPE --t</span>
+                <span style="color:#334155;">|</span>
+                <span id="precSafetyBadge" style="color:#f59e0b; font-size:9.3px; font-weight:800;">AUTO-TRADE LOCKED (DEV)</span>
               </div>
-              <div id="precForwardTestBadge" style="font-family:var(--font-mono); font-size:10px; color:#94a3b8; font-weight:700;">
-                Forward-Test: 0 / 100 trades
+              <div id="precForwardTestBadge" style="font-size:9.5px; color:#64748b; font-weight:700;">
+                FWD-TEST: 0 / 100
               </div>
             </div>
 
-            <!-- v153.0 PRIORITY #1: ENGINE 8 & ENGINE 9 Unified 21-Field Institutional Signal Banner (Instant Top Visibility!) -->
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:8px;">
-              <!-- Left: Signal, Strategy, Data Quality & Confidence -->
-              <div style="background:#0b1120; border:1px solid rgba(192,132,252,0.42); border-radius:7px; padding:10px 12px; display:flex; flex-direction:column; gap:5px;">
+            <!-- Primary 3-Column Quant Decision Desk -->
+            <div style="display:grid; grid-template-columns:minmax(210px, 1.05fr) minmax(260px, 1.35fr) minmax(220px, 1.15fr); gap:7px;">
+              <!-- Col 1: Decision + Confluence Meter -->
+              <div style="background:#070b14; border:1px solid #1e293b; border-radius:5px; padding:8px 10px; display:flex; flex-direction:column; gap:5px;">
                 <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <span style="font-size:10px; color:#c084fc; font-weight:900; letter-spacing:0.5px;">🎯 ENGINE 8/9 SIGNAL (INTRADAY)</span>
-                  <span id="precGradeBadge" style="padding:2px 8px; border-radius:4px; font-family:var(--font-mono); font-size:10px; font-weight:900; background:rgba(148,163,184,0.18); color:#cbd5e1;">NO TRADE</span>
+                  <span style="font-size:9px; color:#64748b; font-weight:800; letter-spacing:0.6px;">INTRADAY VERDICT</span>
+                  <span id="precGradeBadge" style="padding:1px 6px; border-radius:3px; font-size:9px; font-weight:900; background:#1e293b; color:#94a3b8; letter-spacing:0.4px;">NO TRADE</span>
                 </div>
-                <div style="display:flex; align-items:baseline; gap:10px;">
-                  <span id="precSignalText" style="font-size:22px; font-weight:900; font-family:var(--font-mono); color:#94a3b8;">WAIT</span>
-                  <span id="precConfidenceText" style="font-size:15px; font-weight:900; font-family:var(--font-mono); color:#e2e8f0;">0/100</span>
+                <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
+                  <span id="precSignalText" style="font-size:21px; font-weight:900; color:#94a3b8; letter-spacing:0.5px; line-height:1;">WAIT</span>
+                  <span id="precConfidenceText" style="font-size:14px; font-weight:900; color:#e2e8f0;">0/100</span>
                 </div>
-                <div id="precActiveStratTxt" style="font-family:var(--font-mono); font-size:9.5px; color:#38bdf8; font-weight:800;">Strategi Aktif: --</div>
-                <div id="precDataQualTxt" style="font-family:var(--font-mono); font-size:9.2px; color:#94a3b8;">Kualiti Data: --</div>
+                <div style="height:4px; background:#1e293b; border-radius:2px; overflow:hidden;">
+                  <div id="precConfBarFill" style="width:0%; height:100%; background:#38bdf8; transition:width 0.25s ease;"></div>
+                </div>
+                <div id="precActiveStratTxt" style="font-size:9.2px; color:#38bdf8; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">STRAT: --</div>
+                <div id="precDataQualTxt" style="font-size:8.8px; color:#64748b; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">DATA: --</div>
               </div>
 
-              <!-- Middle: Execution Levels (Entry / Entry Zone / SL / TP1 / TP2 / TP3 / RR / Invalidation) -->
-              <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:10px 12px; font-family:var(--font-mono); font-size:10px; display:grid; grid-template-columns:repeat(3, 1fr); gap:6px;">
-                <div><div style="color:#64748b; font-size:8.8px;">ENTRY</div><div id="precEntryVal" style="color:#f8fafc; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:8.8px;">STOP LOSS</div><div id="precSlVal" style="color:#f87171; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:8.8px;">RISK REWARD</div><div id="precRrVal" style="color:#38bdf8; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:8.8px;">TP1 (1.5R)</div><div id="precTp1Val" style="color:#34d399; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:8.8px;">TP2 (2.1R)</div><div id="precTp2Val" style="color:#22c55e; font-weight:900;">--</div></div>
-                <div><div style="color:#64748b; font-size:8.8px;">TP3 (3.1R)</div><div id="precTp3Val" style="color:#00e676; font-weight:900;">--</div></div>
-                <div style="grid-column:span 3; border-top:1px dashed rgba(51,65,85,0.5); padding-top:4px; font-size:9.1px; color:#cbd5e1;">
-                  <span style="color:#facc15; font-weight:800;">Zon Entry:</span> <span id="precEntryZoneVal">--</span> • <span style="color:#fb7185; font-weight:800;">Invalidation:</span> <span id="precInvCondVal">--</span>
+              <!-- Col 2: Execution Levels Matrix -->
+              <div style="background:#070b14; border:1px solid #1e293b; border-radius:5px; padding:8px 10px; display:flex; flex-direction:column; justify-content:space-between; gap:6px;">
+                <div style="display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; font-size:9.8px;">
+                  <div><div style="color:#64748b; font-size:8.3px;">ENTRY</div><div id="precEntryVal" style="color:#f8fafc; font-weight:900; margin-top:2px;">--</div></div>
+                  <div><div style="color:#64748b; font-size:8.3px;">SL</div><div id="precSlVal" style="color:#f43f5e; font-weight:900; margin-top:2px;">--</div></div>
+                  <div><div style="color:#64748b; font-size:8.3px;">R:R</div><div id="precRrVal" style="color:#38bdf8; font-weight:900; margin-top:2px;">--</div></div>
+                  <div><div style="color:#64748b; font-size:8.3px;">TP1</div><div id="precTp1Val" style="color:#10b981; font-weight:900; margin-top:2px;">--</div></div>
+                  <div><div style="color:#64748b; font-size:8.3px;">TP2</div><div id="precTp2Val" style="color:#10b981; font-weight:900; margin-top:2px;">--</div></div>
+                  <div><div style="color:#64748b; font-size:8.3px;">TP3</div><div id="precTp3Val" style="color:#34d399; font-weight:900; margin-top:2px;">--</div></div>
+                </div>
+                <div style="border-top:1px solid #1e293b; padding-top:5px; font-size:8.9px; color:#94a3b8; line-height:1.35;">
+                  <div><span style="color:#f59e0b; font-weight:800;">ZONE:</span> <span id="precEntryZoneVal" style="color:#cbd5e1;">--</span></div>
+                  <div style="margin-top:2px;"><span style="color:#f43f5e; font-weight:800;">INVAL:</span> <span id="precInvCondVal" style="color:#cbd5e1;">--</span></div>
                 </div>
               </div>
 
-              <!-- Right: 8-Pillar Engine 9 Telemetry Grid -->
-              <div style="background:#0b1120; border:1px solid #1e293b; border-radius:7px; padding:9px 11px; font-family:var(--font-mono); font-size:9.8px; display:grid; grid-template-columns:1fr 1fr; gap:4px 10px;">
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">H1 TREND:</span><strong id="precH1Bias" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">M15 STRUCT:</span><strong id="precM15Liq" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">M5 CONFIRM:</span><strong id="precM5Struct" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">OFI STATUS:</span><strong id="precOfiInline" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">FOOTPRINT:</span><strong id="precFootprint" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">CVD:</span><strong id="precCvd" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">BOOKMAP:</span><strong id="precBookmap" style="color:#cbd5e1;">--</strong></div>
-                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">DOM:</span><strong id="precDom" style="color:#cbd5e1;">--</strong></div>
+              <!-- Col 3: 8-Pillar Live Telemetry Grid -->
+              <div style="background:#070b14; border:1px solid #1e293b; border-radius:5px; padding:7px 10px; font-size:9.3px; display:grid; grid-template-columns:1fr 1fr; gap:3px 12px; align-content:center;">
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(30,41,59,0.5); padding-bottom:2px;"><span style="color:#64748b;">H1</span><strong id="precH1Bias" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(30,41,59,0.5); padding-bottom:2px;"><span style="color:#64748b;">M15</span><strong id="precM15Liq" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(30,41,59,0.5); padding-bottom:2px;"><span style="color:#64748b;">M5</span><strong id="precM5Struct" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(30,41,59,0.5); padding-bottom:2px;"><span style="color:#64748b;">OFI</span><strong id="precOfiInline" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(30,41,59,0.5); padding-bottom:2px;"><span style="color:#64748b;">FP</span><strong id="precFootprint" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between; border-bottom:1px solid rgba(30,41,59,0.5); padding-bottom:2px;"><span style="color:#64748b;">CVD</span><strong id="precCvd" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">BM</span><strong id="precBookmap" style="color:#cbd5e1;">--</strong></div>
+                <div style="display:flex; justify-content:space-between;"><span style="color:#64748b;">DOM</span><strong id="precDom" style="color:#cbd5e1;">--</strong></div>
               </div>
             </div>
 
-            <!-- 8-Factor Exact 100-Point Scoring Breakdown -->
-            <div id="precScoreGrid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(115px, 1fr)); gap:6px; font-family:var(--font-mono); font-size:9.8px;">
+            <!-- 8-Factor Micro Score Strip -->
+            <div id="precScoreGrid" style="display:grid; grid-template-columns:repeat(8, minmax(90px, 1fr)); gap:5px; font-size:9px; overflow-x:auto;">
               <!-- Populated live by app.js -->
             </div>
 
-            <!-- AI Accept / Reject Reasons -->
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px;">
-              <div style="background:rgba(16,185,129,0.06); border:1px solid rgba(16,185,129,0.28); border-radius:7px; padding:8px 11px;">
-                <div style="color:#34d399; font-weight:900; font-size:10px; margin-bottom:4px;">✅ AI ACCEPTED CONFLUENCES</div>
-                <ul id="precAcceptedList" style="margin:0; padding-left:16px; color:#cbd5e1; font-size:10px; line-height:1.45;">
-                  <li>Menunggu data pasaran...</li>
+            <!-- Compact Pass / Blocked Gate Log -->
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:7px;">
+              <div style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #10b981; border-radius:4px; padding:6px 10px; max-height:84px; overflow-y:auto;">
+                <div style="color:#10b981; font-weight:900; font-size:8.8px; letter-spacing:0.6px; margin-bottom:3px;">CONFIRMED CONFLUENCES</div>
+                <ul id="precAcceptedList" style="margin:0; padding-left:14px; color:#cbd5e1; font-size:9.3px; line-height:1.4;">
+                  <li style="color:#64748b;">Menunggu data pasaran...</li>
                 </ul>
               </div>
-              <div style="background:rgba(244,63,94,0.06); border:1px solid rgba(244,63,94,0.28); border-radius:7px; padding:8px 11px;">
-                <div style="color:#fb7185; font-weight:900; font-size:10px; margin-bottom:4px;">🚫 AI REJECTION / BLOCKING REASONS</div>
-                <ul id="precRejectedList" style="margin:0; padding-left:16px; color:#fecdd3; font-size:10px; line-height:1.45;">
-                  <li>Tiada sekatan lagi...</li>
+              <div style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #f43f5e; border-radius:4px; padding:6px 10px; max-height:84px; overflow-y:auto;">
+                <div style="color:#f43f5e; font-weight:900; font-size:8.8px; letter-spacing:0.6px; margin-bottom:3px;">ACTIVE BLOCKING GATES</div>
+                <ul id="precRejectedList" style="margin:0; padding-left:14px; color:#fda4af; font-size:9.3px; line-height:1.4;">
+                  <li style="color:#64748b;">Tiada sekatan aktif...</li>
                 </ul>
               </div>
             </div>
 
-            <!-- v153.0 PRIORITY #2: SWING INSTITUTIONAL ENGINE (D1/H4 -> H1 MULTI-DAY) CARD -->
-            <div id="precSwingCard" style="background:#0b1120; border:1px solid rgba(250,204,21,0.45); border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px; font-family:var(--font-mono);">
+            <!-- Compact Swing Desk Strip (D1/H4 -> H1) -->
+            <div id="precSwingCard" style="background:#070b14; border:1px solid #1e293b; border-left:3px solid #f59e0b; border-radius:4px; padding:6px 10px; display:flex; flex-direction:column; gap:4px;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <span style="font-size:10px; font-weight:900; color:#facc15; letter-spacing:0.5px;">🦅 SWING ENGINE — D1/H4 → H1 (MULTI-DAY):</span>
-                  <span id="precSwingBadge" style="padding:2px 9px; border-radius:4px; font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
-                  <span id="precSwingStageTxt" style="font-size:10px; font-weight:800; color:#38bdf8;">SCANNING</span>
-                  <span id="precSwingScoreTxt" style="font-size:10px; font-weight:900; color:#facc15;">0/100</span>
+                  <span style="font-size:9.3px; font-weight:900; color:#f59e0b; letter-spacing:0.6px;">SWING DESK (D1/H4 → H1)</span>
+                  <span id="precSwingBadge" style="padding:1px 6px; border-radius:3px; font-size:9.5px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span>
+                  <span id="precSwingStageTxt" style="font-size:9.3px; font-weight:800; color:#38bdf8;">SCANNING</span>
+                  <span id="precSwingScoreTxt" style="font-size:9.5px; font-weight:900; color:#f59e0b;">0/100</span>
                 </div>
-                <div id="precSwingMacroTxt" style="font-size:9.5px; color:#cbd5e1;">
-                  D1: -- | H4: -- | H4 EMA50/200: --/-- | H4 ATR: --
-                </div>
+                <div id="precSwingMacroTxt" style="font-size:9px; color:#94a3b8;">D1: -- | H4: -- | EMA50/200: --/-- | ATR: --</div>
               </div>
-              <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:6px; font-size:9.5px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
-                <div style="color:#cbd5e1;"><span style="color:#38bdf8; font-weight:800;">🏛️ ZON NILAI HTF &amp; CORAK:</span> <span id="precSwingZonePat">--</span></div>
-                <div style="color:#cbd5e1;"><span style="color:#34d399; font-weight:800;">🎯 PELAN SWING (MIN 1:2.5):</span> <span id="precSwingPlanTxt">--</span></div>
-                <div style="color:#cbd5e1;"><span style="color:#a78bfa; font-weight:800;">📊 BACKTEST 2-TAHUN:</span> <span id="precSwingBtTxt">Memuatkan...</span></div>
+              <div style="display:grid; grid-template-columns:repeat(3, minmax(180px, 1fr)); gap:6px; font-size:9px; border-top:1px solid #1e293b; padding-top:4px; color:#94a3b8;">
+                <div><span style="color:#64748b;">ZON HTF:</span> <span id="precSwingZonePat" style="color:#cbd5e1;">--</span></div>
+                <div><span style="color:#64748b;">PELAN:</span> <span id="precSwingPlanTxt" style="color:#10b981;">--</span></div>
+                <div><span style="color:#64748b;">2YR BT:</span> <span id="precSwingBtTxt" style="color:#cbd5e1;">--</span></div>
               </div>
-              <div id="precSwingReasonLine" style="font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
-                Memantau trend makro D1/H4 + zon nilai H4 FVG/OB/EMA50 + corak Lilin Jepun H1/H4...
-              </div>
+              <div id="precSwingReasonLine" style="font-size:8.8px; color:#64748b; border-top:1px dashed rgba(51,65,85,0.45); padding-top:3px;">Memantau trend makro D1/H4 + zon nilai H4...</div>
             </div>
 
-            <!-- v153.0 COLLAPSIBLE TELEMETRY: ENGINES 1–7 + ENGINE 10 RISK (Clean, Zero Clutter!) -->
-            <details style="background:rgba(15,23,42,0.55); border:1px solid #1e293b; border-radius:7px; padding:7px 10px;">
-              <summary style="cursor:pointer; font-family:var(--font-mono); font-size:10.2px; font-weight:900; color:#38bdf8; letter-spacing:0.4px; list-style:none; display:flex; justify-content:space-between; align-items:center;">
-                <span>🔬 BUTIRAN TELEMETRI ENJIN 1–7 &amp; ENGINE 10 RISK (Klik untuk lihat/lipat)</span>
-                <span style="font-size:9px; color:#94a3b8;">Regime • OFI • VWAP • Breakout • Absorption • Sweep • News • Risk</span>
+            <!-- Collapsible 1-Row-Per-Engine Institutional Telemetry Matrix -->
+            <details style="background:#070b14; border:1px solid #1e293b; border-radius:4px; padding:5px 9px;">
+              <summary style="cursor:pointer; font-size:9.5px; font-weight:900; color:#38bdf8; letter-spacing:0.6px; list-style:none; display:flex; justify-content:space-between; align-items:center;">
+                <span>MATRIKS TELEMETRI KUANTITATIF (8 MODUL)</span>
+                <span style="font-size:8.8px; color:#64748b;">REGIME · OFI · ABSORPTION · VWAP · BREAKOUT · SWEEP · NEWS · RISK</span>
               </summary>
-              <div style="display:flex; flex-direction:column; gap:8px; margin-top:8px;">
-                <!-- ENGINE 1 — MARKET REGIME DETECTION & STRATEGY ROUTER CARD -->
-                <div id="precRegimeCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <span style="font-size:10px; font-weight:900; color:#94a3b8; letter-spacing:0.5px;">🧭 ENGINE 1 — MARKET REGIME:</span>
-                      <span id="precRegimeBadge" style="padding:2px 9px; border-radius:4px; font-family:var(--font-mono); font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">INITIALIZING</span>
-                      <span id="precRegimeReason" style="font-size:10px; color:#cbd5e1; font-family:var(--font-mono);">--</span>
-                    </div>
-                    <div id="precRegimeMetrics" style="font-family:var(--font-mono); font-size:9.6px; color:#94a3b8;">
-                      EMA50: -- | EMA200: -- | ADX: -- | ATR Exp: --x | Vol: --x
-                    </div>
-                  </div>
-                  <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; font-family:var(--font-mono); font-size:9.6px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
-                    <div><span style="color:#34d399; font-weight:800;">✅ STRATEGI AKTIF:</span> <span id="precRegimeAllowed" style="color:#d1fae5;">--</span></div>
-                    <div><span style="color:#fb7185; font-weight:800;">🚫 DISEKAT:</span> <span id="precRegimeBlocked" style="color:#fecdd3;">--</span></div>
-                  </div>
-                </div>
-
-                <!-- ENGINE 2 — QUANTITATIVE ORDER FLOW IMBALANCE (OFI) CARD -->
-                <div id="precOfiCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <span style="font-size:10px; font-weight:900; color:#94a3b8; letter-spacing:0.5px;">⚡ ENGINE 2 — ORDER FLOW IMBALANCE (OFI):</span>
-                      <span id="precOfiStatusBadge" style="padding:2px 9px; border-radius:4px; font-family:var(--font-mono); font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">OFI NEUTRAL</span>
-                      <span id="precOfiStrengthTxt" style="font-family:var(--font-mono); font-size:10.5px; font-weight:900; color:#38bdf8;">STRENGTH: 0%</span>
-                    </div>
-                    <div id="precOfiWindows" style="font-family:var(--font-mono); font-size:9.8px; color:#cbd5e1; display:flex; gap:8px; flex-wrap:wrap;">
-                      <span>10s: 0.00</span><span>30s: 0.00</span><span>60s: 0.00</span><span>180s: 0.00</span>
-                    </div>
-                  </div>
-                  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:6px; font-family:var(--font-mono); font-size:9.5px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
-                    <div style="color:#cbd5e1;"><span style="color:#38bdf8; font-weight:800;">📚 RESTING BOOK (60s):</span> <span id="precOfiBookEvents">Bid +0 / -0 | Ask +0 / -0</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#facc15; font-weight:800;">⚔️ EXECUTED TAPE (60s):</span> <span id="precOfiExecTape">Buy 0oz | Sell 0oz</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#a78bfa; font-weight:800;">📊 DEPTH &amp; OBI:</span> <span id="precOfiDepthObi">Depth 0oz | OBI 50%</span></div>
-                  </div>
-                  <div id="precOfiImpactStudy" style="font-family:var(--font-mono); font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
-                    📈 Live OFI → Price Impact Study: Mengumpul sampel pasaran sebenar (15s / 30s / 60s)...
-                  </div>
-                </div>
-
-                <!-- ENGINE 5 — LIQUIDITY ABSORPTION REVERSAL CARD (#1 Intraday Engine) -->
-                <div id="precAbsorptionCard" style="background:#0b1120; border:1px solid rgba(52,211,153,0.4); border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <span style="font-size:10px; font-weight:900; color:#34d399; letter-spacing:0.5px;">🧲 ENGINE 5 — LIQUIDITY ABSORPTION (UTAMA):</span>
-                      <span id="precAbsSignalBadge" style="padding:2px 9px; border-radius:4px; font-family:var(--font-mono); font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
-                      <span id="precAbsStageTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:800; color:#38bdf8;">SCANNING</span>
-                      <span id="precAbsScoreTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:900; color:#facc15;">0/100</span>
-                    </div>
-                    <div id="precAbsSrTxt" style="font-family:var(--font-mono); font-size:9.6px; color:#cbd5e1;">
-                      Zon S/R: -- | Bukti: 0 | Struktur: --
-                    </div>
-                  </div>
-                  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:6px; font-family:var(--font-mono); font-size:9.5px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
-                    <div style="color:#cbd5e1;"><span style="color:#38bdf8; font-weight:800;">⚔️ AGG vs PASSIVE:</span> <span id="precAbsAggPas">--</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#a78bfa; font-weight:800;">🔄 RELOAD / PULL / DIV:</span> <span id="precAbsMicro">--</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#34d399; font-weight:800;">🎯 PELAN REVERSAL:</span> <span id="precAbsPlanTxt">--</span></div>
-                  </div>
-                  <div id="precAbsReasonLine" style="font-family:var(--font-mono); font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
-                    Memantau serapan kecairan Bookmap + Footprint + L2 Replenishment di zon S/R signifikan...
-                  </div>
-                </div>
-
-                <!-- ENGINE 3 — VWAP INSTITUTIONAL TREND PULLBACK CARD -->
-                <div id="precVwapPbCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <span style="font-size:10px; font-weight:900; color:#94a3b8; letter-spacing:0.5px;">📈 ENGINE 3 — VWAP INSTITUTIONAL PULLBACK:</span>
-                      <span id="precVwapSignalBadge" style="padding:2px 9px; border-radius:4px; font-family:var(--font-mono); font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
-                      <span id="precVwapStageTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:800; color:#38bdf8;">SCANNING</span>
-                      <span id="precVwapScoreTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:900; color:#facc15;">0/100</span>
-                    </div>
-                    <div id="precVwapLevelsTxt" style="font-family:var(--font-mono); font-size:9.6px; color:#cbd5e1;">
-                      VWAP: -- | EMA50: -- | EMA200: -- | ATR: --
-                    </div>
-                  </div>
-                  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:6px; font-family:var(--font-mono); font-size:9.5px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
-                    <div style="color:#cbd5e1;"><span style="color:#38bdf8; font-weight:800;">🎯 PULLBACK &amp; REJECTION:</span> <span id="precVwapPbRej">--</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#a78bfa; font-weight:800;">⚡ ORDER FLOW &amp; REGIME:</span> <span id="precVwapOfGate">--</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#34d399; font-weight:800;">🛡️ ATR SL / TRAIL / INV:</span> <span id="precVwapRiskPlan">--</span></div>
-                  </div>
-                  <div id="precVwapReasonLine" style="font-family:var(--font-mono); font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
-                    Menunggu keselarasan Session VWAP + EMA50/200 + Pullback + Lilin Tutup + Order Flow...
-                  </div>
-                </div>
-
-                <!-- ENGINE 4 — STRUCTURAL BREAKOUT & RETEST CARD -->
-                <div id="precBreakoutCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:9px 12px; display:flex; flex-direction:column; gap:6px;">
-                  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                      <span style="font-size:10px; font-weight:900; color:#94a3b8; letter-spacing:0.5px;">🧱 ENGINE 4 — STRUCTURAL BREAKOUT:</span>
-                      <span id="precBoSignalBadge" style="padding:2px 9px; border-radius:4px; font-family:var(--font-mono); font-size:11px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
-                      <span id="precBoStageTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:800; color:#38bdf8;">SCANNING</span>
-                      <span id="precBoScoreTxt" style="font-family:var(--font-mono); font-size:10px; font-weight:900; color:#facc15;">0/100</span>
-                    </div>
-                    <div id="precBoActiveLvlTxt" style="font-family:var(--font-mono); font-size:9.6px; color:#cbd5e1;">
-                      Paras Aktif: -- | Displacement: -- | Vol: --
-                    </div>
-                  </div>
-                  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:6px; font-family:var(--font-mono); font-size:9.5px; border-top:1px solid rgba(51,65,85,0.5); padding-top:5px;">
-                    <div style="color:#cbd5e1;"><span style="color:#38bdf8; font-weight:800;">🗺️ PARAS UTC SEBENAR:</span> <span id="precBoLevelsMap">--</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#a78bfa; font-weight:800;">🔁 RETEST &amp; ORDER FLOW:</span> <span id="precBoRetestOf">--</span></div>
-                    <div style="color:#cbd5e1;"><span style="color:#34d399; font-weight:800;">🎯 PELAN BREAKOUT:</span> <span id="precBoPlanTxt">--</span></div>
-                  </div>
-                  <div id="precBoReasonLine" style="font-family:var(--font-mono); font-size:9.3px; color:#94a3b8; border-top:1px dashed rgba(51,65,85,0.45); padding-top:4px;">
-                    Memantau 7 paras struktur UTC (Swing, Asia, London, PDH/PDL, PWH/PWL, Consolidation)...
-                  </div>
-                </div>
-
-                <!-- ENGINE 6 (SWEEP MEAN REVERSION) + ENGINE 7 (NEWS/VOL SHIELD) + ENGINE 10 (ADAPTIVE RISK) -->
-                <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:8px;">
-                  <!-- ENGINE 6 -->
-                  <div id="precSweepCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:8px 11px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:9.5px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <span style="color:#94a3b8; font-weight:900;">🔁 ENGINE 6 — SWEEP REVERSION</span>
-                      <span id="precSweepBadge" style="padding:1px 7px; border-radius:4px; font-weight:900; background:rgba(148,163,184,0.2); color:#e2e8f0;">WAIT</span>
-                    </div>
-                    <div id="precSweepRange" style="color:#cbd5e1;">Range: -- | EQH/L: --</div>
-                    <div id="precSweepDetail" style="color:#94a3b8; font-size:9.1px;">Aktif hanya semasa rejim SIDEWAYS/RANGING...</div>
-                  </div>
-                  <!-- ENGINE 7 -->
-                  <div id="precNewsProtCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:8px 11px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:9.5px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <span style="color:#94a3b8; font-weight:900;">🛡️ ENGINE 7 — NEWS &amp; VOL SHIELD</span>
-                      <span id="precNewsProtBadge" style="padding:1px 7px; border-radius:4px; font-weight:900; background:rgba(16,185,129,0.2); color:#34d399;">SAFE</span>
-                    </div>
-                    <div id="precNewsProtMetrics" style="color:#cbd5e1;">Spread: -- | ATR Exp: -- | L2 Depth: --</div>
-                    <div id="precNewsProtDetail" style="color:#94a3b8; font-size:9.1px;">FOMC / CPI / PCE / NFP / GDP / Treasury dipantau...</div>
-                  </div>
-                  <!-- ENGINE 10 -->
-                  <div id="precRiskCard" style="background:#0b1120; border:1px solid #334155; border-radius:7px; padding:8px 11px; display:flex; flex-direction:column; gap:4px; font-family:var(--font-mono); font-size:9.5px;">
-                    <div style="display:flex; justify-content:space-between; align-items:center;">
-                      <span style="color:#94a3b8; font-weight:900;">⚖️ ENGINE 10 — ADAPTIVE RISK</span>
-                      <span id="precRiskBadge" style="padding:1px 7px; border-radius:4px; font-weight:900; background:rgba(16,185,129,0.2); color:#34d399;">PERMITTED</span>
-                    </div>
-                    <div id="precRiskMetrics" style="color:#cbd5e1;">Risk: 0.5% | Trade: 0/3 | Daily: 0.0%/-1.5% | Loss Streak: 0/2</div>
-                    <div id="precRiskDetail" style="color:#facc15; font-size:9.1px;">🔒 Auto-Execution Live DISEKAT sehingga pengesahan Engine 11 siap</div>
-                  </div>
-                </div>
+              <div style="margin-top:6px; overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:9.2px; text-align:left; min-width:760px;">
+                  <thead>
+                    <tr style="background:#0c1322; border-bottom:1px solid #334155; color:#64748b; font-size:8.6px; text-transform:uppercase;">
+                      <th style="padding:4px 7px; width:130px;">Modul</th>
+                      <th style="padding:4px 7px; width:135px;">Status / Skor</th>
+                      <th style="padding:4px 7px;">Metrik Semasa</th>
+                      <th style="padding:4px 7px;">Ringkasan / Gate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr id="precRegimeCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">MARKET REGIME</td>
+                      <td style="padding:5px 7px;"><span id="precRegimeBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">INIT</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precRegimeMetrics">EMA50: -- | EMA200: -- | ADX: --</div><div id="precRegimeReason" style="color:#64748b; font-size:8.6px;">--</div></td>
+                      <td style="padding:5px 7px; font-size:8.8px;"><span style="color:#10b981;">ON:</span> <span id="precRegimeAllowed" style="color:#cbd5e1;">--</span> · <span style="color:#f43f5e;">OFF:</span> <span id="precRegimeBlocked" style="color:#94a3b8;">--</span></td>
+                    </tr>
+                    <tr id="precOfiCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">ORDER FLOW (OFI)</td>
+                      <td style="padding:5px 7px;"><span id="precOfiStatusBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">NEUTRAL</span> <span id="precOfiStrengthTxt" style="color:#38bdf8; font-weight:800;">0%</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precOfiWindows" style="display:flex; gap:6px; flex-wrap:wrap;"><span>10s: 0.00</span><span>30s: 0.00</span><span>60s: 0.00</span></div><div style="color:#64748b; font-size:8.6px;"><span id="precOfiBookEvents">Bid +0/-0</span> · <span id="precOfiExecTape">Buy 0oz</span> · <span id="precOfiDepthObi">OBI 50%</span></div></td>
+                      <td style="padding:5px 7px; color:#94a3b8; font-size:8.8px;"><div id="precOfiImpactStudy">Live OFI Study...</div></td>
+                    </tr>
+                    <tr id="precAbsorptionCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#10b981; font-weight:800;">ABSORPTION</td>
+                      <td style="padding:5px 7px;"><span id="precAbsSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precAbsStageTxt" style="color:#38bdf8;">SCAN</span> <span id="precAbsScoreTxt" style="color:#f59e0b;">0/100</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precAbsSrTxt">Zon S/R: --</div><div style="color:#64748b; font-size:8.6px;"><span id="precAbsAggPas">--</span> · <span id="precAbsMicro">--</span></div></td>
+                      <td style="padding:5px 7px; font-size:8.8px;"><div id="precAbsPlanTxt" style="color:#10b981;">--</div><div id="precAbsReasonLine" style="color:#64748b; font-size:8.5px;">--</div></td>
+                    </tr>
+                    <tr id="precVwapPbCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">VWAP PULLBACK</td>
+                      <td style="padding:5px 7px;"><span id="precVwapSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precVwapStageTxt" style="color:#38bdf8;">SCAN</span> <span id="precVwapScoreTxt" style="color:#f59e0b;">0/100</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precVwapLevelsTxt">VWAP: --</div><div style="color:#64748b; font-size:8.6px;"><span id="precVwapPbRej">--</span> · <span id="precVwapOfGate">--</span></div></td>
+                      <td style="padding:5px 7px; font-size:8.8px;"><div id="precVwapRiskPlan" style="color:#cbd5e1;">--</div><div id="precVwapReasonLine" style="color:#64748b; font-size:8.5px;">--</div></td>
+                    </tr>
+                    <tr id="precBreakoutCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">BREAKOUT</td>
+                      <td style="padding:5px 7px;"><span id="precBoSignalBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span> <span id="precBoStageTxt" style="color:#38bdf8;">SCAN</span> <span id="precBoScoreTxt" style="color:#f59e0b;">0/100</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><div id="precBoActiveLvlTxt">Paras: --</div><div style="color:#64748b; font-size:8.6px;"><span id="precBoLevelsMap">--</span> · <span id="precBoRetestOf">--</span></div></td>
+                      <td style="padding:5px 7px; font-size:8.8px;"><div id="precBoPlanTxt" style="color:#cbd5e1;">--</div><div id="precBoReasonLine" style="color:#64748b; font-size:8.5px;">--</div></td>
+                    </tr>
+                    <tr id="precSweepCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">SWEEP REVERT</td>
+                      <td style="padding:5px 7px;"><span id="precSweepBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:#1e293b; color:#e2e8f0;">WAIT</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><span id="precSweepRange">Range: --</span></td>
+                      <td style="padding:5px 7px; color:#64748b; font-size:8.8px;"><span id="precSweepDetail">Aktif semasa SIDEWAYS/RANGING</span></td>
+                    </tr>
+                    <tr id="precNewsProtCard" style="border-bottom:1px solid #1e293b;">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">NEWS SHIELD</td>
+                      <td style="padding:5px 7px;"><span id="precNewsProtBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:rgba(16,185,129,0.2); color:#10b981;">SAFE</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><span id="precNewsProtMetrics">Spread: -- | ATR: --</span></td>
+                      <td style="padding:5px 7px; color:#64748b; font-size:8.8px;"><span id="precNewsProtDetail">Kalendar makro dipantau</span></td>
+                    </tr>
+                    <tr id="precRiskCard">
+                      <td style="padding:5px 7px; color:#e2e8f0; font-weight:800;">RISK GATE</td>
+                      <td style="padding:5px 7px;"><span id="precRiskBadge" style="padding:1px 5px; border-radius:3px; font-weight:900; background:rgba(16,185,129,0.2); color:#10b981;">PERMITTED</span></td>
+                      <td style="padding:5px 7px; color:#cbd5e1;"><span id="precRiskMetrics">Risk: 0.5% | Trade: 0/3</span></td>
+                      <td style="padding:5px 7px; color:#f59e0b; font-size:8.8px;"><span id="precRiskDetail">Auto-Execution Live dikunci (DEV)</span></td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
             </details>
 
-            <!-- v153.0 COLLAPSIBLE ENGINE 11 — OFFICIAL QUANTITATIVE VALIDATION SUMMARY CARD -->
-            <details style="background:rgba(15,23,42,0.55); border:1px solid rgba(56,189,248,0.32); border-radius:7px; padding:7px 10px;">
-              <summary style="cursor:pointer; font-family:var(--font-mono); font-size:10px; font-weight:900; color:#38bdf8; letter-spacing:0.4px; list-style:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
-                <span>📊 ENGINE 11 — QUANTITATIVE VALIDATION (55,000 BAR M5 SEBENAR • KOS 7.7p)</span>
-                <span id="precE11MetaTxt" style="font-size:9.2px; color:#94a3b8;">Memuatkan laporan rasmi...</span>
+            <!-- Collapsible Quantitative Validation Summary -->
+            <details style="background:#070b14; border:1px solid #1e293b; border-radius:4px; padding:5px 9px;">
+              <summary style="cursor:pointer; font-size:9.3px; font-weight:900; color:#94a3b8; letter-spacing:0.5px; list-style:none; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px;">
+                <span>VALIDASI KUANTITATIF (55,000 BAR M5 SEBENAR · KOS 7.7P)</span>
+                <span id="precE11MetaTxt" style="font-size:8.8px; color:#64748b;">Memuatkan laporan...</span>
               </summary>
-              <div id="precEngine11Card" style="margin-top:8px; overflow-x:auto; font-family:var(--font-mono);">
-                <table style="width:100%; border-collapse:collapse; font-size:9.3px; color:#cbd5e1; text-align:right;">
+              <div id="precEngine11Card" style="margin-top:6px; overflow-x:auto;">
+                <table style="width:100%; border-collapse:collapse; font-size:9.1px; color:#cbd5e1; text-align:right;">
                   <thead>
-                    <tr style="border-bottom:1px solid #1e293b; color:#94a3b8;">
-                      <th style="text-align:left; padding:3px 6px;">STRATEGI</th>
-                      <th style="padding:3px 6px;">TRADE</th>
-                      <th style="padding:3px 6px;">WR%</th>
-                      <th style="padding:3px 6px;">PF</th>
-                      <th style="padding:3px 6px;">EXP (R)</th>
-                      <th style="padding:3px 6px;">SHARPE</th>
-                      <th style="padding:3px 6px;">NET (7.7p)</th>
-                      <th style="padding:3px 6px;">SESI NY</th>
-                      <th style="padding:3px 6px;">SESI LON</th>
-                      <th style="padding:3px 6px;">MC P95 DD</th>
+                    <tr style="background:#0c1322; border-bottom:1px solid #334155; color:#64748b;">
+                      <th style="text-align:left; padding:4px 6px;">STRATEGI</th>
+                      <th style="padding:4px 6px;">TRADE</th>
+                      <th style="padding:4px 6px;">WR%</th>
+                      <th style="padding:4px 6px;">PF</th>
+                      <th style="padding:4px 6px;">EXP (R)</th>
+                      <th style="padding:4px 6px;">SHARPE</th>
+                      <th style="padding:4px 6px;">NET (7.7P)</th>
+                      <th style="padding:4px 6px;">NY</th>
+                      <th style="padding:4px 6px;">LON</th>
+                      <th style="padding:4px 6px;">MC P95 DD</th>
                     </tr>
                   </thead>
                   <tbody id="precEngine11TableBody">
-                    <tr><td colspan="10" style="text-align:center; padding:6px; color:#64748b;">Memuatkan data Engine 11...</td></tr>
+                    <tr><td colspan="10" style="text-align:center; padding:6px; color:#64748b;">Memuatkan data validasi...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -1165,10 +1090,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=180.0"></script>
-  <script src="/static/js/footprint.js?v=180.0"></script>
-  <script src="/static/js/dom.js?v=180.0"></script>
-  <script src="/static/js/app.js?v=180.0"></script>
+  <script src="/static/js/bookmap.js?v=181.0"></script>
+  <script src="/static/js/footprint.js?v=181.0"></script>
+  <script src="/static/js/dom.js?v=181.0"></script>
+  <script src="/static/js/app.js?v=181.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
