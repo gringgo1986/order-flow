@@ -5486,6 +5486,7 @@ class FootprintRenderer {
       // 5a. Auto-Marked Institutional SNR Zones (H1, H4, D1 — synced 100% with AI Precision SNR Sniper)
       const rawSnr = (snapshot && snapshot.sessions && Array.isArray(snapshot.sessions.valid_htf_snr))
         ? snapshot.sessions.valid_htf_snr : [];
+      const activeSnrZonesForJp = [];
       if (rawSnr.length > 0) {
         const halfWMap = { H1: 1.80, H4: 2.60, D1: 3.50 };
         const parsedZones = [];
@@ -5518,6 +5519,7 @@ class FootprintRenderer {
         const resZones = parsedZones.filter(z => z.isRes && z.high >= viewMinP && z.low <= viewMaxP).sort((a, b) => a.dist - b.dist).slice(0, 2);
         const supZones = parsedZones.filter(z => !z.isRes && z.high >= viewMinP && z.low <= viewMaxP).sort((a, b) => a.dist - b.dist).slice(0, 2);
         const drawZones = [...resZones, ...supZones];
+        for (let di = 0; di < drawZones.length; di++) activeSnrZonesForJp.push(drawZones[di]);
         const usedLabelYs = [];
 
         for (let i = 0; i < drawZones.length; i++) {
@@ -5611,6 +5613,88 @@ class FootprintRenderer {
         const hBody = Math.max(2, Math.abs(yC - yO));
         ctx.fillStyle = colBody;
         ctx.fillRect(cx - bodyW / 2, topY, bodyW, hBody);
+      }
+
+      // 5c. v190.0 6 Institutional Japanese Candlestick Patterns STRICTLY on H1, H4 & D1 ONLY
+      // (Morning Star, Evening Star, Bullish Engulfing, Bearish Engulfing, Hammer, Shooting Star)
+      const curTfU = String(this.timeframe || '').toUpperCase();
+      if (curTfU === 'H1' || curTfU === 'H4' || curTfU === 'D1') {
+        const jpHits = [];
+        for (let i = 2; i < candles.length; i++) {
+          const b0 = candles[i - 2];
+          const b1 = candles[i - 1];
+          const b2 = candles[i];
+          const r0 = Math.max(0.01, b0.high - b0.low);
+          const r1 = Math.max(0.01, b1.high - b1.low);
+          const r2 = Math.max(0.01, b2.high - b2.low);
+          const bd0 = Math.abs(b0.close - b0.open);
+          const bd1 = Math.abs(b1.close - b1.open);
+          const bd2 = Math.abs(b2.close - b2.open);
+          const lw2 = Math.min(b2.open, b2.close) - b2.low;
+          const uw2 = b2.high - Math.max(b2.open, b2.close);
+
+          let patName = '';
+          let isBullPat = true;
+          // 1. Morning Star
+          if (b0.close < b0.open && (bd0 / r0 >= 0.42) && (bd1 / r1 <= 0.40) && b2.close > b2.open && b2.close >= (b0.open + b0.close) * 0.5) {
+            patName = 'MORNING STAR'; isBullPat = true;
+          // 2. Evening Star
+          } else if (b0.close > b0.open && (bd0 / r0 >= 0.42) && (bd1 / r1 <= 0.40) && b2.close < b2.open && b2.close <= (b0.open + b0.close) * 0.5) {
+            patName = 'EVENING STAR'; isBullPat = false;
+          // 3. Bullish Engulfing
+          } else if (b1.close < b1.open && b2.close > b2.open && b2.close >= b1.open && b2.open <= b1.close + 0.35 && bd2 >= bd1 * 0.95) {
+            patName = 'BULL ENGULF'; isBullPat = true;
+          // 4. Bearish Engulfing
+          } else if (b1.close > b1.open && b2.close < b2.open && b2.close <= b1.open && b2.open >= b1.close - 0.35 && bd2 >= bd1 * 0.95) {
+            patName = 'BEAR ENGULF'; isBullPat = false;
+          // 5. Hammer
+          } else if ((lw2 / r2 >= 0.50) && (uw2 / r2 <= 0.25) && b2.close >= b2.low + r2 * 0.55) {
+            patName = 'HAMMER'; isBullPat = true;
+          // 6. Shooting Star
+          } else if ((uw2 / r2 >= 0.50) && (lw2 / r2 <= 0.25) && b2.close <= b2.high - r2 * 0.55) {
+            patName = 'S.STAR'; isBullPat = false;
+          }
+
+          if (patName) {
+            // Check if pattern sits inside/near a matching Support (for Bull) or Resistance (for Bear) zone
+            const atSnr = activeSnrZonesForJp.some(zn =>
+              (isBullPat ? !zn.isRes : zn.isRes) &&
+              (b2.low <= zn.high + 1.5 && b2.high >= zn.low - 1.5)
+            );
+            jpHits.push({ idx: i, name: patName, isBull: isBullPat, atSnr, c: b2 });
+          }
+        }
+
+        // Draw strictly up to 8 most recent patterns (clean, zero overlap, ★ highlight when at SNR!)
+        const recentJp = jpHits.slice(-8);
+        const usedJpRects = [];
+        for (let k = 0; k < recentJp.length; k++) {
+          const hit = recentJp[k];
+          const px = idxToX(hit.idx);
+          const lbl = hit.atSnr ? `★ ${hit.name} ${hit.isBull ? '@SUP' : '@RES'}` : hit.name;
+          ctx.font = hit.atSnr ? 'bold 9.2px JetBrains Mono, monospace' : 'bold 8.5px JetBrains Mono, monospace';
+          const tw = ctx.measureText(lbl).width + 10;
+          const th = 15;
+          let bx = Math.max(4, Math.min(chartW - tw - 4, px - tw / 2));
+          let by = hit.isBull ? (pToY(hit.c.low) + 12) : (pToY(hit.c.high) - 12);
+          by = Math.max(mainChartTop + 26, Math.min(mainChartBottom - 14, by));
+          for (let tr = 0; tr < 4; tr++) {
+            const ov = usedJpRects.some(r => !(bx + tw < r.x || bx > r.x + r.w || by + th / 2 < r.y - th / 2 || by - th / 2 > r.y + th / 2));
+            if (!ov) break;
+            by += (hit.isBull ? 16 : -16);
+          }
+          usedJpRects.push({ x: bx, y: by, w: tw });
+          const col = hit.isBull ? '#00e676' : '#ff3366';
+          ctx.fillStyle = hit.atSnr ? (hit.isBull ? 'rgba(0, 230, 118, 0.22)' : 'rgba(255, 51, 102, 0.22)') : 'rgba(7, 11, 20, 0.86)';
+          ctx.fillRect(bx, by - th / 2, tw, th);
+          ctx.strokeStyle = hit.atSnr ? '#facc15' : col;
+          ctx.lineWidth = hit.atSnr ? 1.2 : 0.85;
+          ctx.strokeRect(bx, by - th / 2, tw, th);
+          ctx.fillStyle = hit.atSnr ? '#fde047' : col;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, bx + tw / 2, by);
+        }
       }
 
       // 6. Live Current Price Line
