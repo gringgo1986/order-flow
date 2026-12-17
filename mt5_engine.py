@@ -8736,7 +8736,7 @@ class OrderFlowEngine:
                 m15_closed=m15_closed,
                 m5_closed=m5_closed,
                 live_price=p,
-                snr_levels=getattr(self, "snr_valid_zones", None),
+                snr_levels=(self.sessions_data or {}).get("valid_htf_snr", []),
                 bookmap_intel=self.bookmap_intel,
                 footprint_intel=self.footprint_intel,
                 ofi_state=getattr(self, "ofi_state", None),
@@ -8838,7 +8838,7 @@ class OrderFlowEngine:
         # v182.0 CHAMPION #14: AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1 + DEEP REJECTION WATCH)
         try:
             self.ai_snr_sniper_state = gold_champ_eng.evaluate_ai_precision_snr_sniper(
-                snr_valid_zones=getattr(self, "snr_valid_zones", None),
+                snr_valid_zones=(self.sessions_data or {}).get("valid_htf_snr", []),
                 m5_closed=m5_closed,
                 m15_closed=m15_closed,
                 live_price=p,
