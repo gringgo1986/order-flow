@@ -5579,16 +5579,22 @@ class FootprintRenderer {
         }
       }
 
-      // 5b. Pure Japanese Candlesticks (Crisp TradingView Green / Red)
-
+      // 5b. Pure Japanese Candlesticks (Crisp TradingView Green / Red with Seamless M1 Continuity)
       for (let i = 0; i < candles.length; i++) {
         const c = candles[i];
+        const prevC = i > 0 ? candles[i - 1] : null;
+        // Seamless continuity: bridge minor M1/tick gaps (<= $3.00) so candles connect cleanly like MT5/TradingView
+        const visO = (prevC && Math.abs(c.open - prevC.close) <= 3.0) ? prevC.close : c.open;
+        const visC = c.close;
+        const visH = Math.max(c.high, visO, visC);
+        const visL = Math.min(c.low, visO, visC);
+
         const cx = idxToX(i);
-        const yO = pToY(c.open);
-        const yC = pToY(c.close);
-        const yH = pToY(c.high);
-        const yL = pToY(c.low);
-        const isBull = c.close >= c.open;
+        const yO = pToY(visO);
+        const yC = pToY(visC);
+        const yH = pToY(visH);
+        const yL = pToY(visL);
+        const isBull = visC >= visO;
         const colBody = isBull ? '#00e676' : '#ff3366';
         const colWick = isBull ? '#10b981' : '#f43f5e';
 
@@ -5600,9 +5606,9 @@ class FootprintRenderer {
         ctx.lineTo(Math.round(cx) + 0.5, yL);
         ctx.stroke();
 
-        // Body
+        // Body (min 2px height so flat/doji candles remain crisp and visible)
         const topY = Math.min(yO, yC);
-        const hBody = Math.max(1.5, Math.abs(yC - yO));
+        const hBody = Math.max(2, Math.abs(yC - yO));
         ctx.fillStyle = colBody;
         ctx.fillRect(cx - bodyW / 2, topY, bodyW, hBody);
       }
@@ -5637,13 +5643,26 @@ class FootprintRenderer {
         const lastT = candles[candles.length - 1].time > 1e12 ? candles[candles.length - 1].time / 1000 : candles[candles.length - 1].time;
         const tfSecSpan = tfMin * 60;
 
+        // Identify strictly the single latest ACTIVE AI Precision SNR signal for clean Entry/SL/TP lines
+        let latestActiveIdx = -1;
+        let latestActiveTs = -1;
+        for (let si = 0; si < snrSigs.length; si++) {
+          const sTmp = snrSigs[si];
+          const actTmp = (!sTmp.is_closed) && String(sTmp.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
+          const tsTmp = Number(sTmp.timestamp || 0);
+          if (actTmp && tsTmp >= latestActiveTs) {
+            latestActiveTs = tsTmp;
+            latestActiveIdx = si;
+          }
+        }
+
         for (let si = 0; si < snrSigs.length; si++) {
           const sg = snrSigs[si];
           const sgTs = Number(sg.timestamp || 0);
           const sgTsSec = sgTs > 1e12 ? sgTs / 1000 : sgTs;
           const isBuySg = String(sg.direction || '').toUpperCase() === 'BUY';
           const sgCol = isBuySg ? '#00e676' : '#ff3366';
-          const isActiveSg = (!sg.is_closed) && String(sg.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
+          const isActiveSg = (si === latestActiveIdx);
 
           // Find matching candle X within visible window
           if (sgTsSec >= firstT - tfSecSpan && sgTsSec <= lastT + tfSecSpan) {
