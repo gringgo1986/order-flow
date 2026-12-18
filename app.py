@@ -1435,7 +1435,7 @@ def update_sltp_endpoint(req: UpdateSLTPRequest):
 def timeframe_endpoint(req: TimeframeRequest):
     """v128.0 + v129.2: Isolated Per-Device Timeframe (M1..D1) — NEVER mutates global engine.timeframe!"""
     tf = str(req.timeframe or "M1").upper().strip()
-    if tf not in ("M1", "M5", "M15", "M30", "H1", "H4", "D1"):
+    if tf not in ("M1", "M5", "M12", "M15", "M30", "H1", "H4", "H8", "D1"):
         return {"status": "error", "message": f"Timeframe {tf} tidak disokong"}
     return {"status": "success", "timeframe": tf, "message": f"Timeframe peranti ditetapkan kepada {tf}"}
 
@@ -1605,8 +1605,8 @@ def history_endpoint(limit: int = 180, tf: str = None, timeframe: str = None, li
     req_tf = (tf or timeframe or engine.timeframe or "M1").upper().strip()
     eff_lim = max(60, min(220, int(limit or 180)))
     is_lite = 1 if int(lite or 0) else 0
-    tf_sec_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
-    ttl_map = {"M1": 2.5, "M5": 5.0, "M15": 10.0, "M30": 12.0, "H1": 15.0, "H4": 20.0, "H8": 20.0, "D1": 25.0}
+    tf_sec_map = {"M1": 60, "M5": 300, "M12": 720, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
+    ttl_map = {"M1": 2.5, "M5": 5.0, "M12": 8.0, "M15": 10.0, "M30": 12.0, "H1": 15.0, "H4": 20.0, "H8": 20.0, "D1": 25.0}
     now_t = time.time()
     tf_sec = tf_sec_map.get(req_tf, 3600)
     cur_bucket = int(now_t // tf_sec) * tf_sec
