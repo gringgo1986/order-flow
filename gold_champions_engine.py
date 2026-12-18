@@ -3140,13 +3140,51 @@ def evaluate_ai_precision_snr_sniper(
                 return f"{tf_name} BEAR ENGULFING"
         return ""
 
+    def _detect_double_wick_rejection(bars_arr: List[Dict[str, Any]], side: str, tf_name: str, lookback: int) -> str:
+        # v194.0: Detect institutional Multi-Touch / Double-Wick Rejection at H4/D1 SNR zones
+        if not bars_arr or len(bars_arr) < lookback or az["tf"] not in ("D1", "H4", "H8"):
+            return ""
+        win = bars_arr[-lookback:]
+        cur_b = win[-1]
+        co, ch, cl, cc = float(cur_b["open"]), float(cur_b["high"]), float(cur_b["low"]), float(cur_b["close"])
+        min_rng = 0.70 if tf_name == "M15" else 0.45
+        wick_hits = 0
+        if side == "BUY":
+            if not (cc > co and cc >= az["low"]):
+                return ""
+            for b in win:
+                bo, bh, bl, bc = float(b["open"]), float(b["high"]), float(b["low"]), float(b["close"])
+                rng = max(0.01, bh - bl)
+                lw = min(bo, bc) - bl
+                uw = bh - max(bo, bc)
+                if (rng >= min_rng) and (bl <= az["high"]) and (bc >= az["low"] - 0.50) and (lw / rng >= 0.35) and (lw >= uw * 1.4):
+                    wick_hits += 1
+            if wick_hits >= 2:
+                return f"{tf_name} DOUBLE WICK REJECT ({wick_hits}x)"
+        else:
+            if not (cc < co and cc <= az["high"]):
+                return ""
+            for b in win:
+                bo, bh, bl, bc = float(b["open"]), float(b["high"]), float(b["low"]), float(b["close"])
+                rng = max(0.01, bh - bl)
+                uw = bh - max(bo, bc)
+                lw = min(bo, bc) - bl
+                if (rng >= min_rng) and (bh >= az["low"]) and (bc <= az["high"] + 0.50) and (uw / rng >= 0.35) and (uw >= lw * 1.4):
+                    wick_hits += 1
+            if wick_hits >= 2:
+                return f"{tf_name} DOUBLE WICK REJECT ({wick_hits}x)"
+        return ""
+
     jp_d1 = _detect_6_jp_htf(d1_closed, sig_dir, "D1")
     jp_h4 = _detect_6_jp_htf(h4_closed, sig_dir, "H4")
     jp_h1 = _detect_6_jp_htf(h1_closed, sig_dir, "H1")
     is_htf_jp = bool(jp_d1 or jp_h4 or jp_h1)
+    dw_m15 = _detect_double_wick_rejection(m15_closed, sig_dir, "M15", 4)
+    dw_m5 = _detect_double_wick_rejection(m5_closed, sig_dir, "M5", 6)
+    is_double_wick = bool(dw_m15 or dw_m5)
     rej_m15 = _check_candle_rejection(c15, c15_prev, sig_dir, "M15")
     rej_m5 = _check_candle_rejection(c5, c5_prev, sig_dir, "M5") if az["tf"] in ("D1", "H4", "H8") else ""
-    rej_label = jp_d1 or jp_h4 or jp_h1 or rej_m15 or rej_m5
+    rej_label = jp_d1 or jp_h4 or jp_h1 or dw_m15 or dw_m5 or rej_m15 or rej_m5
     rej_ok = bool(rej_label)
 
     # ── PENGESAHAN ORDER FLOW DI ZON (BM / FP / DOM) ──
@@ -3181,8 +3219,8 @@ def evaluate_ai_precision_snr_sniper(
         if ask_pct >= 53.0:
             of_tags.append("DOM✓")
 
-    # v191.0: Require 3/3 full Order Flow for M5/M15 rejections (or >=2/3 for H1/H4/D1 6 Japanese candles!)
-    of_req = 2 if is_htf_jp else 3
+    # v194.0: Require >=2/3 Order Flow for H1/H4/D1 6 Japanese candles OR H4/D1 Double-Wick Rejection (3/3 for single-bar M5/M15)
+    of_req = 2 if (is_htf_jp or is_double_wick) else 3
     of_ok = len(of_tags) >= of_req
     out["of_tags"] = of_tags
 
