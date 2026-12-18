@@ -1094,6 +1094,59 @@ def admin_update_payment_config(req: PaymentConfigUpdateRequest, request: Reques
     _save_payment_state()
     return {"status": "success", "config": _payment_config, "message": "✅ Tetapan Gerbang Bayaran Online berjaya disimpan!"}
 
+# v198.0: Admin Institutional Control Center (Risk Controller, Kill Switch, Strategy Toggles, Large Lot & Controlled Martingale)
+import institutional_risk_martingale_engine as inst_ctrl
+
+@app.get("/api/admin/institutional_control")
+def admin_get_institutional_control(request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    return {
+        "status": "success",
+        "config": inst_ctrl.get_control_config(),
+        "public_status": inst_ctrl.get_public_status(),
+        "dev_autotrade_locked": True,
+    }
+
+@app.post("/api/admin/institutional_control")
+async def admin_update_institutional_control(request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    try:
+        payload = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Format JSON tidak sah.")
+    actor = str(user.get("username") or user.get("email") or "admin")
+    updated = inst_ctrl.update_control_config(payload if isinstance(payload, dict) else {}, actor=actor)
+    return {
+        "status": "success",
+        "config": updated,
+        "public_status": inst_ctrl.get_public_status(),
+        "message": "✅ Tetapan Pusat Kawalan Institusi berjaya disimpan & direkod dalam Audit Log!",
+    }
+
+@app.post("/api/admin/kill_switch")
+async def admin_toggle_kill_switch(request: Request):
+    user = get_current_user(request)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Kebenaran Admin diperlukan.")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    active = bool((payload or {}).get("active", True))
+    reason = str((payload or {}).get("reason", "") or "")
+    actor = str(user.get("username") or user.get("email") or "admin")
+    updated = inst_ctrl.set_kill_switch(active=active, actor=actor, reason=reason)
+    return {
+        "status": "success",
+        "config": updated,
+        "public_status": inst_ctrl.get_public_status(),
+        "message": "🚨 EMERGENCY KILL SWITCH DIAKTIFKAN — Semua Auto-Trade & Martingale disekat!" if active else "✅ Emergency Kill Switch dibuka semula.",
+    }
+
 @app.post("/api/admin/payment_orders/{order_id}/approve")
 def admin_approve_payment_order(order_id: str, request: Request):
     user = get_current_user(request)
