@@ -2700,6 +2700,81 @@ class App {
       feedBadge.style.background = 'transparent';
     }
 
+    // v196.0: 3-Mode Strategy Selector + Institutional Confluence Pack Strip (IFVG · Breaker · Wyckoff · RSI Div)
+    if (!this._precModeBound) {
+      this._precModeBound = true;
+      this._precUserMode = localStorage.getItem('gringgo_prec_mode_v196') || 'AUTO';
+      document.querySelectorAll('.prec-mode-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this._precUserMode = btn.getAttribute('data-mode') || 'AUTO';
+          try { localStorage.setItem('gringgo_prec_mode_v196', this._precUserMode); } catch (_) {}
+          this._applyPrecModeButtons();
+        });
+      });
+      this._applyPrecModeButtons = () => {
+        const curM = this._precUserMode || 'AUTO';
+        document.querySelectorAll('.prec-mode-btn').forEach((b) => {
+          const on = (b.getAttribute('data-mode') === curM);
+          b.style.borderColor = on ? '#38bdf8' : '#334155';
+          b.style.background = on ? 'rgba(56,189,248,0.18)' : '#0f172a';
+          b.style.color = on ? '#38bdf8' : '#94a3b8';
+        });
+      };
+      this._applyPrecModeButtons();
+    }
+    const ip = s.institutional_pack_state || null;
+    if (ip) {
+      const uMode = this._precUserMode || 'AUTO';
+      const modeMap = {
+        TREND_FOLLOWING: 'MOD 1 TREND — RBR·DBD + BOS + FVG + VWAP + Order Flow',
+        REVERSAL_HUNTER: 'MOD 2 REVERSAL — DBR·RBD + Liquidity Sweep + Wyckoff + IFVG/Breaker',
+        INSTITUTIONAL_SCALPING: 'MOD 3 SCALP — Bookmap + Footprint + CVD + Imbalance (M5)',
+      };
+      const reasonEl = document.getElementById('precModeActiveReason');
+      if (reasonEl) {
+        if (uMode === 'AUTO') {
+          reasonEl.textContent = `AUTO → ${ip.auto_mode_label || 'TREND'} (${ip.auto_mode_reason || '--'})`;
+          reasonEl.style.color = '#38bdf8';
+        } else {
+          reasonEl.textContent = modeMap[uMode] || uMode;
+          reasonEl.style.color = '#facc15';
+        }
+      }
+      const ifvg = ip.ifvg || {};
+      const ifvgEl = document.getElementById('precIfvgBadge');
+      if (ifvgEl) {
+        ifvgEl.textContent = ifvg.status && ifvg.status !== 'NONE'
+          ? `${ifvg.status}${ifvg.in_zone ? ' [IN]' : ''}`
+          : 'NONE';
+        ifvgEl.style.color = ifvg.direction === 'BUY' ? '#10b981' : (ifvg.direction === 'SELL' ? '#f43f5e' : '#64748b');
+        if (ifvg.low > 0) ifvgEl.title = `IFVG Zon: $${Number(ifvg.low).toFixed(2)}–$${Number(ifvg.high).toFixed(2)}`;
+      }
+      const bb = ip.breaker || {};
+      const bbEl = document.getElementById('precBreakerBadge');
+      if (bbEl) {
+        bbEl.textContent = bb.status && bb.status !== 'NONE'
+          ? `${bb.status}${bb.in_zone ? ' [IN]' : ''}`
+          : 'NONE';
+        bbEl.style.color = bb.direction === 'BUY' ? '#10b981' : (bb.direction === 'SELL' ? '#f43f5e' : '#64748b');
+        if (bb.low > 0) bbEl.title = `Breaker Zon: $${Number(bb.low).toFixed(2)}–$${Number(bb.high).toFixed(2)}`;
+      }
+      const wy = ip.wyckoff || {};
+      const wyEl = document.getElementById('precWyckoffBadge');
+      if (wyEl) {
+        wyEl.textContent = wy.phase || 'SCAN';
+        wyEl.style.color = wy.direction === 'BUY' ? '#10b981' : (wy.direction === 'SELL' ? '#f43f5e' : '#94a3b8');
+        if (wy.detail) wyEl.title = wy.detail;
+      }
+      const rd = ip.rsi_div || {};
+      const rdEl = document.getElementById('precRsiDivBadge');
+      if (rdEl) {
+        rdEl.textContent = rd.status && rd.status !== 'NONE'
+          ? `${rd.status} (+${rd.bonus_pts || 5})`
+          : `RSI ${Number(rd.rsi || 50).toFixed(0)}`;
+        rdEl.style.color = rd.direction === 'BUY' ? '#10b981' : (rd.direction === 'SELL' ? '#f43f5e' : '#64748b');
+      }
+    }
+
     // v185.0 Clean 1-Line Trader Formatter (zero emoji clutter, zero developer SNAKE_CASE, full detail on hover)
     const cleanTxt = (str) => String(str || '').replace(/[🚫❌⏳📈🔒✅✓✗⚡🎯🛡️]/g, '').replace(/\s+/g, ' ').trim();
     const prettyTag = (t) => String(t || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
