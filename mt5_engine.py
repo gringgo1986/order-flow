@@ -34,6 +34,7 @@ import swing_institutional_engine as swing_engine
 import chart_pattern_engine as chart_pat_engine
 import doji_origin_engine as doji_origin_eng
 import gold_champions_engine as gold_champ_eng
+import institutional_risk_martingale_engine as inst_ctrl
 
 # Phase 9 Safety Lock: Keep live automatic execution DISABLED during development & forward-testing!
 DEV_DISABLE_LIVE_AUTOTRADE = True
@@ -8314,7 +8315,7 @@ class OrderFlowEngine:
             snd_tp3 = round(float(snd_st.get("tp3", 0.0) or 0.0), 2)
             last_snd_zk = str(getattr(self, "_last_snd_rbr_dbd_zone_key", "") or "")
             # Strictly 1 elite signal per unique Fresh RBR/DBR/DBD/RBD zone!
-            if snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_zk and (snd_zk != last_snd_zk):
+            if inst_ctrl.is_scanner_enabled("snd_4pattern") and snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_zk and (snd_zk != last_snd_zk):
                 has_open_snd_same = any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -8866,7 +8867,7 @@ class OrderFlowEngine:
             asn_tp1 = round(float(asn.get("tp1", 0.0) or 0.0), 2)
             asn_tp2 = round(float(asn.get("tp2", 0.0) or 0.0), 2)
             asn_tp3 = round(float(asn.get("tp3", 0.0) or 0.0), 2)
-            if asn_act in ("BUY", "SELL") and asn_sl > 100.0 and asn_tp2 > 100.0 and asn_zk:
+            if inst_ctrl.is_scanner_enabled("ai_snr_sniper") and asn_act in ("BUY", "SELL") and asn_sl > 100.0 and asn_tp2 > 100.0 and asn_zk:
                 asn_hist = [
                     s for s in self.bookmap_signals
                     if (str(s.get("id", "")).startswith("aisnr_") or str(s.get("module_tier", "")).upper() == "AI_PRECISION_SNR")
@@ -8952,7 +8953,7 @@ class OrderFlowEngine:
             ip_tp3 = round(float(ip.get("tp3", 0.0) or 0.0), 2)
             last_ip_zk = str(getattr(self, "_last_inst_pack_zk", "") or "")
             last_ip_ts = float(getattr(self, "_last_inst_pack_ts", 0.0) or 0.0)
-            if ip_sig in ("BUY", "SELL") and ip_sl > 100.0 and ip_tp2 > 100.0 and ip_zk and (ip_zk != last_ip_zk) and (now - last_ip_ts >= 3600.0):
+            if inst_ctrl.is_scanner_enabled("institutional_smc_wyckoff") and ip_sig in ("BUY", "SELL") and ip_sl > 100.0 and ip_tp2 > 100.0 and ip_zk and (ip_zk != last_ip_zk) and (now - last_ip_ts >= 3600.0):
                 has_open_ip = any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -9417,11 +9418,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10619,6 +10620,7 @@ class OrderFlowEngine:
             "sop_gringgo_mtf_state": getattr(self, "sop_gringgo_mtf_state", {}),
             "ai_snr_sniper_state": getattr(self, "ai_snr_sniper_state", {}),
             "institutional_pack_state": getattr(self, "institutional_pack_state", {}),
+            "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
             "data_feed_badge": (
