@@ -5366,7 +5366,7 @@ class FootprintRenderer {
       const rawCandles = (snapshot && snapshot.candles) ? snapshot.candles : [];
       if (!rawCandles || rawCandles.length === 0) return;
 
-      const numBars = Math.max(10, Math.min(180, this.csVisibleBars || 42));
+      const numBars = Math.max(10, Math.min(260, this.csVisibleBars || 42));
       const candles = this._sliceCandlesWithOffset(rawCandles, numBars);
       if (!candles || candles.length === 0) return;
 
@@ -6158,7 +6158,7 @@ class FootprintRenderer {
     if (this.viewMode === 'candlestick') {
       const cur = this.csVisibleBars || 34;
       const step = cur >= 90 ? 14 : (cur >= 45 ? 8 : 4);
-      this.csVisibleBars = Math.min(180, cur + step);
+      this.csVisibleBars = Math.min(260, cur + step);
     } else if (this.viewMode === 'clusterdelta') {
       const cur = this.cdVisibleCols || 16;
       const step = cur >= 70 ? 12 : (cur >= 40 ? 8 : (cur >= 22 ? 4 : 2));
