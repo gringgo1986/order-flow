@@ -3290,10 +3290,12 @@ class OrderFlowEngine:
         tf_map = {
             "M1":  (60,    getattr(mt5, "TIMEFRAME_M1", 1)),
             "M5":  (300,   getattr(mt5, "TIMEFRAME_M5", 5)),
+            "M12": (720,   getattr(mt5, "TIMEFRAME_M12", 12)),
             "M15": (900,   getattr(mt5, "TIMEFRAME_M15", 15)),
             "M30": (1800,  getattr(mt5, "TIMEFRAME_M30", 30)),
             "H1":  (3600,  getattr(mt5, "TIMEFRAME_H1", 16385)),
             "H4":  (14400, getattr(mt5, "TIMEFRAME_H4", 16388)),
+            "H8":  (28800, getattr(mt5, "TIMEFRAME_H8", 16392)),
             "D1":  (86400, getattr(mt5, "TIMEFRAME_D1", 16408))
         }
 
@@ -10293,17 +10295,41 @@ class OrderFlowEngine:
         return out
 
     def _fetch_and_build_tf_candles(self, tf_u: str, b_int: str, fetch_lim: int = 180) -> List[Dict[str, Any]]:
-        """v133.6 + v139.1: Fetches real exchange klines & builds full Footprint clusters ONLY for the latest 38 bars (cuts JSON ~50% further!)."""
+        """v133.6 + v199.0: Fetches real exchange klines (resamples real 3m -> exact 12m buckets for M12) & builds full Footprint clusters for latest 38 bars."""
         ref_p = float(self.last_price or self.current_bid or 0.0)
+        is_m12 = (tf_u == "M12" or b_int == "12m")
+        eff_int = "3m" if is_m12 else b_int
+        eff_lim = min(720, fetch_lim * 4) if is_m12 else fetch_lim
         urls = [
-            f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={b_int}&limit={fetch_lim}",
-            f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={b_int}&limit={fetch_lim}",
+            f"https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval={eff_int}&limit={eff_lim}",
+            f"https://api.binance.com/api/v3/klines?symbol=PAXGUSDT&interval={eff_int}&limit={eff_lim}",
         ]
         for url in urls:
             try:
                 data = self._fetch_json_keepalive(url, timeout=3.5)
                 if not isinstance(data, list) or len(data) < 5:
                     continue
+                if is_m12:
+                    # Resample real 3m exchange klines into exact 12-minute (720s) OHLCV+TakerBuy buckets
+                    buckets: Dict[int, List[Any]] = {}
+                    for k in data:
+                        t_s = int(int(k[0]) // 1000)
+                        b_ts = (t_s // 720) * 720
+                        o_k, h_k, l_k, c_k = float(k[1]), float(k[2]), float(k[3]), float(k[4])
+                        v_k = float(k[5])
+                        tb_k = float(k[9]) if len(k) > 9 else (v_k * 0.5)
+                        if b_ts not in buckets:
+                            buckets[b_ts] = [b_ts * 1000, o_k, h_k, l_k, c_k, v_k, 0, 0, 0, tb_k]
+                        else:
+                            cur_b = buckets[b_ts]
+                            cur_b[2] = max(cur_b[2], h_k)
+                            cur_b[3] = min(cur_b[3], l_k)
+                            cur_b[4] = c_k
+                            cur_b[5] += v_k
+                            cur_b[9] += tb_k
+                    data = [buckets[ts] for ts in sorted(buckets.keys())][-fetch_lim:]
+                    if len(data) < 5:
+                        continue
                 last_close = float(data[-1][4])
                 basis = getattr(self, "_paxg_basis", None)
                 if basis is None or (ref_p > 100.0 and abs((ref_p - last_close) - float(basis)) > 15.0):
@@ -10336,8 +10362,8 @@ class OrderFlowEngine:
     def _prewarm_all_timeframes_bg(self):
         """v133.6 + v139.1: Parallel pre-warm of M5..D1 caches right after server boot (~1s total), plus gentle periodic keep-fresh."""
         from concurrent.futures import ThreadPoolExecutor
-        b_map = [("M5", "5m"), ("M15", "15m"), ("M30", "30m"), ("H1", "1h"), ("H4", "4h"), ("H8", "8h"), ("D1", "1d")]
-        tf_sec_map = {"M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
+        b_map = [("M5", "5m"), ("M12", "12m"), ("M15", "15m"), ("M30", "30m"), ("H1", "1h"), ("H4", "4h"), ("H8", "8h"), ("D1", "1d")]
+        tf_sec_map = {"M5": 300, "M12": 720, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
         time.sleep(1.0)
         cache = getattr(self, "_tf_candles_cache", None)
         if cache is None:
@@ -10404,9 +10430,9 @@ class OrderFlowEngine:
                     trimmed.append(bar)
             return trimmed
 
-        b_map = {"M1": "1m", "M5": "5m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "H8": "8h", "D1": "1d"}
-        tf_sec_map = {"M1": 60, "M5": 300, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
-        ttl_map = {"M1": 25.0, "M5": 45.0, "M15": 90.0, "M30": 120.0, "H1": 300.0, "H4": 600.0, "H8": 600.0, "D1": 900.0}
+        b_map = {"M1": "1m", "M5": "5m", "M12": "12m", "M15": "15m", "M30": "30m", "H1": "1h", "H4": "4h", "H8": "8h", "D1": "1d"}
+        tf_sec_map = {"M1": 60, "M5": 300, "M12": 720, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
+        ttl_map = {"M1": 25.0, "M5": 45.0, "M12": 75.0, "M15": 90.0, "M30": 120.0, "H1": 300.0, "H4": 600.0, "H8": 600.0, "D1": 900.0}
         b_int = b_map.get(tf_u)
         if not b_int:
             res_fb = self.get_historical_candles(limit=eff_lim)
@@ -10470,7 +10496,7 @@ class OrderFlowEngine:
     def get_all_timeframes_lite_bundle(self, limit: int = 160) -> Dict[str, List[Dict[str, Any]]]:
         """v139.1: Single-shot bundle of all 8 timeframes (M1..D1) in ultra-light OHLC format for <5ms TradingView-speed browser switching!"""
         from concurrent.futures import ThreadPoolExecutor
-        tfs = ["M1", "M5", "M15", "M30", "H1", "H4", "H8", "D1"]
+        tfs = ["M1", "M5", "M12", "M15", "M30", "H1", "H4", "H8", "D1"]
         eff_lim = max(80, min(180, int(limit or 160)))
         result: Dict[str, List[Dict[str, Any]]] = {}
 
