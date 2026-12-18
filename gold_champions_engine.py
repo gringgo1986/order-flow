@@ -3009,22 +3009,26 @@ def evaluate_ai_precision_snr_sniper(
         out["detail"] = f"Menunggu harga masuk zon | RES: {out['nearest_res']} | SUP: {out['nearest_sup']}"
         return out
 
-    # v191.0 Bug #2 Fix: Block when BOTH SUP & RES zones overlap at the exact same live price (eliminates simultaneous BUY & SELL!)
-    has_sup_touch = any(z["role"] == "SUP" for z in touched_zones)
-    has_res_touch = any(z["role"] == "RES" for z in touched_zones)
-    if has_sup_touch and has_res_touch:
+    # Pilih zon paling kuat (D1 > H4 > H1) & paling dekat dengan harga semasa
+    touched_zones.sort(key=lambda z: (-z["weight"], abs(z["price"] - p)))
+    top_weight = touched_zones[0]["weight"]
+    top_tier_zones = [z for z in touched_zones if z["weight"] == top_weight]
+
+    # v191.1 Fix: Hanya sekat ZON BERTINDIH jika SUP & RES bertindih pada TF/berat yang SAMA (cth: H4 SUP vs H4 RES).
+    # Jika zon besar (H4/D1) bertindih dengan zon kecil (H1), zon besar (H4/D1) diutamakan!
+    has_sup_top = any(z["role"] == "SUP" for z in top_tier_zones)
+    has_res_top = any(z["role"] == "RES" for z in top_tier_zones)
+    if has_sup_top and has_res_top:
         out["stage"] = "CONFLICT_OVERLAP"
         out["score"] = 25
         out["in_zone"] = True
         out["rejection_type"] = "ZON BERTINDIH (TUNGGU)"
         out["hud_summary"] = "ZON SUP/RES BERTINDIH"
-        out["detail"] = f"Zon SUP & RES bertindih pada ${p:.2f} — AI menunggu harga keluar dari kawasan bercelaru"
-        out["reasons_blocked"].append("Zon SUP & RES bertindih pada harga sama (elak BUY/SELL serentak)")
+        out["detail"] = f"Zon SUP & RES TF sama bertindih pada ${p:.2f} — AI menunggu harga keluar dari kawasan bercelaru"
+        out["reasons_blocked"].append("Zon SUP & RES TF sama bertindih pada harga sama (elak BUY/SELL serentak)")
         return out
 
-    # Pilih zon paling kuat (D1 > H4 > H1) & paling dekat dengan harga semasa
-    touched_zones.sort(key=lambda z: (-z["weight"], abs(z["price"] - p)))
-    az = touched_zones[0]
+    az = top_tier_zones[0]
     sig_dir = "BUY" if az["role"] == "SUP" else "SELL"
 
     # v191.0 Bug #4 Fix: Anti-Counter-Trend Guard for H1 zones (do NOT fade strong H4 trend on minor H1 zones)
