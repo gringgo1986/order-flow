@@ -5423,13 +5423,29 @@ class FootprintRenderer {
       const idxToX = (idx) => (idx + 0.5) * slotW;
       this._lastCandleSlots = candles.map((c, i) => ({ x: idxToX(i), time: c.time, candle: c }));
 
-      // 3. Crisp TradingView/MT5-Style Dense Price Grid & High-Contrast Right Price Axis (v192.1)
-      const targetTicks = Math.max(8, Math.min(20, Math.floor(mainChartH / 26)));
-      const rawStep = priceSpan / targetTicks;
-      const niceSteps = [0.10, 0.20, 0.25, 0.50, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0];
-      let pStep = niceSteps[niceSteps.length - 1];
-      for (const ns of niceSteps) {
-        if (ns >= rawStep) { pStep = ns; break; }
+      // 3. Crisp Timeframe-Locked XAUUSD Price Grid & High-Contrast Right Price Axis (v196.1)
+      // M1/M5 -> $1.00 (3400.00, 3401.00, 3402.00) | M15/M30 -> $5.00 (3400.00, 3405.00, 3410.00) | H1 -> $10 | H4/H8 -> $20 | D1 -> $50
+      const tfU = String(this.timeframe || 'M5').toUpperCase();
+      const tfPrefStep = (tfU === 'M1' || tfU === 'M5') ? 1.0
+        : ((tfU === 'M15' || tfU === 'M30') ? 5.0
+        : (tfU === 'H1' ? 10.0
+        : ((tfU === 'H4' || tfU === 'H8') ? 20.0 : 50.0)));
+      const niceSteps = [0.25, 0.50, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0];
+      let pStep = tfPrefStep;
+      const pxPerStep = (pStep / priceSpan) * mainChartH;
+      if (pxPerStep < 14) {
+        // Zoomed very far out: step up cleanly so labels never overlap
+        const minStep = (15 / Math.max(80, mainChartH)) * priceSpan;
+        pStep = niceSteps[niceSteps.length - 1];
+        for (const ns of niceSteps) {
+          if (ns >= minStep) { pStep = ns; break; }
+        }
+      } else if (pxPerStep > 75 && tfPrefStep >= 5.0) {
+        // Zoomed very close in on HTF: allow cleaner finer step
+        const idealStep = (32 / Math.max(80, mainChartH)) * priceSpan;
+        for (const ns of niceSteps) {
+          if (ns >= idealStep) { pStep = ns; break; }
+        }
       }
       const firstGridP = Math.ceil(viewMinP / pStep) * pStep;
 
