@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=192.1">
+  <link rel="stylesheet" href="/static/css/style.css?v=193.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -234,6 +234,7 @@
             <span style="display:inline-block; width:64px; height:11px; border-radius:2px; border:1px solid #475569; background:linear-gradient(90deg, #081524 0%, #0077b6 30%, #ffffff 50%, #ffe600 68%, #ff7700 84%, #e60000 100%);" title="Skala Kecairan Heatmap: Biru → Putih → Kuning → Oren → Merah (Paling Tebal)"></span>
           </div>
 
+          <button class="tool-btn" id="btnToggleDrawStudio" title="Studio Lukis &amp; Tulis (Garisan, Trendline, Kotak Zon, Pen Bebas &amp; Teks — Semua 4 Modul)" style="border-color:#facc15; color:#fde047; font-weight:800;">✏️ Lukis</button>
           <button class="tool-btn active" id="btnToggleSound" title="Makluman Bunyi Audio (Whale Ping & Sentuhan Zon)">🔊</button>
           <button class="tool-btn" id="btnScreenshot" title="Simpan Tangkapan Skrin Carta (PNG)">📸</button>
           <button class="tool-btn" id="btnFullscreen" title="Mod Skrin Penuh (Zen Mode)">⛶</button>
@@ -255,6 +256,27 @@
         </div>
         <canvas id="bookmapCanvas"></canvas>
         <canvas id="footprintCanvas" style="display:none;"></canvas>
+        <!-- v193.0 Universal Drawing & Annotation Layer (Works across Bookmap, Cluster, Footprint & Lilin!) -->
+        <canvas id="drawOverlayCanvas" style="position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:45;"></canvas>
+        <div id="drawStudioBar" style="display:none; position:absolute; top:30px; left:10px; z-index:60; background:rgba(7,11,20,0.95); border:1px solid #334155; border-radius:6px; padding:4px 6px; box-shadow:0 8px 24px rgba(0,0,0,0.65); align-items:center; gap:4px; flex-wrap:wrap; font-family:var(--font-mono); font-size:9.5px;">
+          <button type="button" class="tool-btn draw-tool-btn active" data-dtool="pan" title="Kembali kawal carta (Pan/Zoom)" style="padding:2px 6px; font-size:9.5px;">↖ Pan</button>
+          <button type="button" class="tool-btn draw-tool-btn" data-dtool="hline" title="1 Klik: Garisan Mendatar (SNR)" style="padding:2px 6px; font-size:9.5px;">― Garis</button>
+          <button type="button" class="tool-btn draw-tool-btn" data-dtool="trend" title="Klik &amp; Tarik: Trendline" style="padding:2px 6px; font-size:9.5px;">╱ Trend</button>
+          <button type="button" class="tool-btn draw-tool-btn" data-dtool="box" title="Klik &amp; Tarik: Kotak Zon" style="padding:2px 6px; font-size:9.5px;">▭ Zon</button>
+          <button type="button" class="tool-btn draw-tool-btn" data-dtool="pen" title="Klik &amp; Tarik: Pen Bebas" style="padding:2px 6px; font-size:9.5px;">✏️ Pen</button>
+          <button type="button" class="tool-btn draw-tool-btn" data-dtool="text" title="1 Klik: Tulis Teks / Nota di Carta" style="padding:2px 6px; font-size:9.5px; color:#38bdf8; font-weight:900;">T Teks</button>
+          <span style="color:#334155;">|</span>
+          <button type="button" class="draw-col-btn" data-dcol="#facc15" title="Kuning Emas" style="width:14px; height:14px; border-radius:50%; background:#facc15; border:2px solid #fff; cursor:pointer; padding:0;"></button>
+          <button type="button" class="draw-col-btn" data-dcol="#00e676" title="Hijau" style="width:14px; height:14px; border-radius:50%; background:#00e676; border:1px solid #334155; cursor:pointer; padding:0;"></button>
+          <button type="button" class="draw-col-btn" data-dcol="#ff3366" title="Merah" style="width:14px; height:14px; border-radius:50%; background:#ff3366; border:1px solid #334155; cursor:pointer; padding:0;"></button>
+          <button type="button" class="draw-col-btn" data-dcol="#38bdf8" title="Cyan" style="width:14px; height:14px; border-radius:50%; background:#38bdf8; border:1px solid #334155; cursor:pointer; padding:0;"></button>
+          <button type="button" class="draw-col-btn" data-dcol="#f8fafc" title="Putih" style="width:14px; height:14px; border-radius:50%; background:#f8fafc; border:1px solid #334155; cursor:pointer; padding:0;"></button>
+          <span style="color:#334155;">|</span>
+          <button type="button" class="tool-btn" id="btnDrawUndo" title="Batal 1 lukisan terakhir" style="padding:2px 6px; font-size:9.5px;">↩</button>
+          <button type="button" class="tool-btn" id="btnDrawVis" title="Sorok / Papar semua lukisan" style="padding:2px 6px; font-size:9.5px;">👁️</button>
+          <button type="button" class="tool-btn" id="btnDrawClear" title="Padam semua lukisan modul ini" style="padding:2px 6px; font-size:9.5px; color:#f87171;">🗑️</button>
+          <button type="button" class="tool-btn" id="btnDrawClose" title="Tutup bar alat lukis" style="padding:2px 5px; font-size:9.5px; color:#94a3b8;">✕</button>
+        </div>
                 <div class="chart-tooltip" id="chartTooltip"></div>
 
       </div>
@@ -1064,10 +1086,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=192.1"></script>
-  <script src="/static/js/footprint.js?v=192.1"></script>
-  <script src="/static/js/dom.js?v=192.1"></script>
-  <script src="/static/js/app.js?v=192.1"></script>
+  <script src="/static/js/bookmap.js?v=193.0"></script>
+  <script src="/static/js/footprint.js?v=193.0"></script>
+  <script src="/static/js/dom.js?v=193.0"></script>
+  <script src="/static/js/app.js?v=193.0"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
