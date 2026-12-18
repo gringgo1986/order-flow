@@ -10411,9 +10411,28 @@ class OrderFlowEngine:
         - include_clusters=True keeps full Footprint clusters strictly on latest 38 bars.
         """
         tf_u = (tf_str or self.timeframe or "M1").upper().strip()
-        eff_lim = max(60, min(220, int(limit or 180)))
+        eff_lim = max(60, min(500, int(limit or (480 if tf_u == "M1" else 180))))
         if tf_u == (self.timeframe or "M1").upper():
             hist = self.get_historical_candles(limit=eff_lim)
+            # v201.1: If M1 has fewer than 300 bars in memory (e.g. after server restart), fetch 480 real 1m bars (~8h history)!
+            if tf_u == "M1" and len(hist) < min(300, eff_lim):
+                cache_m1 = getattr(self, "_tf_candles_cache", None)
+                if cache_m1 is None:
+                    cache_m1 = {}
+                    self._tf_candles_cache = cache_m1
+                m1_ent = cache_m1.get("M1_DEEP")
+                if m1_ent and (time.time() - float(m1_ent.get("ts", 0.0))) < 45.0 and len(m1_ent.get("candles") or []) >= 200:
+                    deep_m1 = list(m1_ent["candles"])
+                else:
+                    deep_m1 = self._fetch_and_build_tf_candles("M1", "1m", fetch_lim=min(500, max(480, eff_lim)))
+                    if deep_m1:
+                        cache_m1["M1_DEEP"] = {"ts": time.time(), "candles": deep_m1}
+                if deep_m1 and len(deep_m1) > len(hist):
+                    # Merge live tail from self.candles on top of deep_m1
+                    by_ts = {int(b.get("time", 0) or 0): b for b in deep_m1}
+                    for b in hist:
+                        by_ts[int(b.get("time", 0) or 0)] = b
+                    hist = [by_ts[k] for k in sorted(by_ts.keys())][-eff_lim:]
             if not include_clusters:
                 return self._strip_clusters_lite(hist)
             if len(hist) <= 40:
