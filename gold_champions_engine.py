@@ -2997,12 +2997,10 @@ def evaluate_ai_precision_snr_sniper(
     c5_o, c5_h, c5_l, c5_c = float(c5["open"]), float(c5["high"]), float(c5["low"]), float(c5["close"])
     c15_o, c15_h, c15_l, c15_c = float(c15["open"]), float(c15["high"]), float(c15["low"]), float(c15["close"])
 
+    # v191.0 Bug #1 Fix: STRICT LIVE PRICE INSIDE ZONE ONLY (±$0.50 max — ZERO chasing outside zone!)
     touched_zones = []
     for z in zones:
-        in_live = (z["low"] <= p <= z["high"])
-        in_c5 = (c5_l <= z["high"] and c5_h >= z["low"])
-        in_c15 = (c15_l <= z["high"] and c15_h >= z["low"])
-        if in_live or in_c5 or in_c15:
+        if (z["low"] - 0.50) <= p <= (z["high"] + 0.50):
             touched_zones.append(z)
 
     if not touched_zones:
@@ -3011,10 +3009,42 @@ def evaluate_ai_precision_snr_sniper(
         out["detail"] = f"Menunggu harga masuk zon | RES: {out['nearest_res']} | SUP: {out['nearest_sup']}"
         return out
 
+    # v191.0 Bug #2 Fix: Block when BOTH SUP & RES zones overlap at the exact same live price (eliminates simultaneous BUY & SELL!)
+    has_sup_touch = any(z["role"] == "SUP" for z in touched_zones)
+    has_res_touch = any(z["role"] == "RES" for z in touched_zones)
+    if has_sup_touch and has_res_touch:
+        out["stage"] = "CONFLICT_OVERLAP"
+        out["score"] = 25
+        out["in_zone"] = True
+        out["rejection_type"] = "ZON BERTINDIH (TUNGGU)"
+        out["hud_summary"] = "ZON SUP/RES BERTINDIH"
+        out["detail"] = f"Zon SUP & RES bertindih pada ${p:.2f} — AI menunggu harga keluar dari kawasan bercelaru"
+        out["reasons_blocked"].append("Zon SUP & RES bertindih pada harga sama (elak BUY/SELL serentak)")
+        return out
+
     # Pilih zon paling kuat (D1 > H4 > H1) & paling dekat dengan harga semasa
     touched_zones.sort(key=lambda z: (-z["weight"], abs(z["price"] - p)))
     az = touched_zones[0]
     sig_dir = "BUY" if az["role"] == "SUP" else "SELL"
+
+    # v191.0 Bug #4 Fix: Anti-Counter-Trend Guard for H1 zones (do NOT fade strong H4 trend on minor H1 zones)
+    if az["tf"] == "H1" and h4_closed and len(h4_closed) >= 50:
+        h4_cl = [float(b["close"]) for b in h4_closed]
+        h4_e20 = _ema_series(h4_cl, 20)[-1]
+        h4_e50 = _ema_series(h4_cl, 50)[-1]
+        h4_bull_strong = (h4_e20 > h4_e50) and (p > h4_e20)
+        h4_bear_strong = (h4_e20 < h4_e50) and (p < h4_e20)
+        if (sig_dir == "SELL" and h4_bull_strong) or (sig_dir == "BUY" and h4_bear_strong):
+            out["stage"] = "H1_COUNTER_H4_BLOCKED"
+            out["in_zone"] = True
+            out["score"] = 35
+            out["active_zone_tf"] = az["tf"]
+            out["active_zone_label"] = f"{az['tag']} ${az['low']:.2f}–${az['high']:.2f}"
+            out["rejection_type"] = "H1 LAWAN TREND H4"
+            out["hud_summary"] = f"H1 {sig_dir} DISEKAT (H4)"
+            out["detail"] = f"Zon {out['active_zone_label']} melawan trend kuat H4 — hanya zon H4/D1 dibenarkan untuk reversal"
+            out["reasons_blocked"].append(f"Zon H1 {sig_dir} melawan trend kuat H4")
+            return out
 
     out["in_zone"] = True
     out["direction"] = sig_dir
@@ -3085,33 +3115,33 @@ def evaluate_ai_precision_snr_sniper(
         return ""
 
     def _check_candle_rejection(cur_b: Dict[str, Any], prev_b: Dict[str, Any], side: str, tf_name: str) -> str:
+        # v191.0 Bug #2 Fix: Remove loose STRONG BULL/BEAR REJECT — require true Pin Bar (>=50% wick) or true Engulfing!
         o, h, l, c = float(cur_b["open"]), float(cur_b["high"]), float(cur_b["low"]), float(cur_b["close"])
         po, pc = float(prev_b["open"]), float(prev_b["close"])
         rng = max(0.01, h - l)
         body = abs(c - o)
+        pbody = abs(pc - po)
         lw = min(o, c) - l
         uw = h - max(o, c)
+        min_wick = 0.50 if tf_name == "M15" else 0.55
         if side == "BUY":
-            if (lw / rng >= 0.40) and (c >= l + rng * 0.55) and (l <= az["high"]):
+            if (lw / rng >= min_wick) and (uw / rng <= 0.25) and (c >= l + rng * 0.58) and (l <= az["high"]):
                 return f"{tf_name} HAMMER/PIN ({int(lw / rng * 100)}% WICK)"
-            if (c > o) and (pc < po) and (c >= po) and (body / rng >= 0.45):
+            if tf_name == "M15" and (c > o) and (pc < po) and (c >= po) and (body >= pbody) and (body / rng >= 0.48):
                 return f"{tf_name} BULL ENGULFING"
-            if (c > o) and (body / rng >= 0.55) and (c > az["low"]) and (l <= az["high"]):
-                return f"{tf_name} STRONG BULL REJECT"
         else:
-            if (uw / rng >= 0.40) and (c <= h - rng * 0.55) and (h >= az["low"]):
+            if (uw / rng >= min_wick) and (lw / rng <= 0.25) and (c <= h - rng * 0.58) and (h >= az["low"]):
                 return f"{tf_name} S.STAR/PIN ({int(uw / rng * 100)}% WICK)"
-            if (c < o) and (pc > po) and (c <= po) and (body / rng >= 0.45):
+            if tf_name == "M15" and (c < o) and (pc > po) and (c <= po) and (body >= pbody) and (body / rng >= 0.48):
                 return f"{tf_name} BEAR ENGULFING"
-            if (c < o) and (body / rng >= 0.55) and (c < az["high"]) and (h >= az["low"]):
-                return f"{tf_name} STRONG BEAR REJECT"
         return ""
 
     jp_d1 = _detect_6_jp_htf(d1_closed, sig_dir, "D1")
     jp_h4 = _detect_6_jp_htf(h4_closed, sig_dir, "H4")
     jp_h1 = _detect_6_jp_htf(h1_closed, sig_dir, "H1")
+    is_htf_jp = bool(jp_d1 or jp_h4 or jp_h1)
     rej_m15 = _check_candle_rejection(c15, c15_prev, sig_dir, "M15")
-    rej_m5 = _check_candle_rejection(c5, c5_prev, sig_dir, "M5")
+    rej_m5 = _check_candle_rejection(c5, c5_prev, sig_dir, "M5") if az["tf"] in ("D1", "H4", "H8") else ""
     rej_label = jp_d1 or jp_h4 or jp_h1 or rej_m15 or rej_m5
     rej_ok = bool(rej_label)
 
@@ -3147,15 +3177,19 @@ def evaluate_ai_precision_snr_sniper(
         if ask_pct >= 53.0:
             of_tags.append("DOM✓")
 
-    of_ok = len(of_tags) >= 2
+    # v191.0: Require 3/3 full Order Flow for M5/M15 rejections (or >=2/3 for H1/H4/D1 6 Japanese candles!)
+    of_req = 2 if is_htf_jp else 3
+    of_ok = len(of_tags) >= of_req
     out["of_tags"] = of_tags
 
-    # News & Spread Gate
+    # News, Spread & Active Session Gate (v191.0 Bug #3: block dead session 02:00-07:00 MYT)
     np7 = news_protection or {}
     news_ok = not bool(np7.get("news_blocked", False))
     sp_val = float(spread or 0.50)
     spread_ok = sp_val <= 0.85
-    risk_ok = news_ok and spread_ok
+    myt_hour = (datetime.fromtimestamp(now, tz=timezone.utc).hour + 8) % 24
+    session_ok = not (2 <= myt_hour < 7)
+    risk_ok = news_ok and spread_ok and session_ok
 
     # Skor penuh 0-100: In Zone (30) + HTF Bonus (10) + Rejection Candle (30) + Order Flow (20) + Risk Safe (10)
     htf_bonus = 10 if az["tf"] in ("D1", "H4", "H8") else 6
@@ -3202,7 +3236,7 @@ def evaluate_ai_precision_snr_sniper(
         "tp2": tp2,
         "tp3": tp3,
         "rr": 2.0,
-        "zone_key": f"AISNR_{az['tf']}_{az['role']}_{int(round(az['price']))}",
+        "zone_key": f"AISNR_{az['tf']}_{az['role']}_{int(az['price'] // 5) * 5}",
         "invalidation_rule": inv,
         "cashflow_plan": f"Tutup 50% @ TP1 (${tp1:.2f} / +1.0R) → BE +5p → 50% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
