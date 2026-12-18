@@ -5895,6 +5895,13 @@ class FootprintRenderer {
         ctx.fillText(badgeStr, bx + 7, 15);
       }
 
+      // 6c. v200.0 Institutional Auto Trendlines (Max 1 TL RES + 1 TL SUP, Zero-Repaint Closed Pivots, Synced with Global Auto TL Toggle)
+      if (this.showAutoTrendline && rawCandles.length >= 8) {
+        const endSliceIdx = Math.max(1, rawCandles.length - Math.max(0, this.barOffset || 0));
+        const histUpToView = rawCandles.slice(0, endSliceIdx);
+        this._drawAutoTrendlines(ctx, histUpToView, candles.length, idxToX, pToY, chartW, mainChartTop + 22, mainChartBottom - 6);
+      }
+
       // User manual drawings (if any)
       if (typeof this._drawUserDrawings === 'function') {
         this._drawUserDrawings(ctx, chartW, mainChartH);
