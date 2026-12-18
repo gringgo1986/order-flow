@@ -5650,11 +5650,12 @@ class FootprintRenderer {
         ctx.fillRect(cx - bodyW / 2, topY, bodyW, hBody);
       }
 
-      // 5c. v190.0 6 Institutional Japanese Candlestick Patterns STRICTLY on H1, H4 & D1 ONLY
-      // (Morning Star, Evening Star, Bullish Engulfing, Bearish Engulfing, Hammer, Shooting Star)
+      // 5c. v197.1 6 Institutional Japanese Candlestick Patterns INSIDE/AT matching H1/H4/D1 SNR Zones
+      // Active on M5, M15, M30, H1, H4, H8, D1 (excludes noisy M1; strictly inside matching SNR zone — zero mid-air clutter!)
       const curTfU = String(this.timeframe || '').toUpperCase();
-      if (curTfU === 'H1' || curTfU === 'H4' || curTfU === 'D1') {
+      if (['M5', 'M15', 'M30', 'H1', 'H4', 'H8', 'D1'].includes(curTfU) && activeSnrZonesForJp.length > 0) {
         const jpHits = [];
+        const minRangeJp = (curTfU === 'M5') ? 0.45 : ((curTfU === 'M15' || curTfU === 'M30') ? 0.65 : 0.80);
         for (let i = 2; i < candles.length; i++) {
           const b0 = candles[i - 2];
           const b1 = candles[i - 1];
@@ -5662,6 +5663,7 @@ class FootprintRenderer {
           const r0 = Math.max(0.01, b0.high - b0.low);
           const r1 = Math.max(0.01, b1.high - b1.low);
           const r2 = Math.max(0.01, b2.high - b2.low);
+          if (r2 < minRangeJp) continue;
           const bd0 = Math.abs(b0.close - b0.open);
           const bd1 = Math.abs(b1.close - b1.open);
           const bd2 = Math.abs(b2.close - b2.open);
@@ -5671,22 +5673,22 @@ class FootprintRenderer {
           let patName = '';
           let isBullPat = true;
           // 1. Morning Star
-          if (b0.close < b0.open && (bd0 / r0 >= 0.42) && (bd1 / r1 <= 0.40) && b2.close > b2.open && b2.close >= (b0.open + b0.close) * 0.5) {
+          if (b0.close < b0.open && (bd0 / r0 >= 0.40) && (bd1 / r1 <= 0.42) && b2.close > b2.open && b2.close >= (b0.open + b0.close) * 0.5) {
             patName = 'MORNING STAR'; isBullPat = true;
           // 2. Evening Star
-          } else if (b0.close > b0.open && (bd0 / r0 >= 0.42) && (bd1 / r1 <= 0.40) && b2.close < b2.open && b2.close <= (b0.open + b0.close) * 0.5) {
+          } else if (b0.close > b0.open && (bd0 / r0 >= 0.40) && (bd1 / r1 <= 0.42) && b2.close < b2.open && b2.close <= (b0.open + b0.close) * 0.5) {
             patName = 'EVENING STAR'; isBullPat = false;
           // 3. Bullish Engulfing
-          } else if (b1.close < b1.open && b2.close > b2.open && b2.close >= b1.open && b2.open <= b1.close + 0.35 && bd2 >= bd1 * 0.95) {
+          } else if (b1.close < b1.open && b2.close > b2.open && b2.close >= b1.open && b2.open <= b1.close + 0.35 && bd2 >= bd1 * 0.90) {
             patName = 'BULL ENGULF'; isBullPat = true;
           // 4. Bearish Engulfing
-          } else if (b1.close > b1.open && b2.close < b2.open && b2.close <= b1.open && b2.open >= b1.close - 0.35 && bd2 >= bd1 * 0.95) {
+          } else if (b1.close > b1.open && b2.close < b2.open && b2.close <= b1.open && b2.open >= b1.close - 0.35 && bd2 >= bd1 * 0.90) {
             patName = 'BEAR ENGULF'; isBullPat = false;
           // 5. Hammer
-          } else if ((lw2 / r2 >= 0.50) && (uw2 / r2 <= 0.25) && b2.close >= b2.low + r2 * 0.55) {
+          } else if ((lw2 / r2 >= 0.45) && (lw2 >= uw2 * 1.5) && (uw2 / r2 <= 0.28) && b2.close >= b2.low + r2 * 0.52) {
             patName = 'HAMMER'; isBullPat = true;
           // 6. Shooting Star
-          } else if ((uw2 / r2 >= 0.50) && (lw2 / r2 <= 0.25) && b2.close <= b2.high - r2 * 0.55) {
+          } else if ((uw2 / r2 >= 0.45) && (uw2 >= lw2 * 1.5) && (lw2 / r2 <= 0.28) && b2.close <= b2.high - r2 * 0.52) {
             patName = 'S.STAR'; isBullPat = false;
           }
 
