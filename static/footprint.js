@@ -5550,11 +5550,12 @@ class FootprintRenderer {
             dist: Math.abs(lp - lastPrice),
           });
         }
-        // Keep strictly max 2 nearest RES above + max 2 nearest SUP below (zero overlap, ultra clean!)
+        // Keep strictly max 2 nearest RES above + max 2 nearest SUP below for clean chart bands,
+        // while keeping ALL parsed H1/H4/D1 SNR zones in activeSnrZonesForJp so 6 Japanese candle labels NEVER vanish when price moves!
+        for (let pi = 0; pi < parsedZones.length; pi++) activeSnrZonesForJp.push(parsedZones[pi]);
         const resZones = parsedZones.filter(z => z.isRes && z.high >= viewMinP && z.low <= viewMaxP).sort((a, b) => a.dist - b.dist).slice(0, 2);
         const supZones = parsedZones.filter(z => !z.isRes && z.high >= viewMinP && z.low <= viewMaxP).sort((a, b) => a.dist - b.dist).slice(0, 2);
         const drawZones = [...resZones, ...supZones];
-        for (let di = 0; di < drawZones.length; di++) activeSnrZonesForJp.push(drawZones[di]);
         const usedLabelYs = [];
 
         for (let i = 0; i < drawZones.length; i++) {
@@ -5653,7 +5654,7 @@ class FootprintRenderer {
       // 5c. v197.1 6 Institutional Japanese Candlestick Patterns INSIDE/AT matching H1/H4/D1 SNR Zones
       // Active on M5, M15, M30, H1, H4, H8, D1 (excludes noisy M1; strictly inside matching SNR zone — zero mid-air clutter!)
       const curTfU = String(this.timeframe || '').toUpperCase();
-      if (['M5', 'M15', 'M30', 'H1', 'H4', 'H8', 'D1'].includes(curTfU) && activeSnrZonesForJp.length > 0) {
+      if (['M5', 'M15', 'M30', 'H1', 'H4', 'H8', 'D1'].includes(curTfU) && (activeSnrZonesForJp.length > 0 || (this._jpSnrMemory && this._jpSnrMemory.size > 0))) {
         const jpHits = [];
         const minRangeJp = (curTfU === 'M5') ? 0.45 : ((curTfU === 'M15' || curTfU === 'M30') ? 0.65 : 0.80);
         for (let i = 2; i < candles.length; i++) {
@@ -5693,12 +5694,23 @@ class FootprintRenderer {
           }
 
           if (patName) {
-            // v192.0: STRICTLY label ONLY the 6 Japanese candlestick patterns sitting INSIDE/AT a matching SNR zone!
-            // (Bullish patterns at SUP/RBS only; Bearish patterns at RES/SBR only — zero mid-air clutter!)
-            const atSnr = activeSnrZonesForJp.some(zn =>
+            // v197.4: Check ALL valid H1/H4/D1 SNR zones + persist confirmed @SNR labels in memory
+            // so labels NEVER vanish if price moves away or the SNR zone flips later!
+            if (!this._jpSnrMemory) this._jpSnrMemory = new Map();
+            const memKey = `${curTfU}_${b2.time}_${patName}`;
+            let atSnr = activeSnrZonesForJp.some(zn =>
               (isBullPat ? !zn.isRes : zn.isRes) &&
               (b2.low <= zn.high + 1.5 && b2.high >= zn.low - 1.5)
             );
+            if (atSnr) {
+              this._jpSnrMemory.set(memKey, true);
+              if (this._jpSnrMemory.size > 300) {
+                const firstKey = this._jpSnrMemory.keys().next().value;
+                this._jpSnrMemory.delete(firstKey);
+              }
+            } else if (this._jpSnrMemory.has(memKey)) {
+              atSnr = true;
+            }
             if (atSnr) {
               jpHits.push({ idx: i, name: patName, isBull: isBullPat, atSnr: true, c: b2 });
             }
