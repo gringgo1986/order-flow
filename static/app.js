@@ -7937,6 +7937,51 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     let showDrawings = true;
     let isDrawing = false;
     let curShape = null;
+    let hoverEraseIdx = -1;
+
+    const ptSegDist = (px, py, x1, y1, x2, y2) => {
+      const dx = x2 - x1, dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+      const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+      return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+    };
+
+    const hitTestShape = (sh, px, py, w, h) => {
+      if (!sh) return false;
+      if (sh.type === 'box') {
+        const bx = Math.min(sh.x1 * w, sh.x2 * w), by = Math.min(sh.y1 * h, sh.y2 * h);
+        const bw = Math.abs(sh.x2 - sh.x1) * w, bh = Math.abs(sh.y2 - sh.y1) * h;
+        return px >= bx - 6 && px <= bx + bw + 6 && py >= by - 6 && py <= by + bh + 6;
+      }
+      if (sh.type === 'hline') {
+        return Math.abs(py - sh.y * h) <= 9;
+      }
+      if (sh.type === 'trend') {
+        return ptSegDist(px, py, sh.x1 * w, sh.y1 * h, sh.x2 * w, sh.y2 * h) <= 10;
+      }
+      if (sh.type === 'pen' && Array.isArray(sh.pts) && sh.pts.length > 1) {
+        for (let i = 1; i < sh.pts.length; i++) {
+          if (ptSegDist(px, py, sh.pts[i - 1][0] * w, sh.pts[i - 1][1] * h, sh.pts[i][0] * w, sh.pts[i][1] * h) <= 10) return true;
+        }
+        return false;
+      }
+      if (sh.type === 'text' && sh.text) {
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        const tw = ctx.measureText(sh.text).width + 14;
+        const tx = sh.x * w, ty = sh.y * h;
+        return px >= tx - 4 && px <= tx + tw + 4 && py >= ty - 14 && py <= ty + 14;
+      }
+      return false;
+    };
+
+    const findHitIndex = (px, py, w, h) => {
+      const list = getList();
+      for (let i = list.length - 1; i >= 0; i--) {
+        if (hitTestShape(list[i], px, py, w, h)) return i;
+      }
+      return -1;
+    };
 
     const getViewKey = () => String(this.currentView || 'bookmap');
     const getList = () => {
@@ -8039,16 +8084,24 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       ctx.clearRect(0, 0, w, h);
       if (!showDrawings) return;
       const list = getList();
-      for (let i = 0; i < list.length; i++) drawShape(list[i], w, h);
+      for (let i = 0; i < list.length; i++) {
+        if (activeTool === 'erase' && i === hoverEraseIdx) {
+          drawShape({ ...list[i], color: '#ff3366' }, w, h);
+        } else {
+          drawShape(list[i], w, h);
+        }
+      }
       if (curShape) drawShape(curShape, w, h);
     };
 
     const setTool = (t) => {
       activeTool = t;
+      hoverEraseIdx = -1;
       bar.querySelectorAll('.draw-tool-btn').forEach(b => b.classList.toggle('active', b.dataset.dtool === t));
       const interactive = (bar.style.display !== 'none') && (t !== 'pan');
       canvas.style.pointerEvents = interactive ? 'auto' : 'none';
-      canvas.style.cursor = interactive ? (t === 'text' ? 'text' : 'crosshair') : 'default';
+      canvas.style.cursor = interactive ? (t === 'text' ? 'text' : (t === 'erase' ? 'pointer' : 'crosshair')) : 'default';
+      this._redrawUniversalOverlay();
     };
 
     const toggleBar = (open) => {
@@ -8099,14 +8152,35 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       return {
         nx: Math.max(0, Math.min(1, (cx - r.left) / Math.max(1, r.width))),
         ny: Math.max(0, Math.min(1, (cy - r.top) / Math.max(1, r.height))),
+        px: cx - r.left,
         py: cy - r.top,
+        w: Math.max(1, r.width),
+        h: Math.max(1, r.height),
       };
+    };
+
+    const deleteAtPoint = (pt) => {
+      const idx = findHitIndex(pt.px, pt.py, pt.w, pt.h);
+      if (idx >= 0) {
+        const list = getList();
+        list.splice(idx, 1);
+        hoverEraseIdx = -1;
+        saveStore();
+        this._redrawUniversalOverlay();
+        return true;
+      }
+      return false;
     };
 
     const onDown = (e) => {
       if (activeTool === 'pan') return;
+      if (e.button === 2) return; // handled by contextmenu
       e.preventDefault();
       const pt = getRel(e);
+      if (activeTool === 'erase') {
+        deleteAtPoint(pt);
+        return;
+      }
       if (activeTool === 'hline') {
         let lbl = '';
         if (this.currentView === 'candlestick' && this.footprint && typeof this.footprint._lastCandleYToP === 'function') {
@@ -8137,6 +8211,16 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     };
 
     const onMove = (e) => {
+      if (activeTool === 'erase' && !isDrawing) {
+        const pt = getRel(e);
+        const hi = findHitIndex(pt.px, pt.py, pt.w, pt.h);
+        if (hi !== hoverEraseIdx) {
+          hoverEraseIdx = hi;
+          canvas.style.cursor = hi >= 0 ? 'pointer' : 'not-allowed';
+          this._redrawUniversalOverlay();
+        }
+        return;
+      }
       if (!isDrawing || !curShape) return;
       e.preventDefault();
       const pt = getRel(e);
@@ -8158,6 +8242,13 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       this._redrawUniversalOverlay();
     };
 
+    canvas.addEventListener('contextmenu', (e) => {
+      if (bar.style.display === 'none') return;
+      const pt = getRel(e);
+      if (deleteAtPoint(pt)) {
+        e.preventDefault();
+      }
+    });
     canvas.addEventListener('mousedown', onDown);
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
