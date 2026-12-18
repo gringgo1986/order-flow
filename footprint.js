@@ -1018,7 +1018,7 @@ class FootprintRenderer {
     // If server broadcasts M1 while this Phone/Tablet/PC is viewing M5/M15/M30/H1/H4,
     // NEVER dump server's M1 candles into this.allCandles! Instead, update ONLY the live forming bar cleanly!
     if (localTf !== srvTf && this.allCandles && this.allCandles.length > 0) {
-      const tfSecMap = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
+      const tfSecMap = { M1: 60, M5: 300, M12: 720, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
       const tfSec = tfSecMap[localTf] || 60;
       const liveP = Number((snapshot && (snapshot.last_price || snapshot.bid)) || snapshotCandles[snapshotCandles.length - 1].close || 0);
       if (liveP <= 100) return;
@@ -5422,17 +5422,18 @@ class FootprintRenderer {
       const bodyW = Math.max(2, Math.min(28, slotW * 0.68));
       const idxToX = (idx) => (idx + 0.5) * slotW;
       this._lastCandleSlots = candles.map((c, i) => ({ x: idxToX(i), time: c.time, candle: c }));
-      const tfMapMin = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H2: 120, H4: 240, H8: 480, D1: 1440 };
+      const tfMapMin = { M1: 1, M5: 5, M12: 12, M15: 15, M30: 30, H1: 60, H2: 120, H4: 240, H8: 480, D1: 1440 };
       const tfMin = tfMapMin[String(this.timeframe || 'M5').toUpperCase()] || 5;
       this._lastCandleGeom = { candles, leftPad: 0, slotW, tfSec: tfMin * 60 };
 
-      // 3. Crisp Timeframe-Locked XAUUSD Price Grid & High-Contrast Right Price Axis (v196.1)
-      // M1/M5 -> $1.00 (3400.00, 3401.00, 3402.00) | M15/M30 -> $5.00 (3400.00, 3405.00, 3410.00) | H1 -> $10 | H4/H8 -> $20 | D1 -> $50
+      // 3. Crisp Timeframe-Locked XAUUSD Price Grid & High-Contrast Right Price Axis (v196.1 + M12)
+      // M1/M5 -> $1.00 | M12 -> $2.00 | M15/M30 -> $5.00 | H1 -> $10 | H4/H8 -> $20 | D1 -> $50
       const tfU = String(this.timeframe || 'M5').toUpperCase();
       const tfPrefStep = (tfU === 'M1' || tfU === 'M5') ? 1.0
+        : (tfU === 'M12' ? 2.0
         : ((tfU === 'M15' || tfU === 'M30') ? 5.0
         : (tfU === 'H1' ? 10.0
-        : ((tfU === 'H4' || tfU === 'H8') ? 20.0 : 50.0)));
+        : ((tfU === 'H4' || tfU === 'H8') ? 20.0 : 50.0))));
       const niceSteps = [0.25, 0.50, 1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0];
       let pStep = tfPrefStep;
       const pxPerStep = (pStep / priceSpan) * mainChartH;
@@ -5654,9 +5655,9 @@ class FootprintRenderer {
       // 5c. v197.1 6 Institutional Japanese Candlestick Patterns INSIDE/AT matching H1/H4/D1 SNR Zones
       // Active on M5, M15, M30, H1, H4, H8, D1 (excludes noisy M1; strictly inside matching SNR zone — zero mid-air clutter!)
       const curTfU = String(this.timeframe || '').toUpperCase();
-      if (['M5', 'M15', 'M30', 'H1', 'H4', 'H8', 'D1'].includes(curTfU) && (activeSnrZonesForJp.length > 0 || (this._jpSnrMemory && this._jpSnrMemory.size > 0))) {
+      if (['M5', 'M12', 'M15', 'M30', 'H1', 'H4', 'H8', 'D1'].includes(curTfU) && (activeSnrZonesForJp.length > 0 || (this._jpSnrMemory && this._jpSnrMemory.size > 0))) {
         const jpHits = [];
-        const minRangeJp = (curTfU === 'M5') ? 0.45 : ((curTfU === 'M15' || curTfU === 'M30') ? 0.65 : 0.80);
+        const minRangeJp = (curTfU === 'M5') ? 0.45 : ((curTfU === 'M12' || curTfU === 'M15' || curTfU === 'M30') ? 0.60 : 0.80);
         for (let i = 2; i < candles.length; i++) {
           const b0 = candles[i - 2];
           const b1 = candles[i - 1];
