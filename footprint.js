@@ -5414,9 +5414,10 @@ class FootprintRenderer {
       const idxToX = (idx) => (idx + 0.5) * slotW;
       this._lastCandleSlots = candles.map((c, i) => ({ x: idxToX(i), time: c.time, candle: c }));
 
-      // 3. Subtle Horizontal Price Grid & Right Price Axis
-      const rawStep = priceSpan / Math.max(4, Math.min(10, Math.floor(mainChartH / 46)));
-      const niceSteps = [0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100];
+      // 3. Crisp TradingView/MT5-Style Dense Price Grid & High-Contrast Right Price Axis (v192.1)
+      const targetTicks = Math.max(8, Math.min(20, Math.floor(mainChartH / 26)));
+      const rawStep = priceSpan / targetTicks;
+      const niceSteps = [0.10, 0.20, 0.25, 0.50, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0];
       let pStep = niceSteps[niceSteps.length - 1];
       for (const ns of niceSteps) {
         if (ns >= rawStep) { pStep = ns; break; }
@@ -5424,20 +5425,27 @@ class FootprintRenderer {
       const firstGridP = Math.ceil(viewMinP / pStep) * pStep;
 
       ctx.lineWidth = 1;
-      ctx.font = '10px JetBrains Mono, monospace';
+      ctx.font = 'bold 10.5px JetBrains Mono, monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       for (let gp = firstGridP; gp <= viewMaxP; gp += pStep) {
         const gy = Math.round(pToY(gp)) + 0.5;
-        if (gy < mainChartTop + 8 || gy > mainChartBottom - 8) continue;
+        if (gy < mainChartTop + 10 || gy > mainChartBottom - 10) continue;
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
         ctx.beginPath();
         ctx.moveTo(0, gy);
         ctx.lineTo(chartW, gy);
         ctx.stroke();
 
-        ctx.fillStyle = '#64748b';
-        ctx.fillText(gp.toFixed(2), chartW + 8, gy);
+        // Crisp right-axis tick mark + high-contrast price label
+        ctx.strokeStyle = '#334155';
+        ctx.beginPath();
+        ctx.moveTo(chartW, gy);
+        ctx.lineTo(chartW + 4, gy);
+        ctx.stroke();
+
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(gp.toFixed(2), chartW + 7, gy);
       }
 
       // 4. Subtle Vertical Time Grid & Bottom Time Axis
