@@ -5422,8 +5422,9 @@ class FootprintRenderer {
       const bodyW = Math.max(2, Math.min(28, slotW * 0.68));
       const idxToX = (idx) => (idx + 0.5) * slotW;
       this._lastCandleSlots = candles.map((c, i) => ({ x: idxToX(i), time: c.time, candle: c }));
-      const geomTfSec = ((this.timeframeMinutes && this.timeframeMinutes[this.timeframe]) || 5) * 60;
-      this._lastCandleGeom = { candles, leftPad: 0, slotW, tfSec: geomTfSec };
+      const tfMapMin = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H2: 120, H4: 240, H8: 480, D1: 1440 };
+      const tfMin = tfMapMin[String(this.timeframe || 'M5').toUpperCase()] || 5;
+      this._lastCandleGeom = { candles, leftPad: 0, slotW, tfSec: tfMin * 60 };
 
       // 3. Crisp Timeframe-Locked XAUUSD Price Grid & High-Contrast Right Price Axis (v196.1)
       // M1/M5 -> $1.00 (3400.00, 3401.00, 3402.00) | M15/M30 -> $5.00 (3400.00, 3405.00, 3410.00) | H1 -> $10 | H4/H8 -> $20 | D1 -> $50
@@ -5475,8 +5476,7 @@ class FootprintRenderer {
         ctx.fillText(gp.toFixed(2), chartW + 7, gy);
       }
 
-      // 4. Subtle Vertical Time Grid & Bottom Time Axis
-      const tfMin = (this.timeframeMinutes && this.timeframeMinutes[this.timeframe]) || 5;
+      // 4. Subtle Vertical Time Grid & Bottom Time Axis (tfMin already computed above from active TF)
       const labelEvery = Math.max(1, Math.ceil(74 / Math.max(1, slotW)));
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -5911,13 +5911,14 @@ class FootprintRenderer {
         ctx.textBaseline = 'middle';
         ctx.fillText(lastPrice.toFixed(2), chartW + rightAxisW / 2, tagY);
 
-        // Candle remaining countdown
+        // Candle remaining countdown (v198.1: 100% synced to active Timeframe M1/M5/M15/M30/H1/H4/H8/D1)
         const tfSec = tfMin * 60;
         const nowSec = Math.floor(Date.now() / 1000);
         const remSec = Math.max(0, tfSec - (nowSec % tfSec));
-        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const hh = Math.floor(remSec / 3600);
+        const mm = String(Math.floor((remSec % 3600) / 60)).padStart(2, '0');
         const ss = String(remSec % 60).padStart(2, '0');
-        const cdStr = remSec >= 3600 ? `${Math.floor(remSec / 3600)}h${String(Math.floor((remSec % 3600) / 60)).padStart(2, '0')}` : `${mm}:${ss}`;
+        const cdStr = hh > 0 ? `${String(hh).padStart(2, '0')}:${mm}:${ss}` : `${mm}:${ss}`;
         ctx.fillStyle = '#0c1322';
         ctx.fillRect(chartW + 1, tagY + 10, rightAxisW - 2, 14);
         ctx.fillStyle = '#facc15';
