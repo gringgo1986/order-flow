@@ -1603,7 +1603,7 @@ _history_bundle_cache: Dict[int, Tuple[float, bytes]] = {}
 def history_endpoint(limit: int = 180, tf: str = None, timeframe: str = None, lite: int = 0):
     """v139.1 Turbo Zero-Wait: Bypasses FastAPI jsonable_encoder + supports lite=1 (5.4x smaller) + pre-serialized RAM cache!"""
     req_tf = (tf or timeframe or engine.timeframe or "M1").upper().strip()
-    eff_lim = max(60, min(220, int(limit or 180)))
+    eff_lim = max(60, min(500, int(limit or (480 if req_tf == "M1" else 180))))
     is_lite = 1 if int(lite or 0) else 0
     tf_sec_map = {"M1": 60, "M5": 300, "M12": 720, "M15": 900, "M30": 1800, "H1": 3600, "H4": 14400, "H8": 28800, "D1": 86400}
     ttl_map = {"M1": 2.5, "M5": 5.0, "M12": 8.0, "M15": 10.0, "M30": 12.0, "H1": 15.0, "H4": 20.0, "H8": 20.0, "D1": 25.0}
