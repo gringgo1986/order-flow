@@ -3461,3 +3461,323 @@ def evaluate_ai_precision_snr_sniper(
             out["hud_summary"] = f"IN {az['tag']} • AI PANTAU M5/M15"
             out["detail"] = f"AI sedang memantau lilin rejection M5/M15 di zon {out['active_zone_label']} (OF {len(of_tags)}/3)"
     return out
+
+
+# ─── v196.0: INSTITUTIONAL SMC + WYCKOFF + IFVG/BREAKER + RSI DIV + 3-MODE CONFLUENCE PACK ───
+
+def _rsi_series(closes: List[float], period: int = 14) -> List[float]:
+    n = len(closes)
+    if n == 0:
+        return []
+    out = [50.0] * n
+    if n <= period:
+        return out
+    gains = 0.0
+    losses = 0.0
+    for i in range(1, period + 1):
+        d = closes[i] - closes[i - 1]
+        if d >= 0:
+            gains += d
+        else:
+            losses += -d
+    avg_g = gains / period
+    avg_l = losses / period
+    out[period] = 100.0 if avg_l <= 1e-9 else (100.0 - 100.0 / (1.0 + avg_g / avg_l))
+    for i in range(period + 1, n):
+        d = closes[i] - closes[i - 1]
+        g = d if d > 0 else 0.0
+        l = -d if d < 0 else 0.0
+        avg_g = (avg_g * (period - 1) + g) / period
+        avg_l = (avg_l * (period - 1) + l) / period
+        out[i] = 100.0 if avg_l <= 1e-9 else (100.0 - 100.0 / (1.0 + avg_g / avg_l))
+    return out
+
+
+def evaluate_institutional_smc_wyckoff_pack(
+    m15_closed: List[Dict[str, Any]],
+    m5_closed: List[Dict[str, Any]],
+    h1_closed: Optional[List[Dict[str, Any]]] = None,
+    live_price: float = 0.0,
+    market_regime: Optional[Dict[str, Any]] = None,
+    bookmap_intel: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    utc_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v196.0 INSTITUTIONAL CONFLUENCE PACK:
+      1. Inverse FVG (IFVG) & Breaker Block (BB) Detector (M15 & H1)
+      2. Wyckoff Phase Detector (SPRING / UPTHRUST / ACCUMULATION / DISTRIBUTION / TRENDING)
+      3. RSI Regular & Hidden Divergence (Bonus Confirmation +5 pts only — never blocks!)
+      4. 3-Mode Strategy Recommender (TREND_FOLLOWING | REVERSAL_HUNTER | INSTITUTIONAL_SCALPING)
+    """
+    now = float(utc_ts if utc_ts is not None else time.time())
+    p = round(float(live_price or 0.0), 2)
+    out: Dict[str, Any] = {
+        "auto_mode": "TREND_FOLLOWING",
+        "auto_mode_label": "TREND FOLLOWING",
+        "auto_mode_reason": "Menilai struktur pasaran...",
+        "ifvg": {"status": "NONE", "direction": "NONE", "tf": "", "low": 0.0, "high": 0.0, "in_zone": False},
+        "breaker": {"status": "NONE", "direction": "NONE", "tf": "", "low": 0.0, "high": 0.0, "in_zone": False},
+        "wyckoff": {"phase": "SCANNING", "direction": "NONE", "range_low": 0.0, "range_high": 0.0, "detail": "--"},
+        "rsi_div": {"status": "NONE", "direction": "NONE", "rsi": 50.0, "bonus_pts": 0},
+        "signal": "NONE",
+        "direction": "NONE",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "zone_key": "",
+        "trigger_label": "",
+        "of_tags": [],
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if p <= 100.0 or not m15_closed or len(m15_closed) < 25:
+        return out
+
+    # ── 1. INVERSE FVG (IFVG) DETECTOR (M15 & H1) ──
+    def _scan_ifvg(bars: List[Dict[str, Any]], tf_lbl: str):
+        nb = len(bars)
+        if nb < 12:
+            return None
+        start_i = max(2, nb - 40)
+        found = None
+        for i in range(start_i, nb - 1):
+            b0, b1, b2 = bars[i - 2], bars[i - 1], bars[i]
+            # Bearish FVG (b0.low > b2.high) -> inverted to BULL IFVG when a later bar closes > b0.low
+            if float(b0["low"]) > float(b2["high"]) + 0.35:
+                f_lo, f_hi = round(float(b2["high"]), 2), round(float(b0["low"]), 2)
+                for k in range(i + 1, nb):
+                    if float(bars[k]["close"]) > f_hi + 0.15:
+                        # Now inverted into BULL IFVG support! Check if live price is near/retesting it
+                        in_z = (f_lo - 0.60) <= p <= (f_hi + 0.60)
+                        if in_z or (p > f_lo and (p - f_hi) <= 4.0):
+                            found = {"status": f"BULL IFVG ({tf_lbl})", "direction": "BUY", "tf": tf_lbl, "low": f_lo, "high": f_hi, "in_zone": in_z, "birth_ts": int(float(bars[k].get("time", k) or k))}
+                        break
+            # Bullish FVG (b2.low > b0.high) -> inverted to BEAR IFVG when a later bar closes < b0.high
+            elif float(b2["low"]) > float(b0["high"]) + 0.35:
+                f_lo, f_hi = round(float(b0["high"]), 2), round(float(b2["low"]), 2)
+                for k in range(i + 1, nb):
+                    if float(bars[k]["close"]) < f_lo - 0.15:
+                        in_z = (f_lo - 0.60) <= p <= (f_hi + 0.60)
+                        if in_z or (p < f_hi and (f_lo - p) <= 4.0):
+                            found = {"status": f"BEAR IFVG ({tf_lbl})", "direction": "SELL", "tf": tf_lbl, "low": f_lo, "high": f_hi, "in_zone": in_z, "birth_ts": int(float(bars[k].get("time", k) or k))}
+                        break
+        return found
+
+    ifvg_h1 = _scan_ifvg(h1_closed, "H1") if (h1_closed and len(h1_closed) >= 15) else None
+    ifvg_m15 = _scan_ifvg(m15_closed, "M15")
+    best_ifvg = ifvg_h1 if (ifvg_h1 and ifvg_h1.get("in_zone")) else (ifvg_m15 or ifvg_h1)
+    if best_ifvg:
+        out["ifvg"] = best_ifvg
+
+    # ── 2. BREAKER BLOCK (FAILED OB FLIP) DETECTOR (M15 & H1) ──
+    def _scan_breaker(bars: List[Dict[str, Any]], tf_lbl: str):
+        nb = len(bars)
+        if nb < 15:
+            return None
+        atrs = _atr_series(bars, 14)
+        start_i = max(3, nb - 36)
+        found = None
+        for i in range(start_i, nb - 1):
+            ob = bars[i - 1]
+            imp = bars[i]
+            ai = max(1.0, atrs[i])
+            ob_o, ob_c, ob_h, ob_l = float(ob["open"]), float(ob["close"]), float(ob["high"]), float(ob["low"])
+            imp_body = float(imp["close"]) - float(imp["open"])
+            # Bearish OB (bullish candle before strong drop) -> broken UP becomes BULL BREAKER
+            if ob_c > ob_o and imp_body <= -ai * 1.2:
+                for k in range(i + 1, nb):
+                    if float(bars[k]["close"]) > ob_h + 0.20:
+                        in_z = (ob_l - 0.60) <= p <= (ob_h + 0.60)
+                        if in_z or (p > ob_l and (p - ob_h) <= 4.5):
+                            found = {"status": f"BULL BREAKER ({tf_lbl})", "direction": "BUY", "tf": tf_lbl, "low": round(ob_l, 2), "high": round(ob_h, 2), "in_zone": in_z, "birth_ts": int(float(bars[k].get("time", k) or k))}
+                        break
+            # Bullish OB (bearish candle before strong rally) -> broken DOWN becomes BEAR BREAKER
+            elif ob_c < ob_o and imp_body >= ai * 1.2:
+                for k in range(i + 1, nb):
+                    if float(bars[k]["close"]) < ob_l - 0.20:
+                        in_z = (ob_l - 0.60) <= p <= (ob_h + 0.60)
+                        if in_z or (p < ob_h and (ob_l - p) <= 4.5):
+                            found = {"status": f"BEAR BREAKER ({tf_lbl})", "direction": "SELL", "tf": tf_lbl, "low": round(ob_l, 2), "high": round(ob_h, 2), "in_zone": in_z, "birth_ts": int(float(bars[k].get("time", k) or k))}
+                        break
+        return found
+
+    bb_h1 = _scan_breaker(h1_closed, "H1") if (h1_closed and len(h1_closed) >= 15) else None
+    bb_m15 = _scan_breaker(m15_closed, "M15")
+    best_bb = bb_h1 if (bb_h1 and bb_h1.get("in_zone")) else (bb_m15 or bb_h1)
+    if best_bb:
+        out["breaker"] = best_bb
+
+    # ── 3. WYCKOFF PHASE DETECTOR (M15 — 20-BAR RANGE) ──
+    rng_bars = m15_closed[-21:-1]
+    r_hi = max(float(b["high"]) for b in rng_bars)
+    r_lo = min(float(b["low"]) for b in rng_bars)
+    r_span = max(0.50, r_hi - r_lo)
+    c15 = m15_closed[-1]
+    c15_o, c15_h, c15_l, c15_c = float(c15["open"]), float(c15["high"]), float(c15["low"]), float(c15["close"])
+    atr15 = max(1.0, _atr_series(m15_closed, 14)[-1])
+    pos_pct = (p - r_lo) / r_span
+
+    wy_phase = "TRENDING"
+    wy_dir = "NONE"
+    wy_detail = f"Range ${r_lo:.1f}–${r_hi:.1f}"
+    if c15_l < r_lo and c15_c > r_lo and c15_c > c15_o:
+        wy_phase = "SPRING (BUY)"
+        wy_dir = "BUY"
+        wy_detail = f"Wyckoff SPRING sweep bawah ${r_lo:.2f} & reclaim bullish"
+    elif c15_h > r_hi and c15_c < r_hi and c15_c < c15_o:
+        wy_phase = "UPTHRUST (SELL)"
+        wy_dir = "SELL"
+        wy_detail = f"Wyckoff UPTHRUST sweep atas ${r_hi:.2f} & reclaim bearish"
+    elif r_span <= atr15 * 6.5:
+        if pos_pct <= 0.35:
+            wy_phase = "ACCUMULATION"
+            wy_dir = "BUY"
+            wy_detail = f"Zon Accumulation bawah range (${r_lo:.1f}–${r_hi:.1f})"
+        elif pos_pct >= 0.65:
+            wy_phase = "DISTRIBUTION"
+            wy_dir = "SELL"
+            wy_detail = f"Zon Distribution atas range (${r_lo:.1f}–${r_hi:.1f})"
+        else:
+            wy_phase = "EQUILIBRIUM"
+            wy_detail = f"Pertengahan julat Wyckoff (${r_lo:.1f}–${r_hi:.1f})"
+    out["wyckoff"] = {"phase": wy_phase, "direction": wy_dir, "range_low": round(r_lo, 2), "range_high": round(r_hi, 2), "detail": wy_detail}
+
+    # ── 4. RSI REGULAR & HIDDEN DIVERGENCE (M15 — BONUS +5 ONLY, NEVER BLOCKS) ──
+    m15_closes = [float(b["close"]) for b in m15_closed]
+    rsi_arr = _rsi_series(m15_closes, 14)
+    rsi_now = round(rsi_arr[-1], 1) if rsi_arr else 50.0
+    div_status = "NONE"
+    div_dir = "NONE"
+    if len(m15_closed) >= 24:
+        # Compare recent 6-bar swing vs prior 12-bar swing
+        lo_prev_i = min(range(len(m15_closed) - 18, len(m15_closed) - 6), key=lambda k: float(m15_closed[k]["low"]))
+        lo_rec_i = min(range(len(m15_closed) - 6, len(m15_closed)), key=lambda k: float(m15_closed[k]["low"]))
+        hi_prev_i = max(range(len(m15_closed) - 18, len(m15_closed) - 6), key=lambda k: float(m15_closed[k]["high"]))
+        hi_rec_i = max(range(len(m15_closed) - 6, len(m15_closed)), key=lambda k: float(m15_closed[k]["high"]))
+
+        pl_prev, pl_rec = float(m15_closed[lo_prev_i]["low"]), float(m15_closed[lo_rec_i]["low"])
+        rl_prev, rl_rec = rsi_arr[lo_prev_i], rsi_arr[lo_rec_i]
+        ph_prev, ph_rec = float(m15_closed[hi_prev_i]["high"]), float(m15_closed[hi_rec_i]["high"])
+        rh_prev, rh_rec = rsi_arr[hi_prev_i], rsi_arr[hi_rec_i]
+
+        if pl_rec < pl_prev - 0.30 and rl_rec > rl_prev + 3.0 and rl_prev <= 42.0:
+            div_status, div_dir = "BULL REG DIV", "BUY"
+        elif ph_rec > ph_prev + 0.30 and rh_rec < rh_prev - 3.0 and rh_prev >= 58.0:
+            div_status, div_dir = "BEAR REG DIV", "SELL"
+        elif pl_rec > pl_prev + 0.30 and rl_rec < rl_prev - 3.0:
+            div_status, div_dir = "BULL HIDDEN DIV", "BUY"
+        elif ph_rec < ph_prev - 0.30 and rh_rec > rh_prev + 3.0:
+            div_status, div_dir = "BEAR HIDDEN DIV", "SELL"
+    out["rsi_div"] = {"status": div_status, "direction": div_dir, "rsi": rsi_now, "bonus_pts": 5 if div_status != "NONE" else 0}
+
+    # ── 5. 3-MODE STRATEGY AUTO-RECOMMENDER ──
+    mr = market_regime or {}
+    reg_lbl = str(mr.get("regime", mr.get("label", "")) or "").upper()
+    adx_val = float(mr.get("adx", 0.0) or 0.0)
+    myt_hour = (datetime.fromtimestamp(now, tz=timezone.utc).hour + 8) % 24
+    in_killzone = (15 <= myt_hour <= 18) or (20 <= myt_hour <= 23)  # London / NY active MYT
+
+    if wy_phase in ("SPRING (BUY)", "UPTHRUST (SELL)") or ("SIDEWAY" in reg_lbl or "RANGING" in reg_lbl):
+        out["auto_mode"] = "REVERSAL_HUNTER"
+        out["auto_mode_label"] = "REVERSAL HUNTER"
+        out["auto_mode_reason"] = f"Fasa {wy_phase} / Sideways — fokus DBR·RBD + Liquidity Sweep + IFVG/Breaker"
+    elif adx_val >= 25.0 or "TREND" in reg_lbl:
+        out["auto_mode"] = "TREND_FOLLOWING"
+        out["auto_mode_label"] = "TREND FOLLOWING"
+        out["auto_mode_reason"] = f"Pasaran Trending (ADX {adx_val:.1f}) — fokus RBR·DBD + BOS + FVG + VWAP"
+    elif in_killzone:
+        out["auto_mode"] = "INSTITUTIONAL_SCALPING"
+        out["auto_mode_label"] = "INSTITUTIONAL SCALPING"
+        out["auto_mode_reason"] = "Sesi aktif London/NY — fokus Bookmap + Footprint + CVD + Imbalance (M5)"
+    else:
+        out["auto_mode"] = "TREND_FOLLOWING"
+        out["auto_mode_label"] = "TREND FOLLOWING"
+        out["auto_mode_reason"] = "Mod lalai berstruktur — fokus H1/M15 BOS + SND + Order Flow"
+
+    # ── 6. ULTRA-STRICT A+ INSTITUTIONAL TRIGGER (IFVG / BREAKER / WYCKOFF SPRING-UPTHRUST + >=2/3 OF) ──
+    sig_dir = "NONE"
+    trig_parts: List[str] = []
+    z_lo, z_hi, z_key_base = 0.0, 0.0, ""
+    if best_ifvg and best_ifvg.get("in_zone"):
+        sig_dir = best_ifvg["direction"]
+        trig_parts.append(best_ifvg["status"])
+        z_lo, z_hi = best_ifvg["low"], best_ifvg["high"]
+        z_key_base = f"IFVG_{best_ifvg['tf']}_{best_ifvg.get('birth_ts', 0)}"
+    if best_bb and best_bb.get("in_zone") and (sig_dir in ("NONE", best_bb["direction"])):
+        sig_dir = best_bb["direction"]
+        trig_parts.append(best_bb["status"])
+        if z_lo <= 0:
+            z_lo, z_hi = best_bb["low"], best_bb["high"]
+            z_key_base = f"BB_{best_bb['tf']}_{best_bb.get('birth_ts', 0)}"
+    if wy_phase in ("SPRING (BUY)", "UPTHRUST (SELL)") and (sig_dir in ("NONE", wy_dir)):
+        sig_dir = wy_dir
+        trig_parts.append(f"WYCKOFF {wy_phase.split(' ')[0]}")
+        if z_lo <= 0:
+            z_lo, z_hi = (r_lo - 1.0, r_lo + 1.5) if wy_dir == "BUY" else (r_hi - 1.5, r_hi + 1.0)
+            z_key_base = f"WY_{wy_dir}_{int(float(c15.get('time', int(now)) or int(now)))}"
+
+    if sig_dir in ("BUY", "SELL") and trig_parts:
+        bm = bookmap_intel or {}
+        fp = footprint_intel or {}
+        ofi = ofi_state or {}
+        bid_oz = float(bm.get("dom_bid_oz", 0.0) or 0.0)
+        ask_oz = float(bm.get("dom_ask_oz", 0.0) or 0.0)
+        tot_oz = max(0.01, bid_oz + ask_oz)
+        bid_pct = (bid_oz / tot_oz) * 100.0 if (bid_oz + ask_oz) > 0 else 50.0
+        ask_pct = 100.0 - bid_pct
+        bm_bias = str(bm.get("bias", bm.get("bookmap_bias", "")) or "").upper()
+        fp_d = float(fp.get("delta", 0.0) or 0.0)
+        ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+        m5_d = _bar_delta(m5_closed[-1]) if (m5_closed and len(m5_closed) >= 1) else 0.0
+
+        of_tags: List[str] = []
+        if sig_dir == "BUY":
+            if (bid_oz >= 18.0 and bid_oz > ask_oz) or ("BULL" in bm_bias or "BUY" in bm_bias):
+                of_tags.append("BM✓")
+            if (fp_d > 0.20) or ("BUY" in ofi_st) or (m5_d > 0.0):
+                of_tags.append("FP✓")
+            if bid_pct >= 53.0:
+                of_tags.append("DOM✓")
+        else:
+            if (ask_oz >= 18.0 and ask_oz > bid_oz) or ("BEAR" in bm_bias or "SELL" in bm_bias):
+                of_tags.append("BM✓")
+            if (fp_d < -0.20) or ("SELL" in ofi_st) or (m5_d < 0.0):
+                of_tags.append("FP✓")
+            if ask_pct >= 53.0:
+                of_tags.append("DOM✓")
+
+        out["of_tags"] = of_tags
+        session_ok = not (2 <= myt_hour < 7)
+        news_ok = not bool((news_protection or {}).get("news_blocked", False))
+        spread_ok = float(spread or 0.50) <= 0.85
+        div_bonus = 5 if (div_dir == sig_dir) else 0
+        # Require at least 2 institutional confluences OR (Wyckoff Spring/Upthrust + >=2/3 OF)
+        sc = 55 + (15 if len(trig_parts) >= 2 else 10) + (20 if len(of_tags) >= 2 else (8 if len(of_tags) == 1 else 0)) + (5 if (session_ok and news_ok and spread_ok) else 0) + div_bonus
+        out["score"] = min(100, sc)
+        out["direction"] = sig_dir
+        out["trigger_label"] = " + ".join(trig_parts) + (f" + {div_status}" if div_bonus > 0 else "")
+        out["zone_key"] = z_key_base
+
+        atr_m5 = max(1.0, _atr_series(m5_closed, 14)[-1]) if (m5_closed and len(m5_closed) >= 15) else 1.6
+        if sig_dir == "BUY":
+            sl_d = max(atr_m5 * 1.5, min(6.5, max(2.0, p - z_lo + atr_m5 * 0.55)))
+            sl = round(p - sl_d, 2)
+            tp1, tp2, tp3 = round(p + sl_d * 1.0, 2), round(p + sl_d * 2.0, 2), round(p + sl_d * 3.0, 2)
+        else:
+            sl_d = max(atr_m5 * 1.5, min(6.5, max(2.0, z_hi - p + atr_m5 * 0.55)))
+            sl = round(p + sl_d, 2)
+            tp1, tp2, tp3 = round(p - sl_d * 1.0, 2), round(p - sl_d * 2.0, 2), round(p - sl_d * 3.0, 2)
+
+        out.update({"entry": p, "sl": sl, "sl_pips": round(sl_d * 10.0, 1), "tp1": tp1, "tp2": tp2, "tp3": tp3, "rr": 2.0})
+        if len(of_tags) >= 2 and session_ok and news_ok and spread_ok and out["score"] >= 88:
+            out["signal"] = sig_dir
+    return out
