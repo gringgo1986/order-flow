@@ -4058,7 +4058,7 @@ class App {
   async loadHistoricalCandles(tf) {
     const activeTf = String(tf || this.currentTimeframe || 'M1').toUpperCase();
     const mySeq = ++this._tfSwitchSeq;
-    const ttlMap = { M1: 20000, M5: 45000, M15: 90000, M30: 120000, H1: 240000, H4: 360000, H8: 360000, D1: 480000 };
+    const ttlMap = { M1: 20000, M5: 45000, M12: 75000, M15: 90000, M30: 120000, H1: 240000, H4: 360000, H8: 360000, D1: 480000 };
     const ttlMs = ttlMap[activeTf] || 90000;
     const nowMs = Date.now();
     const needsClusters = (this.currentView === 'footprint' || this.currentView === 'clusterdelta');
@@ -4093,7 +4093,7 @@ class App {
     };
 
     // 1. INSTANT (< 3ms) Browser RAM Cache Hit + Smart 1-Bar Rollover (still 100% blocks overnight >=2-bar stale gaps!)
-    const tfSecMapJS = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
+    const tfSecMapJS = { M1: 60, M5: 300, M12: 720, M15: 900, M30: 1800, H1: 3600, H4: 14400, H8: 28800, D1: 86400 };
     const tfSecNow = tfSecMapJS[activeTf] || 3600;
     const curBucketSec = Math.floor(Date.now() / 1000 / tfSecNow) * tfSecNow;
     const cached = this._tfCandleCache && this._tfCandleCache[activeTf];
