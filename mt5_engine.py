@@ -8927,6 +8927,82 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4y. v196.0: INSTITUTIONAL SMC + WYCKOFF + IFVG/BREAKER + RSI DIV + 3-MODE CONFLUENCE PACK
+        try:
+            self.institutional_pack_state = gold_champ_eng.evaluate_institutional_smc_wyckoff_pack(
+                m15_closed=m15_closed,
+                m5_closed=m5_closed,
+                h1_closed=h1_closed,
+                live_price=p,
+                market_regime=getattr(self, "market_regime", None),
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                utc_ts=now,
+            )
+            ip = self.institutional_pack_state or {}
+            ip_sig = str(ip.get("signal", "NONE") or "NONE").upper()
+            ip_zk = str(ip.get("zone_key", "") or "")
+            ip_ent = round(float(ip.get("entry", p) or p), 2)
+            ip_sl = round(float(ip.get("sl", 0.0) or 0.0), 2)
+            ip_tp1 = round(float(ip.get("tp1", 0.0) or 0.0), 2)
+            ip_tp2 = round(float(ip.get("tp2", 0.0) or 0.0), 2)
+            ip_tp3 = round(float(ip.get("tp3", 0.0) or 0.0), 2)
+            last_ip_zk = str(getattr(self, "_last_inst_pack_zk", "") or "")
+            last_ip_ts = float(getattr(self, "_last_inst_pack_ts", 0.0) or 0.0)
+            if ip_sig in ("BUY", "SELL") and ip_sl > 100.0 and ip_tp2 > 100.0 and ip_zk and (ip_zk != last_ip_zk) and (now - last_ip_ts >= 3600.0):
+                has_open_ip = any(
+                    (not s.get("is_closed"))
+                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
+                    and (str(s.get("id", "")).startswith("inst_") or str(s.get("module_tier", "")).upper() == "INSTITUTIONAL_SMC_WYCKOFF")
+                    for s in self.bookmap_signals
+                )
+                if not has_open_ip:
+                    self._last_inst_pack_zk = ip_zk
+                    self._last_inst_pack_ts = now
+                    ip_risk = max(2.0, abs(ip_ent - ip_sl))
+                    ip_sl_pips = round(float(ip.get("sl_pips", ip_risk * 10.0) or (ip_risk * 10.0)), 1)
+                    ip_sc = int(ip.get("score", 90) or 90)
+                    ip_s = 1.0 if ip_sig == "BUY" else -1.0
+                    ip_trig = str(ip.get("trigger_label", "IFVG/WYCKOFF") or "IFVG/WYCKOFF")
+                    ip_of = " ".join(ip.get("of_tags") or [])
+                    inst_sig = {
+                        "id": f"inst_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🏛️ [INST {ip_trig}] {ip_sig} ({ip_sc}/100)",
+                        "trigger": f"{ip_trig} • OF: {ip_of} • SL {int(ip_sl_pips)}p • 50% @ TP1 + BE",
+                        "direction": ip_sig,
+                        "price": ip_ent,
+                        "sl": ip_sl,
+                        "initial_sl": ip_sl,
+                        "sl_pips": ip_sl_pips,
+                        "tp1": ip_tp1,
+                        "tp2": ip_tp2,
+                        "tp3": ip_tp3,
+                        "tp4": round(ip_ent + ip_s * ip_risk * 3.8, 2),
+                        "tp5": round(ip_ent + ip_s * ip_risk * 5.0, 2),
+                        "zone": f"INSTITUTIONAL {ip_trig}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if ip_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🏛️ [INST {ip_sig}]",
+                        "module_tier": "INSTITUTIONAL_SMC_WYCKOFF",
+                        "confidence": ip_sc,
+                        "rr_ratio": 2.0,
+                        "active_strategy_name": f"INSTITUTIONAL {ip_trig}",
+                        "invalidation_conditions": f"Batal jika M15 tutup melepasi SL ${ip_sl:.2f}",
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 50% @ TP1 (${ip_tp1:.2f} / +1.0R) → BE +5p → 50% Runner ke TP2 ${ip_tp2:.2f} / TP3 ${ip_tp3:.2f}",
+                        "is_swing": False,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(inst_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -10542,6 +10618,7 @@ class OrderFlowEngine:
             "stoch_ema_h1_state": getattr(self, "stoch_ema_h1_state", {}),
             "sop_gringgo_mtf_state": getattr(self, "sop_gringgo_mtf_state", {}),
             "ai_snr_sniper_state": getattr(self, "ai_snr_sniper_state", {}),
+            "institutional_pack_state": getattr(self, "institutional_pack_state", {}),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
             "data_feed_badge": (
