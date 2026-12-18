@@ -5422,6 +5422,8 @@ class FootprintRenderer {
       const bodyW = Math.max(2, Math.min(28, slotW * 0.68));
       const idxToX = (idx) => (idx + 0.5) * slotW;
       this._lastCandleSlots = candles.map((c, i) => ({ x: idxToX(i), time: c.time, candle: c }));
+      const geomTfSec = ((this.timeframeMinutes && this.timeframeMinutes[this.timeframe]) || 5) * 60;
+      this._lastCandleGeom = { candles, leftPad: 0, slotW, tfSec: geomTfSec };
 
       // 3. Crisp Timeframe-Locked XAUUSD Price Grid & High-Contrast Right Price Axis (v196.1)
       // M1/M5 -> $1.00 (3400.00, 3401.00, 3402.00) | M15/M30 -> $5.00 (3400.00, 3405.00, 3410.00) | H1 -> $10 | H4/H8 -> $20 | D1 -> $50
