@@ -7379,6 +7379,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const btnExpand = document.getElementById('btnExpandDock');
     const ws = document.querySelector('.main-workspace');
     const tableContainer = document.getElementById('signalsTableContainer');
+    if (tableContainer) {
+      tableContainer.style.maxHeight = 'none';
+      tableContainer.style.overflow = 'visible';
+    }
 
     // 1. Restore saved height if exists
     const savedHeight = localStorage.getItem('gringgo_dock_height');
@@ -7386,7 +7390,6 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       const h = parseInt(savedHeight, 10);
       if (h >= 140 && h <= window.innerHeight * 0.85) {
         ws.style.gridTemplateRows = `1fr ${h}px`;
-        if (tableContainer) tableContainer.style.maxHeight = `${h - 120}px`;
       }
     }
 
@@ -7417,7 +7420,6 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         if (newH > maxH) newH = maxH;
 
         ws.style.gridTemplateRows = `1fr ${newH}px`;
-        if (tableContainer) tableContainer.style.maxHeight = `${newH - 120}px`;
         if (btnExpand) {
           btnExpand.textContent = newH >= window.innerHeight * 0.45 ? '⤡ Saiz Biasa' : '⤢ Besarkan Dock';
         }
@@ -7456,14 +7458,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           // Expand to 52% of viewport height
           const targetH = Math.round(window.innerHeight * 0.52);
           ws.style.gridTemplateRows = `1fr ${targetH}px`;
-          if (tableContainer) tableContainer.style.maxHeight = `${targetH - 120}px`;
           btnExpand.textContent = '⤡ Saiz Biasa';
           localStorage.setItem('gringgo_dock_height', targetH);
         } else {
           // Restore to compact 230px
           const targetH = 230;
           ws.style.gridTemplateRows = `1fr ${targetH}px`;
-          if (tableContainer) tableContainer.style.maxHeight = `130px`;
           btnExpand.textContent = '⤢ Besarkan Dock';
           localStorage.setItem('gringgo_dock_height', targetH);
         }
