@@ -5656,12 +5656,15 @@ class FootprintRenderer {
           }
 
           if (patName) {
-            // Check if pattern sits inside/near a matching Support (for Bull) or Resistance (for Bear) zone
+            // v192.0: STRICTLY label ONLY the 6 Japanese candlestick patterns sitting INSIDE/AT a matching SNR zone!
+            // (Bullish patterns at SUP/RBS only; Bearish patterns at RES/SBR only — zero mid-air clutter!)
             const atSnr = activeSnrZonesForJp.some(zn =>
               (isBullPat ? !zn.isRes : zn.isRes) &&
               (b2.low <= zn.high + 1.5 && b2.high >= zn.low - 1.5)
             );
-            jpHits.push({ idx: i, name: patName, isBull: isBullPat, atSnr, c: b2 });
+            if (atSnr) {
+              jpHits.push({ idx: i, name: patName, isBull: isBullPat, atSnr: true, c: b2 });
+            }
           }
         }
 
