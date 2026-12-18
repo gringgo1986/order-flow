@@ -5674,22 +5674,41 @@ class FootprintRenderer {
 
           let patName = '';
           let isBullPat = true;
-          // 1. Morning Star
-          if (b0.close < b0.open && (bd0 / r0 >= 0.40) && (bd1 / r1 <= 0.42) && b2.close > b2.open && b2.close >= (b0.open + b0.close) * 0.5) {
+          const prev5Low = i >= 5 ? Math.min(candles[i-5].low, candles[i-4].low, candles[i-3].low, candles[i-2].low, candles[i-1].low) : b1.low;
+          const prev5High = i >= 5 ? Math.max(candles[i-5].high, candles[i-4].high, candles[i-3].high, candles[i-2].high, candles[i-1].high) : b1.high;
+          const isInsideB1 = (b1.high <= b0.high + 0.15) && (b1.low >= b0.low - 0.15);
+
+          // 1. Liquidity Sweep Pin (v201.0 — highest priority institutional stop-hunt pin!)
+          if ((lw2 / r2 >= 0.45) && (lw2 >= uw2 * 1.5) && (b2.low < prev5Low - 0.10) && (b2.close >= b2.low + r2 * 0.52)) {
+            patName = 'SWEEP PIN'; isBullPat = true;
+          } else if ((uw2 / r2 >= 0.45) && (uw2 >= lw2 * 1.5) && (b2.high > prev5High + 0.10) && (b2.close <= b2.high - r2 * 0.52)) {
+            patName = 'SWEEP PIN'; isBullPat = false;
+          // 2. Inside Bar Fakey (v201.0)
+          } else if (isInsideB1 && b2.low < b0.low && b2.close > b0.open && b2.close > b2.open && (bd2 / r2 >= 0.42)) {
+            patName = 'FAKEY'; isBullPat = true;
+          } else if (isInsideB1 && b2.high > b0.high && b2.close < b0.open && b2.close < b2.open && (bd2 / r2 >= 0.42)) {
+            patName = 'FAKEY'; isBullPat = false;
+          // 3. Tweezer Bottom / Top (v201.0 — double institutional rejection)
+          } else if (b1.close < b1.open && b2.close > b2.open && Math.abs(b2.low - b1.low) <= 0.40 && (bd2 / r2 >= 0.35)) {
+            patName = 'TWEEZER'; isBullPat = true;
+          } else if (b1.close > b1.open && b2.close < b2.open && Math.abs(b2.high - b1.high) <= 0.40 && (bd2 / r2 >= 0.35)) {
+            patName = 'TWEEZER'; isBullPat = false;
+          // 4. Morning Star
+          } else if (b0.close < b0.open && (bd0 / r0 >= 0.40) && (bd1 / r1 <= 0.42) && b2.close > b2.open && b2.close >= (b0.open + b0.close) * 0.5) {
             patName = 'MORNING STAR'; isBullPat = true;
-          // 2. Evening Star
+          // 5. Evening Star
           } else if (b0.close > b0.open && (bd0 / r0 >= 0.40) && (bd1 / r1 <= 0.42) && b2.close < b2.open && b2.close <= (b0.open + b0.close) * 0.5) {
             patName = 'EVENING STAR'; isBullPat = false;
-          // 3. Bullish Engulfing
+          // 6. Bullish Engulfing
           } else if (b1.close < b1.open && b2.close > b2.open && b2.close >= b1.open && b2.open <= b1.close + 0.35 && bd2 >= bd1 * 0.90) {
             patName = 'BULL ENGULF'; isBullPat = true;
-          // 4. Bearish Engulfing
+          // 7. Bearish Engulfing
           } else if (b1.close > b1.open && b2.close < b2.open && b2.close <= b1.open && b2.open >= b1.close - 0.35 && bd2 >= bd1 * 0.90) {
             patName = 'BEAR ENGULF'; isBullPat = false;
-          // 5. Hammer
+          // 8. Hammer
           } else if ((lw2 / r2 >= 0.45) && (lw2 >= uw2 * 1.5) && (uw2 / r2 <= 0.28) && b2.close >= b2.low + r2 * 0.52) {
             patName = 'HAMMER'; isBullPat = true;
-          // 6. Shooting Star
+          // 9. Shooting Star
           } else if ((uw2 / r2 >= 0.45) && (uw2 >= lw2 * 1.5) && (lw2 / r2 <= 0.28) && b2.close <= b2.high - r2 * 0.52) {
             patName = 'S.STAR'; isBullPat = false;
           }
@@ -5900,6 +5919,131 @@ class FootprintRenderer {
         const endSliceIdx = Math.max(1, rawCandles.length - Math.max(0, this.barOffset || 0));
         const histUpToView = rawCandles.slice(0, endSliceIdx);
         this._drawAutoTrendlines(ctx, histUpToView, candles.length, idxToX, pToY, chartW, mainChartTop + 22, mainChartBottom - 6);
+      }
+
+      // 6d. v201.0 Visual Market Structure Overlay (HH/HL/LH/LL + BOS/CHOCH + 50% EQ Premium/Discount, Toggleable via 🏛️ MS)
+      if (this.showVisualMarketStructure !== false && candles.length >= 12) {
+        const closedLim = candles.length - 1;
+        const rad = candles.length >= 24 ? 3 : 2;
+        const swH = [], swL = [];
+        for (let i = rad; i < closedLim - rad; i++) {
+          const c = candles[i];
+          let isH = true, isL = true;
+          for (let j = 1; j <= rad; j++) {
+            if (candles[i - j].high >= c.high || candles[i + j].high > c.high) isH = false;
+            if (candles[i - j].low <= c.low || candles[i + j].low < c.low) isL = false;
+          }
+          if (isH) swH.push({ idx: i, price: c.high });
+          if (isL) swL.push({ idx: i, price: c.low });
+        }
+
+        // Draw crisp HH/LH & HL/LL tags (max 4 recent highs + 4 recent lows)
+        ctx.save();
+        ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const recentH = swH.slice(-5);
+        for (let k = 1; k < recentH.length; k++) {
+          const curH = recentH[k], prevH = recentH[k - 1];
+          const tag = curH.price > prevH.price ? 'HH' : 'LH';
+          const col = tag === 'HH' ? '#34d399' : '#fb7185';
+          const px = idxToX(curH.idx), py = Math.max(mainChartTop + 14, pToY(curH.price) - 10);
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.80)';
+          ctx.fillRect(px - 10, py - 6, 20, 12);
+          ctx.fillStyle = col;
+          ctx.fillText(tag, px, py);
+        }
+        const recentL = swL.slice(-5);
+        for (let k = 1; k < recentL.length; k++) {
+          const curL = recentL[k], prevL = recentL[k - 1];
+          const tag = curL.price > prevL.price ? 'HL' : 'LL';
+          const col = tag === 'HL' ? '#34d399' : '#fb7185';
+          const px = idxToX(curL.idx), py = Math.min(mainChartBottom - 10, pToY(curL.price) + 10);
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.80)';
+          ctx.fillRect(px - 10, py - 6, 20, 12);
+          ctx.fillStyle = col;
+          ctx.fillText(tag, px, py);
+        }
+
+        // Detect & draw latest 2 BOS / CHOCH horizontal structure break lines
+        let trendState = 0; // +1 bull, -1 bear
+        const msBreaks = [];
+        for (let k = 0; k < swH.length; k++) {
+          const sh = swH[k];
+          for (let bi = sh.idx + 1; bi < closedLim; bi++) {
+            if (candles[bi].close > sh.price) {
+              const isChoch = (trendState === -1);
+              msBreaks.push({ x1: idxToX(sh.idx), x2: idxToX(bi), price: sh.price, lbl: isChoch ? 'CHOCH ▲' : 'BOS ▲', isBull: true, isChoch });
+              trendState = 1;
+              break;
+            }
+          }
+        }
+        for (let k = 0; k < swL.length; k++) {
+          const sl = swL[k];
+          for (let bi = sl.idx + 1; bi < closedLim; bi++) {
+            if (candles[bi].close < sl.price) {
+              const isChoch = (trendState === 1);
+              msBreaks.push({ x1: idxToX(sl.idx), x2: idxToX(bi), price: sl.price, lbl: isChoch ? 'CHOCH ▼' : 'BOS ▼', isBull: false, isChoch });
+              trendState = -1;
+              break;
+            }
+          }
+        }
+        msBreaks.sort((a, b) => a.x2 - b.x2);
+        const topBreaks = msBreaks.slice(-2);
+        for (let b = 0; b < topBreaks.length; b++) {
+          const br = topBreaks[b];
+          const by = Math.round(pToY(br.price)) + 0.5;
+          if (by < mainChartTop + 14 || by > mainChartBottom - 14) continue;
+          const bCol = br.isChoch ? '#facc15' : (br.isBull ? '#10b981' : '#f43f5e');
+          ctx.strokeStyle = bCol;
+          ctx.lineWidth = br.isChoch ? 1.3 : 1.0;
+          ctx.setLineDash(br.isChoch ? [4, 3] : [2, 3]);
+          ctx.beginPath();
+          ctx.moveTo(Math.max(0, br.x1), by);
+          ctx.lineTo(Math.min(chartW, br.x2), by);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const midX = Math.max(24, Math.min(chartW - 26, (br.x1 + br.x2) * 0.5));
+          const lblY = br.isBull ? (by - 8) : (by + 8);
+          ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+          const tw = ctx.measureText(br.lbl).width + 8;
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.88)';
+          ctx.fillRect(midX - tw / 2, lblY - 6, tw, 12);
+          ctx.fillStyle = bCol;
+          ctx.fillText(br.lbl, midX, lblY);
+        }
+
+        // 50% Equilibrium (Premium / Discount Divider) across visible swing high & low
+        if (swH.length > 0 && swL.length > 0) {
+          const majorHi = Math.max(...swH.slice(-4).map(s => s.price));
+          const majorLo = Math.min(...swL.slice(-4).map(s => s.price));
+          if (majorHi - majorLo >= 2.0) {
+            const eqP = (majorHi + majorLo) * 0.5;
+            const eqY = Math.round(pToY(eqP)) + 0.5;
+            if (eqY > mainChartTop + 18 && eqY < mainChartBottom - 18) {
+              ctx.strokeStyle = 'rgba(168, 85, 247, 0.45)';
+              ctx.lineWidth = 1;
+              ctx.setLineDash([6, 6]);
+              ctx.beginPath();
+              ctx.moveTo(0, eqY);
+              ctx.lineTo(chartW, eqY);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              const zoneWord = lastPrice >= eqP ? 'PREMIUM' : 'DISCOUNT';
+              const eqLbl = `EQ 50% $${eqP.toFixed(2)} (${zoneWord})`;
+              ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+              const ew = ctx.measureText(eqLbl).width + 10;
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+              ctx.fillRect(chartW - ew - 6, eqY - 7, ew, 14);
+              ctx.fillStyle = '#c084fc';
+              ctx.textAlign = 'right';
+              ctx.fillText(eqLbl, chartW - 11, eqY);
+            }
+          }
+        }
+        ctx.restore();
       }
 
       // User manual drawings (if any)
