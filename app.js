@@ -7939,6 +7939,81 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     let curShape = null;
     let hoverEraseIdx = -1;
 
+    const getViewKey = () => String(this.currentView || 'bookmap');
+    const getList = () => {
+      const k = getViewKey();
+      if (!Array.isArray(store[k])) store[k] = [];
+      return store[k];
+    };
+    const saveStore = () => {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (_) {}
+    };
+
+    // v197.0: Real Chart World-Coordinate Anchoring (Time + Price) so drawings glide 1:1 when panning/zooming!
+    const pxToWorld = (px, py) => {
+      const view = getViewKey();
+      if (view === 'bookmap' && this.bookmap && typeof this.bookmap.yToPrice === 'function') {
+        const nowMs = Date.now();
+        const p = this.bookmap.yToPrice(py);
+        const t = (typeof this.bookmap.xToTime === 'function') ? this.bookmap.xToTime(px, nowMs) : null;
+        if (Number.isFinite(p) && p > 100) return { t: Number.isFinite(t) ? t : null, p: Number(p.toFixed(2)), unit: 'ms' };
+      } else if (this.footprint) {
+        const isCS = (view === 'candlestick');
+        const p = (isCS && typeof this.footprint._lastCandleYToP === 'function')
+          ? this.footprint._lastCandleYToP(py)
+          : (typeof this.footprint.yToPrice === 'function' ? this.footprint.yToPrice(py) : null);
+        let t = null;
+        const g = this.footprint._lastCandleGeom;
+        if (g && g.candles && g.candles.length > 0 && g.slotW > 0) {
+          const idxF = (px - (g.leftPad || 0) - g.slotW / 2) / g.slotW;
+          const n = g.candles.length;
+          const tfSec = Math.max(1, g.tfSec || 300);
+          if (idxF <= 0) {
+            t = Number(g.candles[0].time || 0) + idxF * tfSec;
+          } else if (idxF >= n - 1) {
+            t = Number(g.candles[n - 1].time || 0) + (idxF - (n - 1)) * tfSec;
+          } else {
+            const i0 = Math.floor(idxF);
+            const frac = idxF - i0;
+            const t0 = Number(g.candles[i0].time || 0);
+            const t1 = Number(g.candles[Math.min(n - 1, i0 + 1)].time || (t0 + tfSec));
+            t = t0 + frac * (t1 - t0);
+          }
+        }
+        if (Number.isFinite(p) && p > 100) return { t: (Number.isFinite(t) && t > 1000000) ? t : null, p: Number(p.toFixed(2)), unit: 's' };
+      }
+      return { t: null, p: null, unit: 's' };
+    };
+
+    const worldToPx = (t, p, nx, ny, w, h) => {
+      const view = getViewKey();
+      let x = (nx != null ? nx : 0) * w;
+      let y = (ny != null ? ny : 0) * h;
+      if (view === 'bookmap' && this.bookmap) {
+        if (p != null && Number.isFinite(p) && typeof this.bookmap.priceToY === 'function') {
+          const py = this.bookmap.priceToY(p);
+          if (Number.isFinite(py)) y = py;
+        }
+        if (t != null && Number.isFinite(t) && typeof this.bookmap.timeToX === 'function') {
+          const tx = this.bookmap.timeToX(t, Date.now());
+          if (Number.isFinite(tx)) x = tx;
+        }
+      } else if (this.footprint) {
+        const isCS = (view === 'candlestick');
+        if (p != null && Number.isFinite(p)) {
+          const py = (isCS && typeof this.footprint._lastCandlePToY === 'function')
+            ? this.footprint._lastCandlePToY(p)
+            : (typeof this.footprint.priceToY === 'function' ? this.footprint.priceToY(p) : null);
+          if (Number.isFinite(py)) y = py;
+        }
+        if (t != null && Number.isFinite(t) && typeof this.footprint.timeToCandleX === 'function') {
+          const tx = this.footprint.timeToCandleX(t);
+          if (tx != null && Number.isFinite(tx)) x = tx;
+        }
+      }
+      return { x, y };
+    };
+
     const ptSegDist = (px, py, x1, y1, x2, y2) => {
       const dx = x2 - x1, dy = y2 - y1;
       const lenSq = dx * dx + dy * dy;
@@ -7950,27 +8025,35 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const hitTestShape = (sh, px, py, w, h) => {
       if (!sh) return false;
       if (sh.type === 'box') {
-        const bx = Math.min(sh.x1 * w, sh.x2 * w), by = Math.min(sh.y1 * h, sh.y2 * h);
-        const bw = Math.abs(sh.x2 - sh.x1) * w, bh = Math.abs(sh.y2 - sh.y1) * h;
+        const a = worldToPx(sh.t1, sh.p1, sh.x1, sh.y1, w, h);
+        const b = worldToPx(sh.t2, sh.p2, sh.x2, sh.y2, w, h);
+        const bx = Math.min(a.x, b.x), by = Math.min(a.y, b.y);
+        const bw = Math.abs(b.x - a.x), bh = Math.abs(b.y - a.y);
         return px >= bx - 6 && px <= bx + bw + 6 && py >= by - 6 && py <= by + bh + 6;
       }
       if (sh.type === 'hline') {
-        return Math.abs(py - sh.y * h) <= 9;
+        const a = worldToPx(null, sh.p, 0, sh.y, w, h);
+        return Math.abs(py - a.y) <= 9;
       }
       if (sh.type === 'trend') {
-        return ptSegDist(px, py, sh.x1 * w, sh.y1 * h, sh.x2 * w, sh.y2 * h) <= 10;
+        const a = worldToPx(sh.t1, sh.p1, sh.x1, sh.y1, w, h);
+        const b = worldToPx(sh.t2, sh.p2, sh.x2, sh.y2, w, h);
+        return ptSegDist(px, py, a.x, a.y, b.x, b.y) <= 10;
       }
       if (sh.type === 'pen' && Array.isArray(sh.pts) && sh.pts.length > 1) {
         for (let i = 1; i < sh.pts.length; i++) {
-          if (ptSegDist(px, py, sh.pts[i - 1][0] * w, sh.pts[i - 1][1] * h, sh.pts[i][0] * w, sh.pts[i][1] * h) <= 10) return true;
+          const p0 = sh.pts[i - 1], p1 = sh.pts[i];
+          const a = worldToPx(p0[2], p0[3], p0[0], p0[1], w, h);
+          const b = worldToPx(p1[2], p1[3], p1[0], p1[1], w, h);
+          if (ptSegDist(px, py, a.x, a.y, b.x, b.y) <= 10) return true;
         }
         return false;
       }
       if (sh.type === 'text' && sh.text) {
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         const tw = ctx.measureText(sh.text).width + 14;
-        const tx = sh.x * w, ty = sh.y * h;
-        return px >= tx - 4 && px <= tx + tw + 4 && py >= ty - 14 && py <= ty + 14;
+        const a = worldToPx(sh.t, sh.p, sh.x, sh.y, w, h);
+        return px >= a.x - 4 && px <= a.x + tw + 4 && py >= a.y - 14 && py <= a.y + 14;
       }
       return false;
     };
@@ -7981,16 +8064,6 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         if (hitTestShape(list[i], px, py, w, h)) return i;
       }
       return -1;
-    };
-
-    const getViewKey = () => String(this.currentView || 'bookmap');
-    const getList = () => {
-      const k = getViewKey();
-      if (!Array.isArray(store[k])) store[k] = [];
-      return store[k];
-    };
-    const saveStore = () => {
-      try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (_) {}
     };
 
     const resizeCanvas = () => {
@@ -8013,16 +8086,18 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       ctx.lineJoin = 'round';
 
       if (sh.type === 'hline') {
-        const y = sh.y * h;
+        const y = worldToPx(null, sh.p, 0, sh.y, w, h).y;
+        if (y < -20 || y > h + 20) { ctx.restore(); return; }
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(w, y);
         ctx.stroke();
         ctx.setLineDash([]);
-        if (sh.label) {
+        const lbl = sh.label || (sh.p ? `$${Number(sh.p).toFixed(2)}` : '');
+        if (lbl) {
           ctx.font = 'bold 9.5px JetBrains Mono, monospace';
-          const tw = ctx.measureText(sh.label).width + 10;
+          const tw = ctx.measureText(lbl).width + 10;
           ctx.fillStyle = 'rgba(7, 11, 20, 0.90)';
           ctx.fillRect(w - tw - 78, y - 8, tw, 16);
           ctx.strokeStyle = col;
@@ -8031,49 +8106,51 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           ctx.fillStyle = col;
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(sh.label, w - tw - 73, y);
+          ctx.fillText(lbl, w - tw - 73, y);
         }
       } else if (sh.type === 'trend') {
-        const x1 = sh.x1 * w, y1 = sh.y1 * h;
-        const x2 = sh.x2 * w, y2 = sh.y2 * h;
+        const a = worldToPx(sh.t1, sh.p1, sh.x1, sh.y1, w, h);
+        const b = worldToPx(sh.t2, sh.p2, sh.x2, sh.y2, w, h);
         ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.lineTo(x2, y2);
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(x1, y1, 3, 0, Math.PI * 2);
-        ctx.arc(x2, y2, 3, 0, Math.PI * 2);
+        ctx.arc(a.x, a.y, 3, 0, Math.PI * 2);
+        ctx.arc(b.x, b.y, 3, 0, Math.PI * 2);
         ctx.fill();
       } else if (sh.type === 'box') {
-        const x1 = sh.x1 * w, y1 = sh.y1 * h;
-        const x2 = sh.x2 * w, y2 = sh.y2 * h;
-        const bx = Math.min(x1, x2), by = Math.min(y1, y2);
-        const bw = Math.abs(x2 - x1), bh = Math.abs(y2 - y1);
+        const a = worldToPx(sh.t1, sh.p1, sh.x1, sh.y1, w, h);
+        const b = worldToPx(sh.t2, sh.p2, sh.x2, sh.y2, w, h);
+        const bx = Math.min(a.x, b.x), by = Math.min(a.y, b.y);
+        const bw = Math.abs(b.x - a.x), bh = Math.abs(b.y - a.y);
         ctx.globalAlpha = 0.16;
         ctx.fillRect(bx, by, bw, bh);
         ctx.globalAlpha = 1.0;
         ctx.strokeRect(bx, by, bw, bh);
       } else if (sh.type === 'pen' && Array.isArray(sh.pts) && sh.pts.length > 1) {
+        const p0 = worldToPx(sh.pts[0][2], sh.pts[0][3], sh.pts[0][0], sh.pts[0][1], w, h);
         ctx.beginPath();
-        ctx.moveTo(sh.pts[0][0] * w, sh.pts[0][1] * h);
+        ctx.moveTo(p0.x, p0.y);
         for (let i = 1; i < sh.pts.length; i++) {
-          ctx.lineTo(sh.pts[i][0] * w, sh.pts[i][1] * h);
+          const pi = worldToPx(sh.pts[i][2], sh.pts[i][3], sh.pts[i][0], sh.pts[i][1], w, h);
+          ctx.lineTo(pi.x, pi.y);
         }
         ctx.stroke();
       } else if (sh.type === 'text' && sh.text) {
-        const tx = sh.x * w, ty = sh.y * h;
+        const a = worldToPx(sh.t, sh.p, sh.x, sh.y, w, h);
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         const tw = ctx.measureText(sh.text).width + 14;
         const th = 20;
         ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
-        ctx.fillRect(tx, ty - th / 2, tw, th);
+        ctx.fillRect(a.x, a.y - th / 2, tw, th);
         ctx.strokeStyle = col;
         ctx.lineWidth = 1.2;
-        ctx.strokeRect(tx, ty - th / 2, tw, th);
+        ctx.strokeRect(a.x, a.y - th / 2, tw, th);
         ctx.fillStyle = col;
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(sh.text, tx + 7, ty);
+        ctx.fillText(sh.text, a.x + 7, a.y);
       }
       ctx.restore();
     };
@@ -8084,6 +8161,14 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       ctx.clearRect(0, 0, w, h);
       if (!showDrawings) return;
       const list = getList();
+      if (list.length === 0 && !curShape) return;
+      ctx.save();
+      // Clip drawings strictly inside chart area so panned boxes never overlap the right price axis
+      const rightAxisClip = (getViewKey() === 'candlestick') ? 74 : 0;
+      const bottomAxisClip = (getViewKey() === 'candlestick') ? 22 : 0;
+      ctx.beginPath();
+      ctx.rect(0, 0, Math.max(50, w - rightAxisClip), Math.max(50, h - bottomAxisClip));
+      ctx.clip();
       for (let i = 0; i < list.length; i++) {
         if (activeTool === 'erase' && i === hoverEraseIdx) {
           drawShape({ ...list[i], color: '#ff3366' }, w, h);
@@ -8092,6 +8177,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         }
       }
       if (curShape) drawShape(curShape, w, h);
+      ctx.restore();
     };
 
     const setTool = (t) => {
@@ -8181,13 +8267,10 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         deleteAtPoint(pt);
         return;
       }
+      const wp = pxToWorld(pt.px, pt.py);
       if (activeTool === 'hline') {
-        let lbl = '';
-        if (this.currentView === 'candlestick' && this.footprint && typeof this.footprint._lastCandleYToP === 'function') {
-          const pr = this.footprint._lastCandleYToP(pt.py);
-          if (pr > 100) lbl = `$${pr.toFixed(2)}`;
-        }
-        getList().push({ type: 'hline', y: pt.ny, color: activeColor, label: lbl });
+        const lbl = wp.p ? `$${wp.p.toFixed(2)}` : '';
+        getList().push({ type: 'hline', y: pt.ny, p: wp.p, color: activeColor, label: lbl });
         saveStore();
         this._redrawUniversalOverlay();
         return;
@@ -8195,7 +8278,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       if (activeTool === 'text') {
         const txt = window.prompt('Taip nota / teks untuk diletakkan pada carta:');
         if (txt && txt.trim()) {
-          getList().push({ type: 'text', x: pt.nx, y: pt.ny, color: activeColor, text: txt.trim().slice(0, 60) });
+          getList().push({ type: 'text', x: pt.nx, y: pt.ny, t: wp.t, p: wp.p, color: activeColor, text: txt.trim().slice(0, 60) });
           saveStore();
           this._redrawUniversalOverlay();
         }
@@ -8203,9 +8286,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       }
       isDrawing = true;
       if (activeTool === 'trend' || activeTool === 'box') {
-        curShape = { type: activeTool, x1: pt.nx, y1: pt.ny, x2: pt.nx, y2: pt.ny, color: activeColor };
+        curShape = { type: activeTool, x1: pt.nx, y1: pt.ny, x2: pt.nx, y2: pt.ny, t1: wp.t, p1: wp.p, t2: wp.t, p2: wp.p, color: activeColor };
       } else if (activeTool === 'pen') {
-        curShape = { type: 'pen', pts: [[pt.nx, pt.ny]], color: activeColor };
+        curShape = { type: 'pen', pts: [[pt.nx, pt.ny, wp.t, wp.p]], color: activeColor };
       }
       this._redrawUniversalOverlay();
     };
@@ -8224,11 +8307,14 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       if (!isDrawing || !curShape) return;
       e.preventDefault();
       const pt = getRel(e);
+      const wp = pxToWorld(pt.px, pt.py);
       if (curShape.type === 'trend' || curShape.type === 'box') {
         curShape.x2 = pt.nx;
         curShape.y2 = pt.ny;
+        curShape.t2 = wp.t;
+        curShape.p2 = wp.p;
       } else if (curShape.type === 'pen') {
-        curShape.pts.push([pt.nx, pt.ny]);
+        curShape.pts.push([pt.nx, pt.ny, wp.t, wp.p]);
       }
       this._redrawUniversalOverlay();
     };
@@ -8262,6 +8348,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       window.addEventListener('resize', resizeCanvas);
     }
     resizeCanvas();
+
+    // v197.0: Live 60fps world-coordinate sync loop (runs zero-cost when no drawings exist)
+    const syncOverlayLoop = () => {
+      if (showDrawings && (getList().length > 0 || curShape)) {
+        this._redrawUniversalOverlay();
+      }
+      requestAnimationFrame(syncOverlayLoop);
+    };
+    requestAnimationFrame(syncOverlayLoop);
   }
 
 }
