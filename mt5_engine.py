@@ -8291,7 +8291,7 @@ class OrderFlowEngine:
         except Exception:
             pass
 
-        # 4p. v163.0 CHAMPION #6: FRESH SND CONTINUATION — RBR / DBD (H1 — 2yr WR 62.5% / PF 1.42 / Max DD 3.94R / Cashflow 60%@TP1!)
+        # 4p. v195.0 CHAMPION #6: FRESH SND 4-CORAK — RBR · DBR · DBD · RBD + LIQUIDITY + M5/OF (H1·M15)
         try:
             self.snd_rbr_dbd_state = gold_champ_eng.evaluate_snd_rbr_dbd_continuation(
                 h1_closed=h1_closed,
@@ -8300,6 +8300,9 @@ class OrderFlowEngine:
                 ofi_state=getattr(self, "ofi_state", None),
                 news_protection=getattr(self, "news_protection_state", None),
                 now_ts=now,
+                m15_closed=m15_closed,
+                m5_closed=m5_closed,
+                bookmap_intel=self.bookmap_intel,
             )
             snd_st = self.snd_rbr_dbd_state or {}
             snd_act = str(snd_st.get("signal", "WAIT") or "WAIT").upper()
@@ -8310,7 +8313,7 @@ class OrderFlowEngine:
             snd_tp2 = round(float(snd_st.get("tp2", 0.0) or 0.0), 2)
             snd_tp3 = round(float(snd_st.get("tp3", 0.0) or 0.0), 2)
             last_snd_zk = str(getattr(self, "_last_snd_rbr_dbd_zone_key", "") or "")
-            # Strictly 1 elite signal per unique Fresh RBR/DBD zone!
+            # Strictly 1 elite signal per unique Fresh RBR/DBR/DBD/RBD zone!
             if snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_zk and (snd_zk != last_snd_zk):
                 has_open_snd_same = any(
                     (not s.get("is_closed"))
@@ -8320,21 +8323,24 @@ class OrderFlowEngine:
                 )
                 if not has_open_snd_same:
                     self._last_snd_rbr_dbd_zone_key = snd_zk
-                    snd_risk = max(3.0, abs(snd_ent - snd_sl))
+                    snd_risk = max(1.8, abs(snd_ent - snd_sl))
                     snd_sl_pips = round(float(snd_st.get("sl_pips", snd_risk * 10.0) or (snd_risk * 10.0)), 1)
                     snd_s = 1.0 if snd_act == "BUY" else -1.0
                     snd_sc = int(snd_st.get("score", 95) or 95)
                     snd_kind = str(snd_st.get("kind", "RBR" if snd_act == "BUY" else "DBD") or "RBR")
+                    snd_tf = str(snd_st.get("zone_tf", "H1") or "H1")
                     snd_liq = str(snd_st.get("liq_tag", "") or "")
+                    snd_m5 = str(snd_st.get("m5_trigger", "") or "")
                     snd_kind_lbl = f"{snd_kind}+{snd_liq}" if (snd_liq and snd_kind != "RBR-LAUNCH") else snd_kind
                     az = snd_st.get("active_zone") or {}
                     z_rng_lbl = f"{snd_kind_lbl} ${float(az.get('lo', snd_ent)):.1f}–${float(az.get('hi', snd_ent)):.1f}"
-                    snd_act_lbl = "PELANCARAN BOS" if snd_kind == "RBR-LAUNCH" else "RETEST FRESH"
-                    snd_trig_lbl = "RBR-LAUNCH BOS (OOS WR 76.9% / PF 2.80)" if snd_kind == "RBR-LAUNCH" else f"SND LIQUIDITY {snd_kind_lbl} (PF 1.60–1.92 / OOS WR 64–75%)"
+                    snd_act_lbl = "PELANCARAN BOS" if snd_kind == "RBR-LAUNCH" else ("REVERSAL FRESH" if snd_kind in ("DBR", "RBD") else "RETEST FRESH")
+                    m5_part = f" • {snd_m5}" if snd_m5 else ""
+                    snd_trig_lbl = "RBR-LAUNCH BOS (OOS WR 76.9% / PF 2.80)" if snd_kind == "RBR-LAUNCH" else f"SND 4-CORAK {snd_kind_lbl} ({snd_tf}){m5_part}"
                     snd_sig = {
                         "id": f"snd_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"🧱 [SND {snd_kind_lbl} H1] {snd_act_lbl} {z_rng_lbl} ({snd_sc}/100)",
+                        "type": f"🧱 [SND {snd_kind_lbl} {snd_tf}] {snd_act_lbl} {z_rng_lbl} ({snd_sc}/100)",
                         "trigger": f"{snd_trig_lbl} • SL {int(snd_sl_pips)}p • 60% @ TP1 + BE",
                         "direction": snd_act,
                         "price": snd_ent,
@@ -8346,17 +8352,17 @@ class OrderFlowEngine:
                         "tp3": snd_tp3,
                         "tp4": round(snd_ent + snd_s * snd_risk * 3.8, 2),
                         "tp5": round(snd_ent + snd_s * snd_risk * 5.0, 2),
-                        "zone": f"SND {snd_kind_lbl} H1 | {z_rng_lbl}",
+                        "zone": f"SND {snd_kind_lbl} {snd_tf} | {z_rng_lbl}",
                         "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if snd_act == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
                         "badge": f"🧱 [SND {snd_kind_lbl} {snd_act}]",
                         "module_tier": "SND_RBR_DBD_H1",
                         "confidence": snd_sc,
                         "rr_ratio": float(snd_st.get("rr", 2.0) or 2.0),
-                        "active_strategy_name": f"SND LIQUIDITY {snd_kind_lbl} (H1)",
+                        "active_strategy_name": f"SND 4-CORAK {snd_kind_lbl} ({snd_tf})",
                         "invalidation_conditions": str(snd_st.get("invalidation_rule", "") or ""),
                         "cashflow_mode": True,
                         "cashflow_plan": str(snd_st.get("cashflow_plan", "") or ""),
-                        "is_swing": True,
+                        "is_swing": snd_tf == "H1",
                         "status": "ACTIVE",
                         "_lbl_clean": True,
                     }
