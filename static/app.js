@@ -8359,6 +8359,126 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     requestAnimationFrame(syncOverlayLoop);
   }
 
+  // v198.0: Admin Institutional Control Center (Kill Switch · Risk Limits · Strategy Toggles · Large Lot · Controlled Martingale)
+  _initInstitutionalControlCenter() {
+    const btnKill = document.getElementById('btnAdminKillSwitch');
+    const btnSave = document.getElementById('btnSaveInstControl');
+    if (!btnKill || !btnSave) return;
+
+    let killActive = false;
+    const renderKillBtn = () => {
+      btnKill.textContent = killActive ? '🚨 KILL SWITCH: AKTIF (KLIK BUKA)' : '🚨 EMERGENCY KILL SWITCH: OFF';
+      btnKill.style.background = killActive ? '#dc2626' : 'rgba(239,68,68,0.22)';
+      btnKill.style.color = killActive ? '#ffffff' : '#fca5a5';
+    };
+
+    const applyConfigToUi = (cfg) => {
+      if (!cfg) return;
+      killActive = !!cfg.kill_switch_active;
+      renderKillBtn();
+      const setV = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined) el.value = v; };
+      const setC = (id, v) => { const el = document.getElementById(id); if (el) el.checked = !!v; };
+      const r = cfg.risk || {};
+      const m = cfg.martingale || {};
+      const sc = cfg.scanners || {};
+      setV('icRiskTrade', r.risk_per_trade_pct ?? 0.5);
+      setV('icMaxDailyLoss', r.max_daily_loss_pct ?? 2.0);
+      setV('icMaxSpread', r.max_spread ?? 0.85);
+      setV('icMaxOpen', r.max_open_trades ?? 3);
+      setV('icLargeLotBand', cfg.large_lot_min_band ?? 20);
+      setC('icAiEnabled', cfg.ai_enabled !== false);
+      setC('icMartEnabled', !!m.enabled);
+      setV('icMartMode', m.mode || 'FIXED_LOT');
+      setV('icMartMaxLayers', m.max_layers ?? 3);
+      setV('icMartMult', m.multiplier ?? 1.0);
+      setV('icMartMaxLoss', m.max_basket_loss_usd ?? 50);
+      setV('icMartBasketTp', m.basket_tp_usd ?? 25);
+      setV('icMartMaxLots', m.max_total_lots ?? 0.10);
+      document.querySelectorAll('.ic-scan-chk').forEach((chk) => {
+        const k = chk.getAttribute('data-skey');
+        if (k && Object.prototype.hasOwnProperty.call(sc, k)) chk.checked = !!sc[k];
+      });
+      const logEl = document.getElementById('icAuditLogText');
+      if (logEl && Array.isArray(cfg.audit_log) && cfg.audit_log.length > 0) {
+        const last = cfg.audit_log[cfg.audit_log.length - 1];
+        logEl.textContent = `[${last.time}] (${last.actor}) ${last.summary}`;
+      }
+    };
+
+    const loadControl = async () => {
+      try {
+        const res = await fetch('/api/admin/institutional_control', { credentials: 'include' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && data.config) applyConfigToUi(data.config);
+      } catch (_) {}
+    };
+
+    btnKill.addEventListener('click', async () => {
+      const nextState = !killActive;
+      try {
+        const res = await fetch('/api/admin/kill_switch', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ active: nextState, reason: 'Admin 1-Click Toggle' }),
+        });
+        const data = await res.json();
+        if (res.ok && data.config) {
+          applyConfigToUi(data.config);
+          this.showToast(data.message || 'Status Kill Switch dikemas kini.');
+        }
+      } catch (_) {}
+    });
+
+    btnSave.addEventListener('click', async () => {
+      const scanners = {};
+      document.querySelectorAll('.ic-scan-chk').forEach((chk) => {
+        const k = chk.getAttribute('data-skey');
+        if (k) scanners[k] = !!chk.checked;
+      });
+      const payload = {
+        ai_enabled: !!document.getElementById('icAiEnabled')?.checked,
+        large_lot_min_band: parseInt(document.getElementById('icLargeLotBand')?.value || '20', 10),
+        risk: {
+          risk_per_trade_pct: parseFloat(document.getElementById('icRiskTrade')?.value || '0.5'),
+          max_daily_loss_pct: parseFloat(document.getElementById('icMaxDailyLoss')?.value || '2.0'),
+          max_spread: parseFloat(document.getElementById('icMaxSpread')?.value || '0.85'),
+          max_open_trades: parseInt(document.getElementById('icMaxOpen')?.value || '3', 10),
+        },
+        martingale: {
+          enabled: !!document.getElementById('icMartEnabled')?.checked,
+          mode: String(document.getElementById('icMartMode')?.value || 'FIXED_LOT'),
+          max_layers: parseInt(document.getElementById('icMartMaxLayers')?.value || '3', 10),
+          multiplier: parseFloat(document.getElementById('icMartMult')?.value || '1.0'),
+          max_basket_loss_usd: parseFloat(document.getElementById('icMartMaxLoss')?.value || '50'),
+          basket_tp_usd: parseFloat(document.getElementById('icMartBasketTp')?.value || '25'),
+          max_total_lots: parseFloat(document.getElementById('icMartMaxLots')?.value || '0.10'),
+        },
+        scanners,
+      };
+      try {
+        const res = await fetch('/api/admin/institutional_control', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (res.ok && data.config) {
+          applyConfigToUi(data.config);
+          this.showToast(data.message || '✅ Tetapan Institusi disimpan!');
+        } else {
+          this.showToast(data.detail || '❌ Gagal menyimpan tetapan Admin.');
+        }
+      } catch (_) {}
+    });
+
+    const tabAdminBtn = document.getElementById('tabBtnAdmin');
+    if (tabAdminBtn) tabAdminBtn.addEventListener('click', () => loadControl());
+    setTimeout(() => loadControl(), 1200);
+  }
+
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -8366,5 +8486,8 @@ window.addEventListener('DOMContentLoaded', () => {
   window.orderFlowApp = window.app;
   if (typeof window.app._initUniversalDrawStudio === 'function') {
     window.app._initUniversalDrawStudio();
+  }
+  if (typeof window.app._initInstitutionalControlCenter === 'function') {
+    window.app._initInstitutionalControlCenter();
   }
 });
