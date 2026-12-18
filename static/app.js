@@ -8479,6 +8479,35 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     setTimeout(() => loadControl(), 1200);
   }
 
+  // v200.0: Global 1-Click Auto Trendline Toggle across ALL 4 Modules (Bookmap, Cluster, Footprint & Lilin)
+  _initAutoTrendlineToggle() {
+    const btn = document.getElementById('btnToggleAutoTL');
+    if (!btn) return;
+    const KEY = 'gringgo_auto_tl_v200';
+    let isOn = true;
+    try {
+      const saved = localStorage.getItem(KEY);
+      if (saved === '0' || saved === 'false') isOn = false;
+    } catch (_) {}
+
+    const applyState = (on) => {
+      isOn = !!on;
+      if (this.bookmap) this.bookmap.showAutoTrendline = isOn;
+      if (this.footprint) this.footprint.showAutoTrendline = isOn;
+      btn.classList.toggle('active', isOn);
+      btn.style.borderColor = isOn ? '#38bdf8' : '#334155';
+      btn.style.color = isOn ? '#38bdf8' : '#64748b';
+      btn.style.opacity = isOn ? '1' : '0.65';
+      try { localStorage.setItem(KEY, isOn ? '1' : '0'); } catch (_) {}
+    };
+
+    applyState(isOn);
+    btn.addEventListener('click', () => {
+      applyState(!isOn);
+      this.showToast(isOn ? '📐 Auto Trendline (Semua 4 Modul): ON' : '📐 Auto Trendline (Semua 4 Modul): OFF');
+    });
+  }
+
 }
 
 window.addEventListener('DOMContentLoaded', () => {
@@ -8489,5 +8518,8 @@ window.addEventListener('DOMContentLoaded', () => {
   }
   if (typeof window.app._initInstitutionalControlCenter === 'function') {
     window.app._initInstitutionalControlCenter();
+  }
+  if (typeof window.app._initAutoTrendlineToggle === 'function') {
+    window.app._initAutoTrendlineToggle();
   }
 });
