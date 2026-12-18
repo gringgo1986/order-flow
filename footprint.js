@@ -491,8 +491,13 @@ class FootprintRenderer {
           this.canvas.style.cursor = 'ns-resize';
         } else {
           // 1. Vertical Pan: dragging mouse DOWN (+dy) moves viewport UP to higher prices (+priceOffset)
-          const approxRange = Math.max(3.0, (this.maxPrice - this.minPrice) || 8.0);
-          const dPrice = (dy / Math.max(180, this.height - 100)) * approxRange;
+          let dPrice = 0;
+          if (this.viewMode === 'candlestick' && this._lastCandlePriceSpan > 0) {
+            dPrice = (dy / Math.max(80, this._lastCandleChartH || (this.height - 22))) * this._lastCandlePriceSpan;
+          } else {
+            const approxRange = Math.max(3.0, (this.maxPrice - this.minPrice) || 8.0);
+            dPrice = (dy / Math.max(180, this.height - 100)) * approxRange;
+          }
           this.priceOffset = Number((this._dragStartOffset + dPrice).toFixed(2));
 
           // 2. Horizontal Pan: dragging mouse RIGHT (+dx) scrolls LEFT into older historical candles (+barOffset)
@@ -5396,11 +5401,15 @@ class FootprintRenderer {
       minP -= padP;
       maxP += padP;
 
-      const midP = (minP + maxP) * 0.5 + (this.csPanPriceOffset || 0);
+      const midP = (minP + maxP) * 0.5 + (this.priceOffset || 0);
       const halfSpan = Math.max(0.60, ((maxP - minP) * 0.5) / Math.max(0.25, Math.min(4.0, this.csVerticalScale || 1.0)));
       const viewMinP = midP - halfSpan;
       const viewMaxP = midP + halfSpan;
       const priceSpan = Math.max(0.10, viewMaxP - viewMinP);
+      this.minPrice = viewMinP;
+      this.maxPrice = viewMaxP;
+      this._lastCandlePriceSpan = priceSpan;
+      this._lastCandleChartH = mainChartH;
 
       const pToY = (price) => mainChartTop + ((viewMaxP - price) / priceSpan) * mainChartH;
       const yToP = (y) => viewMaxP - ((y - mainChartTop) / mainChartH) * priceSpan;
