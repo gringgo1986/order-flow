@@ -8506,6 +8506,31 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       applyState(!isOn);
       this.showToast(isOn ? '📐 Auto Trendline (Semua 4 Modul): ON' : '📐 Auto Trendline (Semua 4 Modul): OFF');
     });
+
+    // v201.0: 1-Click Visual Market Structure Toggle (HH/HL/LH/LL, BOS, CHOCH & 50% EQ)
+    const btnMs = document.getElementById('btnToggleMS');
+    if (btnMs) {
+      const MS_KEY = 'gringgo_visual_ms_v201';
+      let msOn = true;
+      try {
+        const sMs = localStorage.getItem(MS_KEY);
+        if (sMs === '0' || sMs === 'false') msOn = false;
+      } catch (_) {}
+      const applyMs = (on) => {
+        msOn = !!on;
+        if (this.footprint) this.footprint.showVisualMarketStructure = msOn;
+        btnMs.classList.toggle('active', msOn);
+        btnMs.style.borderColor = msOn ? '#a855f7' : '#334155';
+        btnMs.style.color = msOn ? '#c084fc' : '#64748b';
+        btnMs.style.opacity = msOn ? '1' : '0.65';
+        try { localStorage.setItem(MS_KEY, msOn ? '1' : '0'); } catch (_) {}
+      };
+      applyMs(msOn);
+      btnMs.addEventListener('click', () => {
+        applyMs(!msOn);
+        this.showToast(msOn ? '🏛️ Market Structure Visual (HH/HL/BOS/CHOCH/EQ): ON' : '🏛️ Market Structure Visual: OFF');
+      });
+    }
   }
 
 }
