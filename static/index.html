@@ -14,7 +14,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <title>Gringgo Orderflow - Bookmap & Order Flow Trading Terminal</title>
-  <link rel="stylesheet" href="/static/css/style.css?v=190.0">
+  <link rel="stylesheet" href="/static/css/style.css?v=191.2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -46,29 +46,29 @@
         <span id="txtTickClock" style="display:none;">--:--:--</span>
         <span id="txtTickLatency" style="color:#22c55e; font-size:9px; font-weight:700;">0ms</span>
       </div>
-      <!-- v174.0 Honest Data Source Transparency Badge (SPOT/BROKER FEED vs EXCHANGE VOL) -->
-      <div id="dataFeedBadge" title="Sumber Data Telus: Harga Spot XAUUSD & Volume Bursa Sebenar (bukan dakwaan volume COMEX penuh)" style="display:inline-flex; align-items:center; gap:4px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:8.8px; color:#7dd3fc; font-weight:800; white-space:nowrap;">
-        <span id="txtDataFeedBadge">📡 SPOT + EXCH VOL</span>
+      <!-- v174.0 + v191.2 Compact Header Pills (Zero Right-Tab Clipping!) -->
+      <div id="dataFeedBadge" title="Sumber Data Telus: Harga Spot XAUUSD & Volume Bursa Sebenar" style="display:inline-flex; align-items:center; gap:3px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.35); border-radius:4px; padding:2px 5px; font-family:var(--font-mono); font-size:8.4px; color:#7dd3fc; font-weight:800; white-space:nowrap; max-width:96px; overflow:hidden; text-overflow:ellipsis;">
+        <span id="txtDataFeedBadge">SPOT+VOL</span>
       </div>
 
-      <div class="session-badge" id="sessionHeaderBadge" title="Sesi Dagangan Semasa & Penjejak Sapuan Kecairan" style="display:inline-flex; align-items:center; gap:4px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.28); border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9.6px; color:#fbbf24; font-weight:700; white-space:nowrap; flex-shrink:0;">
+      <div class="session-badge" id="sessionHeaderBadge" title="Sesi Dagangan Semasa & Penjejak Sapuan Kecairan" style="display:inline-flex; align-items:center; gap:3px; background:rgba(245,158,11,0.08); border:1px solid rgba(245,158,11,0.28); border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9px; color:#fbbf24; font-weight:700; white-space:nowrap; max-width:155px; overflow:hidden; text-overflow:ellipsis;">
         <span>🌏</span>
-        <span id="txtActiveSession">ASIA</span>
+        <span id="txtActiveSession" style="overflow:hidden; text-overflow:ellipsis;">ASIA</span>
       </div>
       <!-- v151.0: ENGINE 1 — Live Market Regime Detection Pill (Click to open AI Precision Tab) -->
-      <div id="topRegimePill" onclick="window.app && window.app.switchDockTab && window.app.switchDockTab('precision', true)" title="ENGINE 1 — Market Regime Detection (EMA50/200 • ADX • ATR Expansion • VWAP • Volume). Klik untuk lihat strategi aktif." style="display:inline-flex; align-items:center; gap:4px; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.4); border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.8px; color:#e2e8f0; font-weight:800; cursor:pointer; white-space:nowrap;">
-        <span>🧭</span>
-        <span id="txtTopRegime">REGIME: --</span>
+      <div id="topRegimePill" onclick="window.app && window.app.switchDockTab && window.app.switchDockTab('precision', true)" title="ENGINE 1 — Market Regime Detection. Klik untuk buka AI Precision." style="display:inline-flex; align-items:center; gap:3px; background:rgba(148,163,184,0.14); border:1px solid rgba(148,163,184,0.4); border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9px; color:#e2e8f0; font-weight:800; cursor:pointer; white-space:nowrap; max-width:165px; overflow:hidden; text-overflow:ellipsis;">
+        <span id="txtTopRegime" style="overflow:hidden; text-overflow:ellipsis;">REGIME: --</span>
       </div>
-      <!-- v133.6: Live High-Impact USD News Freeze (-5m/+10m) & Choppy-Market Shield (3-SL Auto A+) Pills -->
-      <div id="newsFreezeHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(239,68,68,0.18); border:1px solid #ef4444; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#fca5a5; font-weight:800; white-space:nowrap;" title="Beku Signal Automatik: 5 minit sebelum & 10 minit selepas berita merah USD (XAUUSD)">
+      <!-- v133.6: Live High-Impact USD News Freeze & Choppy-Market Shield Pills -->
+      <div id="newsFreezeHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(239,68,68,0.18); border:1px solid #ef4444; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9px; color:#fca5a5; font-weight:800; white-space:nowrap;" title="Beku Signal Automatik: 5 minit sebelum & 10 minit selepas berita merah USD (XAUUSD)">
         <span id="txtNewsFreezeHeader">❄️ BEKU NEWS</span>
       </div>
-      <div id="choppyShieldHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#fde047; font-weight:800; white-space:nowrap;" title="Perisai Pasaran Choppy (3 SL Berturut): Hanya signal A+ / S+ dibenarkan buat sementara">
-        <span id="txtChoppyShieldHeader">🛡️ CHOPPY (A+ ONLY)</span>
+      <div id="choppyShieldHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(245,158,11,0.18); border:1px solid #f59e0b; border-radius:4px; padding:2px 6px; font-family:var(--font-mono); font-size:9px; color:#fde047; font-weight:800; white-space:nowrap;" title="Perisai Pasaran Choppy (3 SL Berturut): Hanya signal A+ / S+ dibenarkan buat sementara">
+        <span id="txtChoppyShieldHeader">🛡️ CHOPPY</span>
       </div>
-      <div id="sidewaysShieldHeaderBadge" style="display:none; align-items:center; gap:4px; background:rgba(168,85,247,0.18); border:1px solid #a855f7; border-radius:4px; padding:2px 7px; font-family:var(--font-mono); font-size:9.5px; color:#e9d5ff; font-weight:800; white-space:nowrap;" title="Pengesan Sideway Proaktif (Pilihan A): Signal Tier 4 tengah julat disekat — hanya A+/S+ di bucu SNR & Bank Wall dibenarkan">
-        <span id="txtSidewaysShieldHeader">⏸️ SIDEWAY (A+ SAHAJA)</span>
+      <!-- v191.2: Redundant duplicate SIDEWAY pill permanently hidden (already shown in #topRegimePill) -->
+      <div id="sidewaysShieldHeaderBadge" style="display:none !important;" aria-hidden="true">
+        <span id="txtSidewaysShieldHeader"></span>
       </div>
 
       <button class="mode-badge live" id="btnToggleFeedSource" title="Klik untuk tukar sumber harga" style="display:none;">
@@ -78,8 +78,8 @@
       <div id="modeBadge" style="display:none;"><span id="modeBadgeFallback"></span></div>
     </div>
 
-    <!-- CENTER: Sleek View Navigation Switchers [1-5] (5 Separate Modules) -->
-    <div class="view-switchers" style="display:flex; align-items:center; gap:3px;">
+    <!-- CENTER: Sleek View Navigation Switchers [1-5] (flex-shrink:0 guarantees ALL 5 tabs always visible!) -->
+    <div class="view-switchers" style="display:flex; align-items:center; gap:3px; flex-shrink:0;">
             <!-- PWA Android Quick Install Button -->
       <button id="btnInstallAppPwa" onclick="triggerPwaInstall()" style="display:none; align-items:center; gap:5px; background:linear-gradient(135deg, #10b981, #059669); border:1px solid #34d399; color:#ffffff; font-weight:800; padding:3px 10px; font-size:10px; border-radius:4px; cursor:pointer; box-shadow:0 0 10px rgba(16,185,129,0.5); margin-left:3px;" title="Pasang Aplikasi Android (Install App ke Telefon)">
         <span>📲</span> PASANG APP
@@ -1064,10 +1064,10 @@
   <!-- v133.6: Legacy hidden modals purged for 35% faster DOM load -->
 
   <!-- Scripts -->
-  <script src="/static/js/bookmap.js?v=190.0"></script>
-  <script src="/static/js/footprint.js?v=190.0"></script>
-  <script src="/static/js/dom.js?v=190.0"></script>
-  <script src="/static/js/app.js?v=190.0"></script>
+  <script src="/static/js/bookmap.js?v=191.2"></script>
+  <script src="/static/js/footprint.js?v=191.2"></script>
+  <script src="/static/js/dom.js?v=191.2"></script>
+  <script src="/static/js/app.js?v=191.2"></script>
   <!-- v136.0: Admin & News now docked cleanly inside #bottomDock (tabPaneAdmin & tabPaneNews) — zero blocking popups! -->
   <!-- PWA Service Worker Registration & Android Install Prompt Handler -->
   <script>
