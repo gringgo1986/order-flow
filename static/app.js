@@ -4131,7 +4131,8 @@ class App {
     try {
       const fetchOpts = ctrl ? { signal: ctrl.signal } : {};
       const liteFlag = needsClusters ? 0 : 1;
-      const res = await fetch(`/api/history?limit=180&tf=${activeTf}&lite=${liteFlag}`, fetchOpts);
+      const reqLim = (activeTf === 'M1') ? 480 : 180;
+      const res = await fetch(`/api/history?limit=${reqLim}&tf=${activeTf}&lite=${liteFlag}`, fetchOpts);
       if (!res.ok) return;
       const data = await res.json();
       if (data && Array.isArray(data.candles) && data.candles.length > 0) {
