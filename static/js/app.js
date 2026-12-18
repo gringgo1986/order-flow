@@ -1744,6 +1744,7 @@ class App {
     if (tvBar && view !== 'candlestick') tvBar.style.display = 'none';
     // v187.0 Pure Candlestick Mode: hide all Lilin overlay toggle buttons (#csSpecificTools)
     if (csTools) csTools.style.display = 'none';
+    if (typeof this._redrawUniversalOverlay === 'function') this._redrawUniversalOverlay();
     if (typeof this._syncCsAiHudVisibility === 'function') this._syncCsAiHudVisibility(true);
     if (view === 'bookmap') {
       if (fpTools) fpTools.style.display = 'none';
@@ -7840,9 +7841,266 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     this.showToast(`📥 Jurnal isyarat (${this.signalsList.length} rekod) dimuat turun ke CSV!`);
   }
 
+  // v193.0 Universal Chart Drawing & Text Studio (Works across Bookmap, Cluster, Footprint & Lilin!)
+  _initUniversalDrawStudio() {
+    const canvas = document.getElementById('drawOverlayCanvas');
+    const viewport = document.getElementById('chartViewport');
+    const bar = document.getElementById('drawStudioBar');
+    const btnToggle = document.getElementById('btnToggleDrawStudio');
+    if (!canvas || !viewport || !bar || !btnToggle) return;
+
+    const ctx = canvas.getContext('2d');
+    const STORE_KEY = 'gringgo_universal_drawings_v1';
+    let store = {};
+    try { store = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') || {}; } catch (_) { store = {}; }
+
+    let activeTool = 'pan';
+    let activeColor = '#facc15';
+    let showDrawings = true;
+    let isDrawing = false;
+    let curShape = null;
+
+    const getViewKey = () => String(this.currentView || 'bookmap');
+    const getList = () => {
+      const k = getViewKey();
+      if (!Array.isArray(store[k])) store[k] = [];
+      return store[k];
+    };
+    const saveStore = () => {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (_) {}
+    };
+
+    const resizeCanvas = () => {
+      const r = viewport.getBoundingClientRect();
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = Math.max(1, Math.floor(r.width * dpr));
+      canvas.height = Math.max(1, Math.floor(r.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      this._redrawUniversalOverlay();
+    };
+
+    const drawShape = (sh, w, h) => {
+      if (!sh) return;
+      const col = sh.color || '#facc15';
+      ctx.save();
+      ctx.strokeStyle = col;
+      ctx.fillStyle = col;
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (sh.type === 'hline') {
+        const y = sh.y * h;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (sh.label) {
+          ctx.font = 'bold 9.5px JetBrains Mono, monospace';
+          const tw = ctx.measureText(sh.label).width + 10;
+          ctx.fillStyle = 'rgba(7, 11, 20, 0.90)';
+          ctx.fillRect(w - tw - 78, y - 8, tw, 16);
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(w - tw - 78, y - 8, tw, 16);
+          ctx.fillStyle = col;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(sh.label, w - tw - 73, y);
+        }
+      } else if (sh.type === 'trend') {
+        const x1 = sh.x1 * w, y1 = sh.y1 * h;
+        const x2 = sh.x2 * w, y2 = sh.y2 * h;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(x1, y1, 3, 0, Math.PI * 2);
+        ctx.arc(x2, y2, 3, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (sh.type === 'box') {
+        const x1 = sh.x1 * w, y1 = sh.y1 * h;
+        const x2 = sh.x2 * w, y2 = sh.y2 * h;
+        const bx = Math.min(x1, x2), by = Math.min(y1, y2);
+        const bw = Math.abs(x2 - x1), bh = Math.abs(y2 - y1);
+        ctx.globalAlpha = 0.16;
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.globalAlpha = 1.0;
+        ctx.strokeRect(bx, by, bw, bh);
+      } else if (sh.type === 'pen' && Array.isArray(sh.pts) && sh.pts.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(sh.pts[0][0] * w, sh.pts[0][1] * h);
+        for (let i = 1; i < sh.pts.length; i++) {
+          ctx.lineTo(sh.pts[i][0] * w, sh.pts[i][1] * h);
+        }
+        ctx.stroke();
+      } else if (sh.type === 'text' && sh.text) {
+        const tx = sh.x * w, ty = sh.y * h;
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        const tw = ctx.measureText(sh.text).width + 14;
+        const th = 20;
+        ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+        ctx.fillRect(tx, ty - th / 2, tw, th);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(tx, ty - th / 2, tw, th);
+        ctx.fillStyle = col;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(sh.text, tx + 7, ty);
+      }
+      ctx.restore();
+    };
+
+    this._redrawUniversalOverlay = () => {
+      const r = viewport.getBoundingClientRect();
+      const w = r.width, h = r.height;
+      ctx.clearRect(0, 0, w, h);
+      if (!showDrawings) return;
+      const list = getList();
+      for (let i = 0; i < list.length; i++) drawShape(list[i], w, h);
+      if (curShape) drawShape(curShape, w, h);
+    };
+
+    const setTool = (t) => {
+      activeTool = t;
+      bar.querySelectorAll('.draw-tool-btn').forEach(b => b.classList.toggle('active', b.dataset.dtool === t));
+      const interactive = (bar.style.display !== 'none') && (t !== 'pan');
+      canvas.style.pointerEvents = interactive ? 'auto' : 'none';
+      canvas.style.cursor = interactive ? (t === 'text' ? 'text' : 'crosshair') : 'default';
+    };
+
+    const toggleBar = (open) => {
+      const willOpen = (typeof open === 'boolean') ? open : (bar.style.display === 'none');
+      bar.style.display = willOpen ? 'inline-flex' : 'none';
+      btnToggle.classList.toggle('active', willOpen);
+      if (!willOpen) setTool('pan');
+      else setTool(activeTool === 'pan' ? 'trend' : activeTool);
+    };
+
+    btnToggle.addEventListener('click', () => toggleBar());
+    const btnClose = document.getElementById('btnDrawClose');
+    if (btnClose) btnClose.addEventListener('click', () => toggleBar(false));
+
+    bar.querySelectorAll('.draw-tool-btn').forEach(b => {
+      b.addEventListener('click', () => setTool(b.dataset.dtool || 'pan'));
+    });
+    bar.querySelectorAll('.draw-col-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        activeColor = b.dataset.dcol || '#facc15';
+        bar.querySelectorAll('.draw-col-btn').forEach(x => { x.style.border = (x === b) ? '2px solid #fff' : '1px solid #334155'; });
+      });
+    });
+
+    const btnUndo = document.getElementById('btnDrawUndo');
+    if (btnUndo) btnUndo.addEventListener('click', () => {
+      const list = getList();
+      if (list.length > 0) { list.pop(); saveStore(); this._redrawUniversalOverlay(); }
+    });
+    const btnVis = document.getElementById('btnDrawVis');
+    if (btnVis) btnVis.addEventListener('click', () => {
+      showDrawings = !showDrawings;
+      btnVis.style.opacity = showDrawings ? '1' : '0.45';
+      this._redrawUniversalOverlay();
+    });
+    const btnClr = document.getElementById('btnDrawClear');
+    if (btnClr) btnClr.addEventListener('click', () => {
+      store[getViewKey()] = [];
+      saveStore();
+      this._redrawUniversalOverlay();
+      this.showToast('🗑️ Semua lukisan modul ini dipadam.');
+    });
+
+    const getRel = (e) => {
+      const r = canvas.getBoundingClientRect();
+      const cx = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
+      const cy = (e.touches && e.touches[0]) ? e.touches[0].clientY : e.clientY;
+      return {
+        nx: Math.max(0, Math.min(1, (cx - r.left) / Math.max(1, r.width))),
+        ny: Math.max(0, Math.min(1, (cy - r.top) / Math.max(1, r.height))),
+        py: cy - r.top,
+      };
+    };
+
+    const onDown = (e) => {
+      if (activeTool === 'pan') return;
+      e.preventDefault();
+      const pt = getRel(e);
+      if (activeTool === 'hline') {
+        let lbl = '';
+        if (this.currentView === 'candlestick' && this.footprint && typeof this.footprint._lastCandleYToP === 'function') {
+          const pr = this.footprint._lastCandleYToP(pt.py);
+          if (pr > 100) lbl = `$${pr.toFixed(2)}`;
+        }
+        getList().push({ type: 'hline', y: pt.ny, color: activeColor, label: lbl });
+        saveStore();
+        this._redrawUniversalOverlay();
+        return;
+      }
+      if (activeTool === 'text') {
+        const txt = window.prompt('Taip nota / teks untuk diletakkan pada carta:');
+        if (txt && txt.trim()) {
+          getList().push({ type: 'text', x: pt.nx, y: pt.ny, color: activeColor, text: txt.trim().slice(0, 60) });
+          saveStore();
+          this._redrawUniversalOverlay();
+        }
+        return;
+      }
+      isDrawing = true;
+      if (activeTool === 'trend' || activeTool === 'box') {
+        curShape = { type: activeTool, x1: pt.nx, y1: pt.ny, x2: pt.nx, y2: pt.ny, color: activeColor };
+      } else if (activeTool === 'pen') {
+        curShape = { type: 'pen', pts: [[pt.nx, pt.ny]], color: activeColor };
+      }
+      this._redrawUniversalOverlay();
+    };
+
+    const onMove = (e) => {
+      if (!isDrawing || !curShape) return;
+      e.preventDefault();
+      const pt = getRel(e);
+      if (curShape.type === 'trend' || curShape.type === 'box') {
+        curShape.x2 = pt.nx;
+        curShape.y2 = pt.ny;
+      } else if (curShape.type === 'pen') {
+        curShape.pts.push([pt.nx, pt.ny]);
+      }
+      this._redrawUniversalOverlay();
+    };
+
+    const onUp = () => {
+      if (!isDrawing || !curShape) return;
+      isDrawing = false;
+      getList().push(curShape);
+      curShape = null;
+      saveStore();
+      this._redrawUniversalOverlay();
+    };
+
+    canvas.addEventListener('mousedown', onDown);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    canvas.addEventListener('touchstart', onDown, { passive: false });
+    canvas.addEventListener('touchmove', onMove, { passive: false });
+    canvas.addEventListener('touchend', onUp);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => resizeCanvas()).observe(viewport);
+    } else {
+      window.addEventListener('resize', resizeCanvas);
+    }
+    resizeCanvas();
+  }
+
 }
 
 window.addEventListener('DOMContentLoaded', () => {
   window.app = new App();
   window.orderFlowApp = window.app;
+  if (typeof window.app._initUniversalDrawStudio === 'function') {
+    window.app._initUniversalDrawStudio();
+  }
 });
