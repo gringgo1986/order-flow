@@ -8875,8 +8875,8 @@ class OrderFlowEngine:
                     self._ai_snr_zone_cd = zone_cd_map
                 last_z_ts = float(zone_cd_map.get(asn_zk, 0.0) or 0.0)
                 last_any_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in asn_hist] + [last_z_ts])
-                # Cooldown 60 minit per zon (dan minimum 30 minit antara signal AI Precision SNR)
-                if (not has_open_asn) and (now - last_z_ts >= 3600.0) and (now - last_any_ts >= 1800.0):
+                # v191.0 Anti-Spam Cooldown: minimum 60 minit antara mana-mana signal AI Precision SNR & 90 minit per zon!
+                if (not has_open_asn) and (now - last_z_ts >= 5400.0) and (now - last_any_ts >= 3600.0):
                     zone_cd_map[asn_zk] = now
                     asn_risk = max(3.0, abs(asn_ent - asn_sl))
                     asn_sl_pips = round(float(asn.get("sl_pips", asn_risk * 10.0) or (asn_risk * 10.0)), 1)
