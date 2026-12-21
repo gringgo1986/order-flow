@@ -699,11 +699,74 @@ async def login_instant_1hop(request: Request):
     )
     return res
 
+# ─── v204.0: Lightweight User Login & Activity Tracker (Zero Changes to auth_db.py / Supabase) ───
+_LOGIN_STATS_LOCK = threading.RLock()
+_LOGIN_STATS_FILE = Path(__file__).parent / "user_login_stats.json"
+_LOGIN_STATS: Dict[str, Dict[str, Any]] = {}
+
+def _load_login_stats():
+    global _LOGIN_STATS
+    with _LOGIN_STATS_LOCK:
+        try:
+            if _LOGIN_STATS_FILE.exists():
+                raw = json.loads(_LOGIN_STATS_FILE.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    _LOGIN_STATS = raw
+        except Exception:
+            pass
+
+def _save_login_stats():
+    with _LOGIN_STATS_LOCK:
+        try:
+            _LOGIN_STATS_FILE.write_text(json.dumps(_LOGIN_STATS, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+
+def _fmt_myt_login(ts_val: float) -> str:
+    try:
+        from datetime import datetime, timezone, timedelta
+        dt = datetime.fromtimestamp(float(ts_val), tz=timezone(timedelta(hours=8)))
+        return dt.strftime("%d/%m/%Y %I:%M %p")
+    except Exception:
+        return "--"
+
+def _record_user_login_activity(username: str, is_explicit_login: bool = True):
+    u_key = str(username or "").strip().lower()
+    if not u_key:
+        return
+    now_t = time.time()
+    myt_s = _fmt_myt_login(now_t)
+    with _LOGIN_STATS_LOCK:
+        rec = _LOGIN_STATS.get(u_key)
+        if not isinstance(rec, dict):
+            rec = {"login_count": 0, "last_login_ts": 0.0, "last_login_myt": "", "last_seen_ts": 0.0, "last_seen_myt": ""}
+            _LOGIN_STATS[u_key] = rec
+        if is_explicit_login:
+            rec["login_count"] = int(rec.get("login_count", 0) or 0) + 1
+            rec["last_login_ts"] = now_t
+            rec["last_login_myt"] = myt_s
+            rec["last_seen_ts"] = now_t
+            rec["last_seen_myt"] = myt_s
+            _save_login_stats()
+        else:
+            prev_seen = float(rec.get("last_seen_ts", 0.0) or 0.0)
+            if int(rec.get("login_count", 0) or 0) == 0:
+                rec["login_count"] = 1
+                rec["last_login_ts"] = now_t
+                rec["last_login_myt"] = myt_s
+            rec["last_seen_ts"] = now_t
+            rec["last_seen_myt"] = myt_s
+            if (now_t - prev_seen) >= 60.0:
+                _save_login_stats()
+
+_load_login_stats()
+
 @app.post("/api/login")
 def api_login(req: LoginRequest, request: Request):
     ok, user, err = auth_db.authenticate(req.username, req.password)
     if not ok:
         raise HTTPException(status_code=401, detail=err or "ID atau Kata Laluan tidak sah.")
+    _record_user_login_activity(user.get("username") or req.username, is_explicit_login=True)
     session_id = auth_db.create_session(user["id"], duration_days=14)
     res = JSONResponse({
         "status": "success",
@@ -749,6 +812,7 @@ def api_me(request: Request):
     user = get_current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Unauthorized")
+    _record_user_login_activity(user.get("username") or "", is_explicit_login=False)
     return {"status": "success", "user": user}
 
 
@@ -1174,9 +1238,21 @@ def admin_list_users(request: Request):
     user = get_current_user(request)
     if not user or user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Akses ditolak. Kebenaran Admin diperlukan.")
+    raw_users = auth_db.list_users()
+    enriched = []
+    with _LOGIN_STATS_LOCK:
+        for u in raw_users:
+            item = dict(u)
+            st = _LOGIN_STATS.get(str(u.get("username") or "").strip().lower(), {})
+            item["login_count"] = int(st.get("login_count", 0) or 0)
+            item["last_login_myt"] = str(st.get("last_login_myt", "") or "")
+            item["last_seen_myt"] = str(st.get("last_seen_myt", "") or "")
+            item["last_login_ts"] = float(st.get("last_login_ts", 0.0) or 0.0)
+            item["last_seen_ts"] = float(st.get("last_seen_ts", 0.0) or 0.0)
+            enriched.append(item)
     return {
         "status": "success",
-        "users": auth_db.list_users()
+        "users": enriched
     }
 
 @app.post("/api/admin/users")
