@@ -7819,13 +7819,18 @@ class OrderFlowEngine:
             sw_tp2 = round(float(sw_st.get("tp2", 0.0) or 0.0), 2)
             sw_tp3 = round(float(sw_st.get("tp3", 0.0) or 0.0), 2)
             last_sw_ts = float(getattr(self, "_last_swing_signal_ts", 0.0) or 0.0)
-            if sw_act in ("BUY", "SELL") and sw_sl > 100.0 and sw_tp2 > 100.0 and (now - last_sw_ts >= 14400.0):
+            sw_hist = [
+                s for s in self.bookmap_signals
+                if (str(s.get("id", "")).startswith("swg_") or str(s.get("module_tier", "")).upper() == "SWING_H4_H1")
+            ]
+            last_sw_hist_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in sw_hist] + [last_sw_ts])
+            sw_raw_sl_pips = round(abs(sw_entry - sw_sl) * 10.0, 1) if (sw_entry > 100.0 and sw_sl > 100.0) else 999.0
+            # v202.1: Restart-safe 2h cooldown + Hard SL cap <= 150p + zero duplicate open Swing signals!
+            if sw_act in ("BUY", "SELL") and sw_sl > 100.0 and sw_tp2 > 100.0 and sw_raw_sl_pips <= 150.0 and (now - last_sw_hist_ts >= 7200.0):
                 has_open_swing_same = any(
                     (not s.get("is_closed"))
-                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
                     and s.get("direction") == sw_act
-                    and (s.get("is_swing") or str(s.get("id", "")).startswith("swg_") or str(s.get("module_tier", "")).upper() == "SWING_H4_H1")
-                    for s in self.bookmap_signals
+                    for s in sw_hist
                 )
                 if not has_open_swing_same:
                     self._last_swing_signal_ts = now
@@ -7966,14 +7971,12 @@ class OrderFlowEngine:
             cta_tp2 = round(float(cta_st.get("tp2", 0.0) or 0.0), 2)
             cta_tp3 = round(float(cta_st.get("tp3", 0.0) or 0.0), 2)
             last_cta_ts = float(getattr(self, "_last_cta_signal_ts", 0.0) or 0.0)
-            if cta_act in ("BUY", "SELL") and cta_sl > 100.0 and cta_tp2 > 100.0 and (now - last_cta_ts >= 14400.0):
-                has_open_cta_same = any(
-                    (not s.get("is_closed"))
-                    and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
-                    and s.get("direction") == cta_act
-                    and (str(s.get("id", "")).startswith("cta_") or str(s.get("module_tier", "")).upper() == "CTA_SQUEEZE_H1")
-                    for s in self.bookmap_signals
-                )
+            cta_hist = [s for s in self.bookmap_signals if (str(s.get("id", "")).startswith("cta_") or str(s.get("module_tier", "")).upper() == "CTA_SQUEEZE_H1")]
+            last_cta_hist_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in cta_hist] + [last_cta_ts])
+            cta_raw_sl_pips = round(abs(cta_ent - cta_sl) * 10.0, 1) if (cta_ent > 100.0 and cta_sl > 100.0) else 999.0
+            # v202.1: Restart-safe 4h cooldown + Hard SL cap <= 150p (blocks -244p giant SL losses!)
+            if cta_act in ("BUY", "SELL") and cta_sl > 100.0 and cta_tp2 > 100.0 and cta_raw_sl_pips <= 150.0 and (now - last_cta_hist_ts >= 14400.0):
+                has_open_cta_same = any((not s.get("is_closed")) and s.get("direction") == cta_act for s in cta_hist)
                 if not has_open_cta_same:
                     self._last_cta_signal_ts = now
                     cta_risk = max(3.0, abs(cta_ent - cta_sl))
@@ -8469,8 +8472,9 @@ class OrderFlowEngine:
                 _m_tp2 = round(float(_m_st.get("tp2", 0.0) or 0.0), 2)
                 _m_tp3 = round(float(_m_st.get("tp3", 0.0) or 0.0), 2)
                 _last_fk = str(getattr(self, _maf_last_attr, "") or "")
-                # Strictly 1 signal per unique broken Bill Williams Fractal!
-                if _m_act in ("BUY", "SELL") and _m_sl > 100.0 and _m_tp2 > 100.0 and _m_fk and (_m_fk != _last_fk):
+                _m_raw_sl_pips = round(abs(_m_ent - _m_sl) * 10.0, 1) if (_m_ent > 100.0 and _m_sl > 100.0) else 999.0
+                # v202.1: Hard SL cap <= 150p (blocks -837p monster SL on H4!) + Admin Scanner Toggle
+                if inst_ctrl.is_scanner_enabled("ma_fractal_vp") and _m_act in ("BUY", "SELL") and _m_sl > 100.0 and _m_tp2 > 100.0 and _m_raw_sl_pips <= 150.0 and _m_fk and (_m_fk != _last_fk):
                     has_open_m = any(
                         (not s.get("is_closed"))
                         and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -8615,8 +8619,9 @@ class OrderFlowEngine:
             o9_tp2 = round(float(o9_st.get("tp2", 0.0) or 0.0), 2)
             o9_tp3 = round(float(o9_st.get("tp3", 0.0) or 0.0), 2)
             last_o9_day = str(getattr(self, "_last_orb9_myt_day", "") or "")
-            # Strictly 1 ORB 9AM MYT signal per trading day (restart-safe)!
-            if o9_act in ("BUY", "SELL") and o9_sl > 100.0 and o9_tp2 > 100.0 and o9_day and (o9_day != last_o9_day):
+            o9_raw_sl_pips = round(abs(o9_ent - o9_sl) * 10.0, 1) if (o9_ent > 100.0 and o9_sl > 100.0) else 999.0
+            # v202.1: Strictly 1 ORB 9AM MYT signal per trading day + Hard SL cap <= 150p (blocks -313p/-322p giant SL!)
+            if inst_ctrl.is_scanner_enabled("session_breakouts") and o9_act in ("BUY", "SELL") and o9_sl > 100.0 and o9_tp2 > 100.0 and o9_raw_sl_pips <= 150.0 and o9_day and (o9_day != last_o9_day):
                 has_o9_today = self._has_engine_signal_today(self.bookmap_signals, ("orb9_",), ("ORB_9AM_MYT",), o9_day)
                 has_open_o9 = has_o9_today or any(
                     (not s.get("is_closed"))
