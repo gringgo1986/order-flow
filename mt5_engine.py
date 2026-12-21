@@ -7488,10 +7488,15 @@ class OrderFlowEngine:
                 snr_tag = ev["snr_tag"] or "STRUKTUR PASARAN"
                 ticks_str = fmt_ticks(ev)
                 zone_lbl = f"{snr_tag} • {ev['score']}/5 ({ticks_str})"
+                # v204.2: Mandatory DOM✓ for KONFLUENS_A+ + Anti-Chasing D1/H4 SNR Shield + Hard Intraday SL <= 80p!
+                if m_tier == "KONFLUENS_A+" and not bool((ev.get("modules") or {}).get("dom", {}).get("ok", False)):
+                    continue
+                if m_tier in ("KONFLUENS_A+", "BOOKMAP_A+") and self._is_chasing_into_htf_snr(p, d_str, 6.0):
+                    continue
                 if self._can_emit_signal(d_str, p, zone_lbl, now):
                     # v160.0: SNIPER S++ upgraded from tight 35p SL / +30p BE (proven shaken out by M5 gold noise!) to Adaptive 45–55p SL & +50p Auto-BE!
                     is_macro_tf = any(tf_k in snr_tag.upper() for tf_k in ("D1 ", "H8 ", "H4 "))
-                    dyn_sl_base = self._compute_dynamic_sl_pips(is_macro_tf)
+                    dyn_sl_base = min(80.0, self._compute_dynamic_sl_pips(is_macro_tf))
                     sl_pips_val = round(min(55.0, max(45.0, dyn_sl_base * 0.80)), 1) if m_tier == "SNIPER_S++" else dyn_sl_base
                     sl_dist = round(sl_pips_val / 10.0, 2)
                     sl_p = round(p - sl_dist, 2) if d_str == "BUY" else round(p + sl_dist, 2)
@@ -8319,8 +8324,9 @@ class OrderFlowEngine:
             snd_tp2 = round(float(snd_st.get("tp2", 0.0) or 0.0), 2)
             snd_tp3 = round(float(snd_st.get("tp3", 0.0) or 0.0), 2)
             last_snd_zk = str(getattr(self, "_last_snd_rbr_dbd_zone_key", "") or "")
-            # Strictly 1 elite signal per unique Fresh RBR/DBR/DBD/RBD zone!
-            if inst_ctrl.is_scanner_enabled("snd_4pattern") and snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_zk and (snd_zk != last_snd_zk):
+            # Strictly 1 elite signal per unique Fresh RBR/DBR/DBD/RBD zone! (v204.2: Anti-Chasing D1/H4 SNR + SL <= 90p)
+            snd_raw_sl_p = round(abs(snd_ent - snd_sl) * 10.0, 1) if (snd_ent > 100.0 and snd_sl > 100.0) else 999.0
+            if inst_ctrl.is_scanner_enabled("snd_4pattern") and snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_raw_sl_p <= 90.0 and (not self._is_chasing_into_htf_snr(snd_ent, snd_act, 6.0)) and snd_zk and (snd_zk != last_snd_zk):
                 has_open_snd_same = any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -8805,6 +8811,9 @@ class OrderFlowEngine:
                 elif not loss_limit_ok:
                     self.sop_gringgo_mtf_state["hud_summary"] = f"PAUSED {sop_act} (2x SL)"
                     self.sop_gringgo_mtf_state["signal"] = "NONE"
+                elif self._is_chasing_into_htf_snr(sop_ent, sop_act, 6.0) or (abs(sop_ent - sop_sl) * 10.0 > 80.0) or (not inst_ctrl.is_scanner_enabled("sop_gringgo_mtf")):
+                    self.sop_gringgo_mtf_state["hud_summary"] = f"BLOCKED ({'D1/H4 SNR' if self._is_chasing_into_htf_snr(sop_ent, sop_act, 6.0) else 'SL>80p/OFF'})"
+                    self.sop_gringgo_mtf_state["signal"] = "NONE"
                 elif not has_open_sop:
                     self._last_sopmtf_key = sop_bk
                     self._last_sopmtf_ts = now
@@ -8960,7 +8969,8 @@ class OrderFlowEngine:
             ip_tp3 = round(float(ip.get("tp3", 0.0) or 0.0), 2)
             last_ip_zk = str(getattr(self, "_last_inst_pack_zk", "") or "")
             last_ip_ts = float(getattr(self, "_last_inst_pack_ts", 0.0) or 0.0)
-            if inst_ctrl.is_scanner_enabled("institutional_smc_wyckoff") and ip_sig in ("BUY", "SELL") and ip_sl > 100.0 and ip_tp2 > 100.0 and ip_zk and (ip_zk != last_ip_zk) and (now - last_ip_ts >= 3600.0):
+            ip_raw_sl_p = round(abs(ip_ent - ip_sl) * 10.0, 1) if (ip_ent > 100.0 and ip_sl > 100.0) else 999.0
+            if inst_ctrl.is_scanner_enabled("institutional_smc_wyckoff") and ip_sig in ("BUY", "SELL") and ip_sl > 100.0 and ip_tp2 > 100.0 and ip_raw_sl_p <= 80.0 and (not self._is_chasing_into_htf_snr(ip_ent, ip_sig, 6.0)) and ip_zk and (ip_zk != last_ip_zk) and (now - last_ip_ts >= 3600.0):
                 has_open_ip = any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -9222,8 +9232,8 @@ class OrderFlowEngine:
                 })
                 ft_changed = True
 
-                # Emit official signal into Rekod Signal, Chart Drawings & Toast/Audio Alerts!
-                if sl_p_ai > 100.0 and tp2_ai > 100.0:
+                # Emit official signal into Rekod Signal, Chart Drawings & Toast/Audio Alerts! (v204.2: Anti-Chasing D1/H4 + SL <= 80p)
+                if sl_p_ai > 100.0 and tp2_ai > 100.0 and sl_pips_ai <= 80.0 and (not self._is_chasing_into_htf_snr(ent_p, sig_act, 6.0)):
                     ai_sig = {
                         "id": f"aip_{now_ms}",
                         "timestamp": int(now),
@@ -9454,6 +9464,41 @@ class OrderFlowEngine:
         else:
             adj = 10.0 if is_macro_tf else 15.0
         return round(max(55.0, min(85.0, base_pips + adj)), 1)
+
+    def _is_chasing_into_htf_snr(self, price: float, direction: str, buffer_usd: float = 6.0) -> bool:
+        """
+        v204.2 Anti-Chasing D1/H4 SNR Shield:
+        - Blocks SELL if price is within <= $6.00 above (or inside) a valid D1/H4 SUP / RBS (no selling at the bottom!).
+        - Blocks BUY if price is within <= $6.00 below (or inside) a valid D1/H4 RES / SBR (no buying at the top!).
+        """
+        try:
+            p_val = float(price or 0.0)
+            d_u = str(direction or "").upper()
+            if p_val <= 100.0 or d_u not in ("BUY", "SELL"):
+                return False
+            raw_snr = (getattr(self, "sessions_data", None) or {}).get("valid_htf_snr", [])
+            if not isinstance(raw_snr, list):
+                return False
+            for lv in raw_snr:
+                if not isinstance(lv, dict) or lv.get("broken") or (lv.get("valid") is False):
+                    continue
+                tf_raw = str(lv.get("tf", lv.get("timeframe", "")) or "").upper()
+                if ("D1" not in tf_raw) and ("H4" not in tf_raw):
+                    continue
+                lv_p = float(lv.get("price", 0.0) or 0.0)
+                if lv_p <= 100.0:
+                    continue
+                role_raw = str(lv.get("role", lv.get("type", "")) or "").upper()
+                flip_k = str(lv.get("flip_kind", "") or "").upper()
+                is_sup = ("SUP" in role_raw) or ("RBS" in role_raw) or ("RBS" in flip_k)
+                is_res = ("RES" in role_raw) or ("SBR" in role_raw) or ("SBR" in flip_k)
+                if d_u == "SELL" and is_sup and (lv_p - 2.50 <= p_val <= lv_p + buffer_usd):
+                    return True
+                if d_u == "BUY" and is_res and (lv_p - buffer_usd <= p_val <= lv_p + 2.50):
+                    return True
+        except Exception:
+            return False
+        return False
 
     def _update_signals_status(self, p: float):
         """
