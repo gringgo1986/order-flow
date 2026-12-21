@@ -6735,6 +6735,21 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
 
     // v103.0 Multi-User Isolation: Per-user Auto-Trade state is synced via authenticated /api/autotrade/status & /api/signals (never overwritten by global WebSocket broadcast)
 
+    // v202.0: Normalize ALL backend statuses into consistent frontend statuses so closed signals NEVER show as frozen 'SEDANG JALAN'!
+    const mapBackendStatus = (rawSt) => {
+      const u = String(rawSt || 'ACTIVE').toUpperCase().trim();
+      if (u === 'SL_HIT' || u === 'LOSS') return 'LOSS';
+      if (u === 'BE_HIT' || u === 'BE') return 'BE';
+      if (u === 'EXPIRED_TIMEOUT' || u === 'EXPIRED') return 'EXPIRED';
+      if (u === 'TP1_LOCKED_60') return 'WIN (TP1 60% LOCKED)';
+      if (u === 'WIN_CASHFLOW_TP1') return 'WIN (CASHFLOW 60% + BE)';
+      if (u === 'WIN_CASHFLOW_TP2') return 'WIN (CASHFLOW TP2)';
+      const mTp = u.match(/^TP(\d+)_HIT$/);
+      if (mTp) return `WIN (TP${mTp[1]})`;
+      if (u.startsWith('WIN')) return rawSt;
+      return 'ACTIVE';
+    };
+
     // 1. Auto-Sync Confirmed Signals from Backend Engine
     if (s.bookmap_signals && Array.isArray(s.bookmap_signals)) {
       for (const bs of s.bookmap_signals) {
@@ -6850,8 +6865,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             timestamp: bs.timestamp,
             closedAt: bs.closed_at,
             closePrice: bs.close_price,
-            status: bs.status,
+            status: mapBackendStatus(bs.status),
             resultPips: bs.result_pips,
+            floatingPips: typeof bs.result_pips === 'number' ? bs.result_pips : 0,
             highestTPTier: bs.highest_tp_tier,
             isBEActive: bs.is_be_active,
             fromBackend: true,
@@ -6867,11 +6883,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
             isClosed: Boolean(bs.is_closed)
           });
         } else {
-          // v162.0: Live sync Cashflow Partial-TP 60% @ TP1 + BE updates from backend into existing journal rows!
+          // v202.0: Full Live Sync from Backend into existing journal rows (SL_HIT, BE_HIT, TP1/TP2/TP3, EXPIRED_TIMEOUT & live pips!)
           const existSig = this.signalsList.find(sig => sig.id === bs.id);
-          if (existSig && bs.cashflow_mode) {
+          if (existSig) {
             const wasLocked = Boolean(existSig.partialTp1Locked);
-            existSig.cashflowMode = true;
+            const normSt = mapBackendStatus(bs.status);
+            if (bs.cashflow_mode) existSig.cashflowMode = true;
             if (bs.cashflow_plan) existSig.cashflowPlan = bs.cashflow_plan;
             if (bs.partial_tp1_locked) {
               existSig.partialTp1Locked = true;
@@ -6879,28 +6896,15 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
               existSig.isBEActive = true;
               if (bs.be_sl) existSig.bePrice = bs.be_sl;
             }
-            if (bs.status === 'TP1_LOCKED_60') {
-              existSig.status = 'WIN (TP1 60% LOCKED)';
-              existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, 1);
-              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
-            } else if (bs.status === 'WIN_CASHFLOW_TP1') {
-              existSig.status = 'WIN (CASHFLOW 60% + BE)';
-              existSig.isClosed = true;
-              existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, 1);
+            if (normSt !== 'ACTIVE') {
+              existSig.status = normSt;
               if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
               if (bs.close_price) existSig.closePrice = bs.close_price;
-            } else if (bs.status === 'WIN_CASHFLOW_TP2') {
-              existSig.status = 'WIN (CASHFLOW TP2)';
-              existSig.isClosed = true;
-              existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, 2);
-              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
-              if (bs.close_price) existSig.closePrice = bs.close_price;
-            } else if (bs.status === 'TP3_HIT') {
-              existSig.status = 'WIN (TP3)';
-              existSig.isClosed = true;
-              existSig.highestTPTier = 3;
-              if (typeof bs.result_pips === 'number') existSig.resultPips = bs.result_pips;
-              if (bs.close_price) existSig.closePrice = bs.close_price;
+              if (bs.closed_at) existSig.closedAt = bs.closed_at * (bs.closed_at < 1e12 ? 1000 : 1);
+              if (bs.highest_tp_tier) existSig.highestTPTier = Math.max(existSig.highestTPTier || 0, Number(bs.highest_tp_tier));
+              if (bs.is_closed || normSt === 'LOSS' || normSt === 'BE' || normSt === 'EXPIRED' || normSt === 'WIN (CASHFLOW 60% + BE)' || normSt === 'WIN (CASHFLOW TP2)' || normSt === 'WIN (TP3)') {
+                existSig.isClosed = true;
+              }
             }
             if (!wasLocked && existSig.partialTp1Locked) {
               this.showToast(`🛡️ CASHFLOW TP1 DICAPAI (#${existSig.id})! 60% Lot dikunci profit (+${existSig.partialBankedPips}p) • SL → BE (+8p) • 40% Runner ke TP2/TP3!`);
@@ -6927,7 +6931,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       sig.slPrice = sig.initialSlPrice;
 
       // Do not mutate signals that have already finalized
-      if (sig.isClosed || sig.status === 'LOSS' || sig.status === 'BE' || sig.status === 'WIN (CASHFLOW 60% + BE)' || sig.status === 'WIN (CASHFLOW TP2)') return;
+      if (sig.isClosed || sig.status === 'LOSS' || sig.status === 'SL_HIT' || sig.status === 'BE' || sig.status === 'BE_HIT' || sig.status === 'EXPIRED' || sig.status === 'EXPIRED_TIMEOUT' || sig.status === 'WIN (CASHFLOW 60% + BE)' || sig.status === 'WIN (CASHFLOW TP2)') return;
 
       const gainPips = isBuy ? (curPrice - entry) * 10 : (entry - curPrice) * 10;
       sig.floatingPips = parseFloat(gainPips.toFixed(1));
@@ -7083,7 +7087,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
     const wins = visibleList.filter(s => s.status && s.status.startsWith('WIN')).length;
     const beCount = visibleList.filter(s => s.status === 'BE').length;
     const losses = visibleList.filter(s => s.status === 'LOSS').length;
-    const active = visibleList.filter(s => s.status === 'ACTIVE' || (s.status && !s.status.startsWith('WIN') && s.status !== 'LOSS' && s.status !== 'BE')).length;
+    const active = visibleList.filter(s => s.status === 'ACTIVE' || (s.status && !s.status.startsWith('WIN') && s.status !== 'LOSS' && s.status !== 'SL_HIT' && s.status !== 'BE' && s.status !== 'BE_HIT' && s.status !== 'EXPIRED' && s.status !== 'EXPIRED_TIMEOUT')).length;
     const closed = wins + losses;
     const winRate = closed > 0 ? Math.round((wins / closed) * 100) : 0;
 
@@ -7176,12 +7180,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
 
     if (!tbody) return;
 
-    // Performance Guard (60 FPS): Do NOT rebuild 500 HTML table rows every 0.55s tick unless a signal changed or user is viewing the Signals tab (throttled to 2.5s)
+    // Performance Guard (60 FPS): Smooth 750ms live floating pips refresh when viewing Signals tab
     const nowRenderTs = Date.now();
     const isSignalsTabVisible = (this.activeDockTab === 'signals' && !this.isDockCollapsed);
     if (!forceTableRebuild) {
       if (!isSignalsTabVisible) return;
-      if (this._lastSigTableDomTs && (nowRenderTs - this._lastSigTableDomTs < 2500)) return;
+      if (this._lastSigTableDomTs && (nowRenderTs - this._lastSigTableDomTs < 750)) return;
     }
     this._lastSigTableDomTs = nowRenderTs;
 
@@ -7254,7 +7258,17 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
           </div>
         `;
         pipsBadge = `<b style="color:#facc15;">+0.0 pip (Selamat)</b>`;
-      } else if (sig.status === 'LOSS') {
+      } else if (sig.status === 'EXPIRED' || sig.status === 'EXPIRED_TIMEOUT') {
+        const expPips = typeof sig.resultPips === 'number' ? sig.resultPips : (sig.floatingPips || 0);
+        const expCol = expPips >= 0 ? '#34d399' : '#94a3b8';
+        statusBadge = `
+          <div style="line-height:1.25;">
+            <div><span style="background:rgba(148,163,184,0.18); color:#cbd5e1; border:1px solid #64748b; padding:1px 5px; border-radius:3px; font-weight:800; font-size:9px; white-space:nowrap;">TAMAT TEMPOH ⏱️</span></div>
+            <div style="font-size:8.3px; color:#94a3b8; font-weight:700; margin-top:2px; white-space:nowrap;">Tutup: <span style="color:#ffffff;">$${(sig.closePrice || ePrice).toFixed(2)}</span></div>
+          </div>
+        `;
+        pipsBadge = `<span style="color:${expCol}; font-weight:700;">${expPips >= 0 ? '+' : ''}${expPips.toFixed(1)} pip</span>`;
+      } else if (sig.status === 'LOSS' || sig.status === 'SL_HIT') {
         statusBadge = `
           <div style="line-height:1.25;">
             <div><span style="background:rgba(239,68,68,0.18); color:#f87171; border:1px solid #ef4444; padding:1px 5px; border-radius:3px; font-weight:900; font-size:9.5px; white-space:nowrap;">KALAH (SL) ❌</span></div>
