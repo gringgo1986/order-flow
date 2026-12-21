@@ -5711,6 +5711,12 @@ class FootprintRenderer {
           // 9. Shooting Star
           } else if ((uw2 / r2 >= 0.45) && (uw2 >= lw2 * 1.5) && (lw2 / r2 <= 0.28) && b2.close <= b2.high - r2 * 0.52) {
             patName = 'S.STAR'; isBullPat = false;
+          // 10. Piercing Line (v203.2)
+          } else if (b1.close < b1.open && (bd1 / r1 >= 0.45) && b2.close > b2.open && b2.open <= b1.close + 0.25 && b2.close > (b1.open + b1.close) * 0.5 && b2.close < b1.open) {
+            patName = 'PIERCING'; isBullPat = true;
+          // 11. Dark Cloud Cover (v203.2)
+          } else if (b1.close > b1.open && (bd1 / r1 >= 0.45) && b2.close < b2.open && b2.open >= b1.close - 0.25 && b2.close < (b1.open + b1.close) * 0.5 && b2.close > b1.open) {
+            patName = 'DARK CLOUD'; isBullPat = false;
           }
 
           if (patName) {
@@ -6124,6 +6130,35 @@ class FootprintRenderer {
         );
         ctx.fillStyle = cCol;
         ctx.fillText(`(${chg >= 0 ? '+' : ''}${chg.toFixed(2)})`, 418, 8);
+
+        // v203.2: Live Candle Strength Measurement (Body %, Lower Wick %, Upper Wick %, Pressure State)
+        if (chartW >= 740) {
+          const cRng = Math.max(0.01, activeC.high - activeC.low);
+          const cBody = Math.abs(activeC.close - activeC.open);
+          const cLw = Math.min(activeC.open, activeC.close) - activeC.low;
+          const cUw = activeC.high - Math.max(activeC.open, activeC.close);
+          const bPct = Math.round((cBody / cRng) * 100);
+          const lwPct = Math.round((cLw / cRng) * 100);
+          const uwPct = Math.round((cUw / cRng) * 100);
+          let stTag = 'NORMAL';
+          let stCol = '#94a3b8';
+          if (bPct >= 65) {
+            stTag = chg >= 0 ? 'STRONG BULL' : 'STRONG BEAR';
+            stCol = chg >= 0 ? '#10b981' : '#f43f5e';
+          } else if (cLw >= cBody * 2.0 && lwPct >= 45) {
+            stTag = 'BULL REJECT';
+            stCol = '#34d399';
+          } else if (cUw >= cBody * 2.0 && uwPct >= 45) {
+            stTag = 'BEAR REJECT';
+            stCol = '#fb7185';
+          } else if (bPct <= 20) {
+            stTag = 'INDECISION';
+            stCol = '#facc15';
+          }
+          ctx.font = 'bold 9.3px JetBrains Mono, monospace';
+          ctx.fillStyle = stCol;
+          ctx.fillText(`| BODY ${bPct}% [${stTag}] · LW ${lwPct}% · UW ${uwPct}%`, 484, 8.5);
+        }
       }
 
       // Floating zoom / center controls
