@@ -1238,6 +1238,9 @@ class BookmapRenderer {
       try { this._drawSessionLevels(ctx, snapshot.sessions); } catch (e) { console.warn('[BM Sessions]', e); }
     }
 
+    /* ── 8F2. v203.1 BSL (Buy-Side Liquidity) & SSL (Sell-Side Liquidity) Equal/Swing Pool Markers ── */
+    try { this._drawBslSslLiquidity(ctx, snapshot, currentPrice); } catch (e) {}
+
     /* ── 8G. Composite Session Volume Profile (SVP: dPOC, VAH/VAL 70%, LVN) ── */
     if (this.showSVP && snapshot.session_vp) {
       try { this._drawSessionVolumeProfile(ctx, snapshot.session_vp); } catch (e) { console.warn('[BM SVP]', e); }
@@ -4291,6 +4294,94 @@ class BookmapRenderer {
         <span style="color:#64748b">Masa:</span><span style="color:#94a3b8">${new Date(t.timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}</span>
 
       </div>`;
+  }
+
+  _drawBslSslLiquidity(ctx, snapshot, currentPrice) {
+    if (!currentPrice || currentPrice <= 100) return;
+    const rawC = (snapshot && Array.isArray(snapshot.candles) && snapshot.candles.length >= 8)
+      ? snapshot.candles
+      : (Array.isArray(this._cachedBslCandles) ? this._cachedBslCandles : []);
+    if (snapshot && Array.isArray(snapshot.candles) && snapshot.candles.length >= 8) {
+      this._cachedBslCandles = snapshot.candles;
+    }
+
+    // Collect closed swing highs/lows from recent 60 bars + session liquidity pools (Asian/London/PDH/PDL)
+    const bars = rawC.slice(-60);
+    const swHighs = [];
+    const swLows = [];
+    for (let i = 2; i < bars.length - 2; i++) {
+      const c = bars[i];
+      if (!c) continue;
+      const h = Number(c.high || 0), l = Number(c.low || 0);
+      if (h > 100 && h >= bars[i-1].high && h >= bars[i-2].high && h > bars[i+1].high && h >= bars[i+2].high) swHighs.push(h);
+      if (l > 100 && l <= bars[i-1].low && l <= bars[i-2].low && l < bars[i+1].low && l <= bars[i+2].low) swLows.push(l);
+    }
+    const sess = (snapshot && snapshot.sessions) || {};
+    const sessHighs = [sess.asian_high, sess.london_high, sess.pdh].map(Number).filter(v => v > currentPrice + 0.40);
+    const sessLows = [sess.asian_low, sess.london_low, sess.pdl].map(Number).filter(v => v > 100 && v < currentPrice - 0.40);
+
+    // Pick nearest BSL above price (prefer Equal Highs within $0.65!)
+    let bslP = null, bslEq = false;
+    const aboveH = swHighs.filter(v => v > currentPrice + 0.40).sort((a, b) => a - b);
+    for (let i = 0; i < aboveH.length - 1; i++) {
+      if (Math.abs(aboveH[i + 1] - aboveH[i]) <= 0.65) {
+        bslP = Math.max(aboveH[i], aboveH[i + 1]);
+        bslEq = true;
+        break;
+      }
+    }
+    if (!bslP && aboveH.length > 0) bslP = aboveH[0];
+    if (!bslP && sessHighs.length > 0) bslP = Math.min(...sessHighs);
+
+    // Pick nearest SSL below price (prefer Equal Lows within $0.65!)
+    let sslP = null, sslEq = false;
+    const belowL = swLows.filter(v => v < currentPrice - 0.40).sort((a, b) => b - a);
+    for (let i = 0; i < belowL.length - 1; i++) {
+      if (Math.abs(belowL[i] - belowL[i + 1]) <= 0.65) {
+        sslP = Math.min(belowL[i], belowL[i + 1]);
+        sslEq = true;
+        break;
+      }
+    }
+    if (!sslP && belowL.length > 0) sslP = belowL[0];
+    if (!sslP && sessLows.length > 0) sslP = Math.max(...sessLows);
+
+    const drawPool = (price, label, strokeCol, bgCol, textCol) => {
+      if (!price || price <= 100) return;
+      const y = Math.round(this.priceToY(price)) + 0.5;
+      if (y < 28 || y > this.height - 28) return;
+      ctx.save();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.CHART_RIGHT || (this.width - 170), y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.font = 'bold 9.2px JetBrains Mono, monospace';
+      const tw = ctx.measureText(label).width + 12;
+      const bx = 6;
+      const by = y - 8;
+      ctx.fillStyle = bgCol;
+      ctx.fillRect(bx, by, tw, 16);
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, by, tw, 16);
+      ctx.fillStyle = textCol;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, bx + 6, y);
+      ctx.restore();
+    };
+
+    if (bslP) {
+      drawPool(bslP, `💧 BSL${bslEq ? ' (EQH)' : ''} $${bslP.toFixed(2)}`, 'rgba(250, 204, 21, 0.78)', 'rgba(7, 11, 20, 0.90)', '#fde047');
+    }
+    if (sslP) {
+      drawPool(sslP, `💧 SSL${sslEq ? ' (EQL)' : ''} $${sslP.toFixed(2)}`, 'rgba(56, 189, 248, 0.78)', 'rgba(7, 11, 20, 0.90)', '#38bdf8');
+    }
   }
 
   _drawAutoTrendlines(ctx, rawCandles) {
