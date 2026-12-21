@@ -9399,14 +9399,45 @@ class OrderFlowEngine:
                 sig["initial_sl"] = cur_sl if abs(cur_sl - entry) >= 0.50 else default_initial_sl
             sig["sl"] = sig["initial_sl"]
 
-            # v133.3 Fix #1 + v162.0 Cashflow: Permanently closed trades NEVER resurrect!
-            if sig.get("is_closed") or st in ("SL_HIT", "BE_HIT", "WIN_CASHFLOW_TP1", "WIN_CASHFLOW_TP2", "TP3_HIT"):
+            # v133.3 Fix #1 + v202.0: Permanently closed trades NEVER resurrect!
+            if sig.get("is_closed") or st in ("SL_HIT", "BE_HIT", "WIN_CASHFLOW_TP1", "WIN_CASHFLOW_TP2", "TP2_HIT", "TP3_HIT", "EXPIRED_TIMEOUT"):
                 sig["is_closed"] = True
                 if not sig.get("closed_at"):
                     sig["closed_at"] = now_ts
                 continue
 
+            # v202.0: Check live price AND current forming candle high/low wick so fast TP/SL touches are never missed
+            eff_hi = p
+            eff_lo = p
+            cc_live = self.current_candle
+            sig_ts_sec = float(sig.get("timestamp", 0) or 0)
+            if sig_ts_sec > 1e12:
+                sig_ts_sec = sig_ts_sec / 1000.0
+            if isinstance(cc_live, dict) and float(cc_live.get("time", 0) or 0) >= sig_ts_sec:
+                eff_hi = max(p, float(cc_live.get("high", p) or p))
+                eff_lo = min(p, float(cc_live.get("low", p) or p))
+
             gain_pips = round((p - entry) * 10, 1) if is_buy else round((entry - p) * 10, 1)
+            best_gain_pips = round((eff_hi - entry) * 10, 1) if is_buy else round((entry - eff_lo) * 10, 1)
+            worst_gain_pips = round((eff_lo - entry) * 10, 1) if is_buy else round((entry - eff_hi) * 10, 1)
+
+            # v202.0: Always keep live floating pips updated on backend!
+            if not sig.get("partial_tp1_locked"):
+                sig["result_pips"] = gain_pips
+
+            # v202.0 Auto Time-Stop: Intraday max 4h (14400s), Swing max 24h (86400s) so signals NEVER hang forever!
+            max_age_sec = 86400.0 if sig.get("is_swing") else 14400.0
+            if sig_ts_sec > 1e9 and (now_ts - sig_ts_sec) >= max_age_sec:
+                sig["is_closed"] = True
+                sig["closed_at"] = now_ts
+                sig["close_price"] = round(p, 2)
+                if sig.get("partial_tp1_locked"):
+                    sig["status"] = "WIN_CASHFLOW_TP1"
+                    sig["result_pips"] = round(float(sig.get("partial_banked_pips", 0.0) or 0.0) + 0.40 * max(0.0, gain_pips), 1)
+                else:
+                    sig["status"] = "EXPIRED_TIMEOUT"
+                    sig["result_pips"] = gain_pips
+                continue
 
             # Dynamic SL pips
             sig_sl_pips = float(sig.get("sl_pips") or 0.0)
@@ -9452,13 +9483,13 @@ class OrderFlowEngine:
                     )
 
                 highest_tier = int(sig.get("highest_tp_tier", 0) or 0)
-                if gain_pips >= tp1_pips:
+                if best_gain_pips >= tp1_pips:
                     if not sig.get("partial_tp1_locked"):
                         sig["partial_tp1_locked"] = True
                         sig["partial_banked_pips"] = round(0.60 * tp1_pips, 1)
                         sig["is_be_active"] = True
                         sig["be_sl"] = round(entry + (0.80 if is_buy else -0.80), 2)
-                    if gain_pips >= tp3_pips:
+                    if best_gain_pips >= tp3_pips:
                         sig["highest_tp_tier"] = 3
                         sig["status"] = "TP3_HIT"
                         sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * tp3_pips, 1)
@@ -9466,12 +9497,15 @@ class OrderFlowEngine:
                         sig["closed_at"] = now_ts
                         sig["is_closed"] = True
                         continue
-                    elif gain_pips >= tp2_pips:
-                        highest_tier = max(2, highest_tier)
-                        sig["highest_tp_tier"] = highest_tier
-                        sig["status"] = "TP2_HIT"
-                        sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * max(tp2_pips, gain_pips), 1)
+                    elif best_gain_pips >= tp2_pips:
+                        # v202.0: Close cleanly on TP2 (2.0R) so winners lock profit & never hang waiting for TP3!
+                        sig["highest_tp_tier"] = 2
+                        sig["status"] = "WIN_CASHFLOW_TP2"
+                        sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * tp2_pips, 1)
                         sig["close_price"] = round(tp2_p, 2)
+                        sig["closed_at"] = now_ts
+                        sig["is_closed"] = True
+                        continue
                     else:
                         highest_tier = max(1, highest_tier)
                         sig["highest_tp_tier"] = highest_tier
@@ -9481,7 +9515,7 @@ class OrderFlowEngine:
 
                 if sig.get("partial_tp1_locked"):
                     trail_lock_pips = tp1_pips if highest_tier >= 2 else 8.0
-                    if gain_pips <= trail_lock_pips:
+                    if worst_gain_pips <= trail_lock_pips:
                         sig["is_closed"] = True
                         sig["closed_at"] = now_ts
                         if highest_tier >= 2:
@@ -9494,7 +9528,7 @@ class OrderFlowEngine:
                             sig["close_price"] = round(float(sig.get("be_sl", entry) or entry), 2)
                     else:
                         sig["result_pips"] = round(0.60 * tp1_pips + 0.40 * max(8.0, gain_pips), 1)
-                elif gain_pips <= -sig_sl_pips:
+                elif worst_gain_pips <= -sig_sl_pips:
                     sig["status"] = "SL_HIT"
                     sig["result_pips"] = -sig_sl_pips
                     sig["close_price"] = sig["initial_sl"]
