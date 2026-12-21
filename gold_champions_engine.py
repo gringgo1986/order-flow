@@ -3793,3 +3793,200 @@ def evaluate_institutional_smc_wyckoff_pack(
         if len(of_tags) >= of_req_inst and session_ok and news_ok and spread_ok and out["score"] >= 88:
             out["signal"] = sig_dir
     return out
+
+
+# ─── v203.0: SMC CRT / LIQUIDITY SWEEP -> CHOCH -> UNMITIGATED FVG REVERSAL ENGINE (M15 -> M5) ───
+
+def evaluate_smc_crt_fvg_reversal(
+    m15_closed: List[Dict[str, Any]],
+    m5_closed: List[Dict[str, Any]],
+    h1_closed: Optional[List[Dict[str, Any]]] = None,
+    live_price: float = 0.0,
+    bookmap_intel: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    utc_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v203.0 SMC CRT + FVG REVERSAL ENGINE (ICT / AMD Model):
+      1. CRT / Liquidity Sweep (H1 Previous H/L or M15 10-bar Swing H/L Sweep + Reclaim)
+      2. Displacement + CHOCH leaving a clean Unmitigated M15 FVG
+      3. Retrace into FVG zone + M5 Rejection Close + >=2/3 Order Flow (3/3 if counter-H1)
+      4. Hard SL cap <= 80p ($8.00), TP1 1.0R / TP2 2.0R / TP3 3.0R, 02:00-07:00 MYT dead-session block
+    """
+    now = float(utc_ts if utc_ts is not None else time.time())
+    p = round(float(live_price or 0.0), 2)
+    out: Dict[str, Any] = {
+        "strategy_name": "SMC CRT + FVG REVERSAL (M15→M5)",
+        "signal": "NONE",
+        "direction": "NONE",
+        "stage": "SCANNING",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "fvg_low": 0.0,
+        "fvg_high": 0.0,
+        "sweep_price": 0.0,
+        "zone_key": "",
+        "of_tags": [],
+        "trigger_label": "",
+        "invalidation_rule": "",
+        "updated_utc_ms": int(now * 1000),
+    }
+
+    if p <= 100.0 or not m15_closed or len(m15_closed) < 25 or not m5_closed or len(m5_closed) < 10:
+        return out
+
+    nb = len(m15_closed)
+    # Previous closed H1 CRT High/Low reference (if available)
+    crt_hi = float(h1_closed[-2]["high"]) if (h1_closed and len(h1_closed) >= 3) else None
+    crt_lo = float(h1_closed[-2]["low"]) if (h1_closed and len(h1_closed) >= 3) else None
+
+    # Scan recent M15 bars for: Sweep -> Displacement CHOCH -> Unmitigated FVG -> Live Retrace into FVG
+    best_setup = None
+    start_i = max(12, nb - 16)
+    for i in range(start_i, nb - 1):
+        b0, b1, b2 = m15_closed[i - 2], m15_closed[i - 1], m15_closed[i]
+
+        # ── BULLISH FVG REVERSAL (Sweep Low -> Bull CHOCH -> Bull FVG -> Live Retrace) ──
+        if float(b2["low"]) > float(b0["high"]) + 0.35 and float(b1["close"]) > float(b1["open"]):
+            f_lo, f_hi = round(float(b0["high"]), 2), round(float(b2["low"]), 2)
+            # Ensure FVG is NOT invalidated by any subsequent closed M15 bar closing below f_lo
+            invalidated = any(float(m15_closed[k]["close"]) < f_lo - 0.25 for k in range(i + 1, nb))
+            if not invalidated and (f_lo - 0.50) <= p <= (f_hi + 0.50):
+                # Verify prior liquidity sweep in window [i-6 .. i-1]
+                prior_lo = min(float(m15_closed[k]["low"]) for k in range(max(0, i - 14), max(1, i - 5)))
+                win_sw = m15_closed[max(0, i - 5):i]
+                sw_low = min(float(x["low"]) for x in win_sw)
+                swept_m15 = sw_low < prior_lo - 0.10
+                swept_crt = (crt_lo is not None and sw_low < crt_lo - 0.10)
+                # Verify CHOCH: displacement closed above prior 3-bar high before FVG
+                pre_hi = max(float(m15_closed[k]["high"]) for k in range(max(0, i - 4), i - 1))
+                choch_ok = float(b2["close"]) > pre_hi or float(b1["close"]) > pre_hi
+                if (swept_m15 or swept_crt) and choch_ok:
+                    best_setup = {
+                        "dir": "BUY", "f_lo": f_lo, "f_hi": f_hi, "sw_p": round(sw_low, 2),
+                        "crt": swept_crt, "birth_ts": int(float(b2.get("time", i) or i)),
+                    }
+
+        # ── BEARISH FVG REVERSAL (Sweep High -> Bear CHOCH -> Bear FVG -> Live Retrace) ──
+        elif float(b0["low"]) > float(b2["high"]) + 0.35 and float(b1["close"]) < float(b1["open"]):
+            f_lo, f_hi = round(float(b2["high"]), 2), round(float(b0["low"]), 2)
+            invalidated = any(float(m15_closed[k]["close"]) > f_hi + 0.25 for k in range(i + 1, nb))
+            if not invalidated and (f_lo - 0.50) <= p <= (f_hi + 0.50):
+                prior_hi = max(float(m15_closed[k]["high"]) for k in range(max(0, i - 14), max(1, i - 5)))
+                win_sw = m15_closed[max(0, i - 5):i]
+                sw_high = max(float(x["high"]) for x in win_sw)
+                swept_m15 = sw_high > prior_hi + 0.10
+                swept_crt = (crt_hi is not None and sw_high > crt_hi + 0.10)
+                pre_lo = min(float(m15_closed[k]["low"]) for k in range(max(0, i - 4), i - 1))
+                choch_ok = float(b2["close"]) < pre_lo or float(b1["close"]) < pre_lo
+                if (swept_m15 or swept_crt) and choch_ok:
+                    best_setup = {
+                        "dir": "SELL", "f_lo": f_lo, "f_hi": f_hi, "sw_p": round(sw_high, 2),
+                        "crt": swept_crt, "birth_ts": int(float(b2.get("time", i) or i)),
+                    }
+
+    if not best_setup:
+        return out
+
+    sig_dir = best_setup["dir"]
+    f_lo, f_hi, sw_p = best_setup["f_lo"], best_setup["f_hi"], best_setup["sw_p"]
+    out["direction"] = sig_dir
+    out["fvg_low"] = f_lo
+    out["fvg_high"] = f_hi
+    out["sweep_price"] = sw_p
+    out["zone_key"] = f"CRTFVG_{sig_dir}_{best_setup['birth_ts']}"
+
+    # M5 Rejection Confirmation inside FVG
+    m5c = m5_closed[-1]
+    mo, mh, ml, mc = float(m5c["open"]), float(m5c["high"]), float(m5c["low"]), float(m5c["close"])
+    mrng = max(0.01, mh - ml)
+    m5_ok = (mc > mo and mc >= f_lo and (min(mo, mc) - ml) / mrng >= 0.25) if sig_dir == "BUY" else (mc < mo and mc <= f_hi and (mh - max(mo, mc)) / mrng >= 0.25)
+
+    # Order Flow Confirmation (BM / FP / DOM)
+    bm = bookmap_intel or {}
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    bid_oz = float(bm.get("dom_bid_oz", 0.0) or 0.0)
+    ask_oz = float(bm.get("dom_ask_oz", 0.0) or 0.0)
+    tot_oz = max(0.01, bid_oz + ask_oz)
+    bid_pct = (bid_oz / tot_oz) * 100.0 if (bid_oz + ask_oz) > 0 else 50.0
+    ask_pct = 100.0 - bid_pct
+    bm_bias = str(bm.get("bias", bm.get("bookmap_bias", "")) or "").upper()
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    m5_d = _bar_delta(m5c)
+
+    of_tags: List[str] = []
+    if sig_dir == "BUY":
+        if (bid_oz >= 18.0 and bid_oz > ask_oz) or ("BULL" in bm_bias or "BUY" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d > 0.20) or ("BUY" in ofi_st) or (m5_d > 0.0):
+            of_tags.append("FP✓")
+        if bid_pct >= 53.0:
+            of_tags.append("DOM✓")
+    else:
+        if (ask_oz >= 18.0 and ask_oz > bid_oz) or ("BEAR" in bm_bias or "SELL" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d < -0.20) or ("SELL" in ofi_st) or (m5_d < 0.0):
+            of_tags.append("FP✓")
+        if ask_pct >= 53.0:
+            of_tags.append("DOM✓")
+
+    # H1 Trend Alignment Gate (3/3 OF required if counter-H1)
+    h1_bull_s = h1_bear_s = False
+    if h1_closed and len(h1_closed) >= 25:
+        h1_c = [float(b["close"]) for b in h1_closed]
+        e20_h1 = _ema_series(h1_c, 20)[-1]
+        e50_h1 = _ema_series(h1_c, min(50, len(h1_c)))[-1]
+        h1_bull_s = (h1_c[-1] > e20_h1) and (e20_h1 > e50_h1 + 1.0)
+        h1_bear_s = (h1_c[-1] < e20_h1) and (e20_h1 < e50_h1 - 1.0)
+    is_counter_h1 = (sig_dir == "BUY" and h1_bear_s) or (sig_dir == "SELL" and h1_bull_s)
+    of_req = 3 if is_counter_h1 else 2
+
+    myt_hour = (datetime.fromtimestamp(now, tz=timezone.utc).hour + 8) % 24
+    session_ok = not (2 <= myt_hour < 7)
+    news_ok = not bool((news_protection or {}).get("news_blocked", False))
+    spread_ok = float(spread or 0.50) <= 0.85
+
+    atr_m5 = max(1.0, _atr_series(m5_closed, 14)[-1]) if len(m5_closed) >= 15 else 1.5
+    if sig_dir == "BUY":
+        sl_d = max(2.0, min(8.0, max(atr_m5 * 1.4, p - min(f_lo, sw_p) + 0.60)))
+        sl = round(p - sl_d, 2)
+        tp1, tp2, tp3 = round(p + sl_d * 1.0, 2), round(p + sl_d * 2.0, 2), round(p + sl_d * 3.0, 2)
+        inv = f"Batal jika M15 tutup di bawah FVG (${f_lo:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl_d = max(2.0, min(8.0, max(atr_m5 * 1.4, max(f_hi, sw_p) - p + 0.60)))
+        sl = round(p + sl_d, 2)
+        tp1, tp2, tp3 = round(p - sl_d * 1.0, 2), round(p - sl_d * 2.0, 2), round(p - sl_d * 3.0, 2)
+        inv = f"Batal jika M15 tutup di atas FVG (${f_hi:.2f}) atau SL ${sl:.2f}"
+
+    score = 50 + (10 if best_setup["crt"] else 5) + (15 if m5_ok else 0) + (20 if len(of_tags) >= of_req else (8 if len(of_tags) >= 1 else 0)) + (5 if (session_ok and news_ok and spread_ok) else 0)
+    out.update({
+        "score": min(100, score),
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.0,
+        "of_tags": of_tags,
+        "trigger_label": f"{'CRT ' if best_setup['crt'] else ''}SWEEP + CHOCH + FVG (${f_lo:.1f}–${f_hi:.1f})",
+        "invalidation_rule": inv,
+    })
+
+    if m5_ok and len(of_tags) >= of_req and session_ok and news_ok and spread_ok and out["score"] >= 88:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_CRT_FVG_{sig_dir}"
+    else:
+        out["stage"] = "IN_FVG_WATCH"
+    return out
