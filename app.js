@@ -6650,6 +6650,7 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         normClosePrice = closePrice || +(isBuy ? entryPrice + (normTier * 5.0) : entryPrice - (normTier * 5.0)).toFixed(2);
       } else if (status.startsWith('WIN')) {
         normStatus = status;
+        if (typeof resultPips === 'number' && !isNaN(resultPips)) normPips = resultPips;
       } else if (status === 'SL_HIT' || status === 'LOSS') {
         normStatus = 'LOSS';
         // v130.0: Preserve exact dynamic SL pips (-60p H1/Intraday, -75p H4/H8/D1) instead of hardcoded -50!
@@ -6662,6 +6663,9 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         normStatus = 'BE';
         normPips = 0.0;
         normClosePrice = parseFloat(entryPrice.toFixed(2));
+      } else if (status === 'EXPIRED' || status === 'EXPIRED_TIMEOUT') {
+        normStatus = 'EXPIRED';
+        normPips = (typeof resultPips === 'number' && !isNaN(resultPips)) ? resultPips : 0.0;
       } else if (status === 'EXPIRED_STALE') {
         normStatus = 'EXPIRED (STALE)';
         normPips = 0.0;
@@ -6682,11 +6686,18 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       idStrCf.startsWith('nysb_') || idStrCf.startsWith('wkb_') || idStrCf.startsWith('pdh_') ||
       idStrCf.startsWith('asb_') || idStrCf.startsWith('snd_') || idStrCf.startsWith('mob_') ||
       idStrCf.startsWith('maf1_') || idStrCf.startsWith('maf4_') || idStrCf.startsWith('vpe1_') ||
-      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('ste1_') || idStrCf.startsWith('sopmtf_') || idStrCf.startsWith('aisnr_') || idStrCf.startsWith('aip_') ||
-      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'AI_PRECISION_SNR', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
+      idStrCf.startsWith('vpe4_') || idStrCf.startsWith('orb9_') || idStrCf.startsWith('ste1_') ||
+      idStrCf.startsWith('sopmtf_') || idStrCf.startsWith('aisnr_') || idStrCf.startsWith('inst_') ||
+      idStrCf.startsWith('crtfvg_') || idStrCf.startsWith('aip_') ||
+      ['SWING_H4_H1', 'DOJI_ORIGIN_A+', 'CTA_SQUEEZE_H1', 'NY_SILVER_BULLET', 'WEEKLY_BREAKOUT_H1', 'PDH_PDL_BREAKOUT_H1', 'ASIAN_BOX_M30', 'ORB_9AM_MYT', 'SND_RBR_DBD_H1', 'MARUBOZU_OB_H1', 'MA_FRACTAL_H1', 'MA_FRACTAL_H4', 'VP_ESCAPE_H1', 'VP_ESCAPE_H4', 'STOCH_EMA_H1', 'SOP_GRINGGO_MTF', 'AI_PRECISION_SNR', 'INSTITUTIONAL_SMC_WYCKOFF', 'SMC_CRT_FVG', 'AI_PRECISION_A+', 'AI_PRECISION_A'].includes(tierU)
     );
     const tp1DistP = Math.round(Math.abs(parseFloat(finalTp1) - entryPrice) * 10);
     const effCfPlan = cashflowPlan || (isCf ? `Tutup 60% @ TP1 ($${parseFloat(finalTp1).toFixed(2)} / +${tp1DistP}p) → BE +8p → 40% Runner ke TP2 $${parseFloat(finalTp2).toFixed(2)} / TP3 $${parseFloat(finalTp3).toFixed(2)}` : '');
+
+    // v204.1 INVARIANT: NEVER allow status === 'ACTIVE' with isClosed === true (causes frozen +0.0 pip SEDANG JALAN!)
+    const finalIsClosed = (normStatus === 'ACTIVE')
+      ? false
+      : Boolean(isClosed || ['LOSS', 'BE', 'EXPIRED', 'WIN (CASHFLOW 60% + BE)', 'WIN (CASHFLOW TP2)', 'WIN (TP3)', 'EXPIRED (STALE)', 'EXPIRED (STRUKTUR)', 'INVALID'].includes(normStatus));
 
     const newSig = {
       id: sigId,
@@ -6716,12 +6727,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       partialTp1Locked: Boolean(partialTp1Locked || normTier >= 1 && isCf),
       partialBankedPips: Number(partialBankedPips || 0),
       bePrice: bePrice || (isCf && (isBEActive || normTier >= 1) ? +(isBuy ? entryPrice + 0.80 : entryPrice - 0.80).toFixed(2) : null),
-      isClosed: Boolean(isClosed || ['LOSS', 'BE', 'WIN (CASHFLOW 60% + BE)', 'WIN (CASHFLOW TP2)', 'EXPIRED (STALE)', 'EXPIRED (STRUKTUR)', 'INVALID'].includes(normStatus)),
+      isClosed: finalIsClosed,
       status: normStatus,
       highestTPTier: normTier,
       isBEActive: !!isBEActive || normTier >= 1 || normStatus === 'BE',
       resultPips: normPips,
-      floatingPips: 0.0,
+      floatingPips: (typeof resultPips === 'number' && !isNaN(resultPips)) ? resultPips : 0.0,
       closedAt: closedAt ? (closedAt < 10000000000 ? closedAt * 1000 : closedAt) : (normStatus !== 'ACTIVE' ? (sigTs + Math.max(1, normTier) * 180000) : null),
       closePrice: closePrice || normClosePrice
     };
@@ -6942,6 +6953,12 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
         sig.initialSlPrice = (sig.slPrice && Math.abs(sig.slPrice - entry) >= 0.50) ? sig.slPrice : trueInitSl;
       }
       sig.slPrice = sig.initialSlPrice;
+
+      // v204.1 Self-Heal: If an old cached row had status === 'ACTIVE' with isClosed === true, unlock it so floating pips & TP/SL run live!
+      if (sig.status === 'ACTIVE' && sig.isClosed) {
+        sig.isClosed = false;
+        hasChange = true;
+      }
 
       // Do not mutate signals that have already finalized
       if (sig.isClosed || sig.status === 'LOSS' || sig.status === 'SL_HIT' || sig.status === 'BE' || sig.status === 'BE_HIT' || sig.status === 'EXPIRED' || sig.status === 'EXPIRED_TIMEOUT' || sig.status === 'WIN (CASHFLOW 60% + BE)' || sig.status === 'WIN (CASHFLOW TP2)') return;
