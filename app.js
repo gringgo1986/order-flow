@@ -5535,6 +5535,16 @@ class App {
         const daysStr = u.expires_at === 'never' ? '<span style="color:#fbbf24; font-weight:700;">∞ Seumur Hidup</span>' : (u.remaining_days > 0 ? `<b style="color:#38bdf8;">${u.remaining_days} Hari</b>` : '<b style="color:#ef4444;">Tamat</b>');
 
         const sigOn = (u.role === 'admin') || (u.allow_signals === undefined || u.allow_signals === null || Number(u.allow_signals) !== 0);
+        const loginCnt = Number(u.login_count || 0);
+        const lastLoginStr = u.last_login_myt || '';
+        const lastSeenStr = u.last_seen_myt || '';
+        const loginActivityHtml = loginCnt > 0
+          ? `<div style="line-height:1.3;">
+               <span style="display:inline-block; padding:1px 5px; border-radius:3px; font-size:9px; font-weight:800; background:rgba(56,189,248,0.14); border:1px solid rgba(56,189,248,0.4); color:#38bdf8;">${loginCnt}x Login</span>
+               <div style="font-size:9px; color:#cbd5e1; margin-top:2px;">Masuk: ${lastLoginStr || '--'}</div>
+               ${lastSeenStr && lastSeenStr !== lastLoginStr ? `<div style="font-size:8.5px; color:#34d399;">Aktif: ${lastSeenStr}</div>` : ''}
+             </div>`
+          : `<span style="font-size:9.5px; color:#64748b;">Belum pernah</span>`;
         tr.innerHTML = `
           <td style="padding:8px 8px; color:#fff; font-weight:700;">
             ${u.role === 'admin' ? '👑 ' : '👤 '}${u.username}
@@ -5552,6 +5562,9 @@ class App {
             <span style="display:inline-block; padding:1px 6px; border-radius:3px; font-size:9px; font-weight:800; background:rgba(0,0,0,0.4); border:1px solid ${u.status_color}; color:${u.status_color};">
               ${u.status_label}
             </span>
+          </td>
+          <td style="padding:8px 8px;">
+            ${loginActivityHtml}
           </td>
           <td style="padding:8px 8px; text-align:center;">
             ${u.role !== 'admin' ? `
