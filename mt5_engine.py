@@ -9011,6 +9011,77 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4z. v203.0: SMC CRT / LIQUIDITY SWEEP -> CHOCH -> UNMITIGATED FVG REVERSAL (M15 -> M5, SL <= 80p)
+        try:
+            self.smc_crt_fvg_state = gold_champ_eng.evaluate_smc_crt_fvg_reversal(
+                m15_closed=m15_closed,
+                m5_closed=m5_closed,
+                h1_closed=h1_closed,
+                live_price=p,
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                utc_ts=now,
+            )
+            cf = self.smc_crt_fvg_state or {}
+            cf_sig = str(cf.get("signal", "NONE") or "NONE").upper()
+            cf_zk = str(cf.get("zone_key", "") or "")
+            cf_ent = round(float(cf.get("entry", p) or p), 2)
+            cf_sl = round(float(cf.get("sl", 0.0) or 0.0), 2)
+            cf_tp1 = round(float(cf.get("tp1", 0.0) or 0.0), 2)
+            cf_tp2 = round(float(cf.get("tp2", 0.0) or 0.0), 2)
+            cf_tp3 = round(float(cf.get("tp3", 0.0) or 0.0), 2)
+            cf_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("crtfvg_") or str(s.get("module_tier", "")).upper() == "SMC_CRT_FVG"]
+            last_cf_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in cf_hist] + [float(getattr(self, "_last_crtfvg_ts", 0.0) or 0.0)])
+            last_cf_zk = str(getattr(self, "_last_crtfvg_zk", "") or "")
+            cf_sl_pips = round(abs(cf_ent - cf_sl) * 10.0, 1) if (cf_ent > 100.0 and cf_sl > 100.0) else 999.0
+            if inst_ctrl.is_scanner_enabled("institutional_smc_wyckoff") and cf_sig in ("BUY", "SELL") and cf_sl > 100.0 and cf_tp2 > 100.0 and cf_sl_pips <= 85.0 and cf_zk and (cf_zk != last_cf_zk) and (now - last_cf_ts >= 3600.0):
+                has_open_cf = any((not s.get("is_closed")) for s in cf_hist)
+                if not has_open_cf:
+                    self._last_crtfvg_zk = cf_zk
+                    self._last_crtfvg_ts = now
+                    cf_risk = max(2.0, abs(cf_ent - cf_sl))
+                    cf_sc = int(cf.get("score", 90) or 90)
+                    cf_s = 1.0 if cf_sig == "BUY" else -1.0
+                    cf_trig = str(cf.get("trigger_label", "CRT SWEEP + FVG") or "CRT SWEEP + FVG")
+                    cf_of = " ".join(cf.get("of_tags") or [])
+                    crtfvg_sig = {
+                        "id": f"crtfvg_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🎯 [SMC CRT+FVG] {cf_trig} {cf_sig} ({cf_sc}/100)",
+                        "trigger": f"{cf_trig} • OF: {cf_of} • SL {int(cf_sl_pips)}p • 60% @ TP1 + BE",
+                        "direction": cf_sig,
+                        "price": cf_ent,
+                        "sl": cf_sl,
+                        "initial_sl": cf_sl,
+                        "sl_pips": cf_sl_pips,
+                        "tp1": cf_tp1,
+                        "tp2": cf_tp2,
+                        "tp3": cf_tp3,
+                        "tp4": round(cf_ent + cf_s * cf_risk * 3.8, 2),
+                        "tp5": round(cf_ent + cf_s * cf_risk * 5.0, 2),
+                        "zone": f"SMC CRT+FVG | {cf_trig}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if cf_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🎯 [CRT+FVG {cf_sig}]",
+                        "module_tier": "SMC_CRT_FVG",
+                        "confidence": cf_sc,
+                        "rr_ratio": 2.0,
+                        "active_strategy_name": f"SMC CRT+FVG REVERSAL ({cf_sig})",
+                        "invalidation_conditions": str(cf.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${cf_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${cf_tp2:.2f} / TP3 ${cf_tp3:.2f}",
+                        "is_swing": False,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(crtfvg_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9456,11 +9527,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10704,6 +10775,7 @@ class OrderFlowEngine:
             "sop_gringgo_mtf_state": getattr(self, "sop_gringgo_mtf_state", {}),
             "ai_snr_sniper_state": getattr(self, "ai_snr_sniper_state", {}),
             "institutional_pack_state": getattr(self, "institutional_pack_state", {}),
+            "smc_crt_fvg_state": getattr(self, "smc_crt_fvg_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
