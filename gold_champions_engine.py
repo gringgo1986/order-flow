@@ -3756,12 +3756,24 @@ def evaluate_institutional_smc_wyckoff_pack(
                 of_tags.append("DOM✓")
 
         out["of_tags"] = of_tags
+        # v202.1: H1 Trend Alignment Filter for IFVG & Wyckoff — counter-trend against strong H1 requires full 3/3 Order Flow!
+        h1_bull_strong = False
+        h1_bear_strong = False
+        if h1_closed and len(h1_closed) >= 25:
+            h1_c = [float(b["close"]) for b in h1_closed]
+            e20_h1 = _ema_series(h1_c, 20)[-1]
+            e50_h1 = _ema_series(h1_c, min(50, len(h1_c)))[-1]
+            h1_bull_strong = (h1_c[-1] > e20_h1) and (e20_h1 > e50_h1 + 1.0)
+            h1_bear_strong = (h1_c[-1] < e20_h1) and (e20_h1 < e50_h1 - 1.0)
+        is_counter_h1 = (sig_dir == "BUY" and h1_bear_strong) or (sig_dir == "SELL" and h1_bull_strong)
+        of_req_inst = 3 if is_counter_h1 else 2
+
         session_ok = not (2 <= myt_hour < 7)
         news_ok = not bool((news_protection or {}).get("news_blocked", False))
         spread_ok = float(spread or 0.50) <= 0.85
         div_bonus = 5 if (div_dir == sig_dir) else 0
-        # Require at least 2 institutional confluences OR (Wyckoff Spring/Upthrust + >=2/3 OF)
-        sc = 55 + (15 if len(trig_parts) >= 2 else 10) + (20 if len(of_tags) >= 2 else (8 if len(of_tags) == 1 else 0)) + (5 if (session_ok and news_ok and spread_ok) else 0) + div_bonus
+        # Require at least 2 institutional confluences OR (Wyckoff Spring/Upthrust + >=2/3 OF; 3/3 if counter-H1!)
+        sc = 55 + (15 if len(trig_parts) >= 2 else 10) + (20 if len(of_tags) >= of_req_inst else (8 if len(of_tags) >= 1 else 0)) + (5 if (session_ok and news_ok and spread_ok) else 0) + div_bonus
         out["score"] = min(100, sc)
         out["direction"] = sig_dir
         out["trigger_label"] = " + ".join(trig_parts) + (f" + {div_status}" if div_bonus > 0 else "")
@@ -3778,6 +3790,6 @@ def evaluate_institutional_smc_wyckoff_pack(
             tp1, tp2, tp3 = round(p - sl_d * 1.0, 2), round(p - sl_d * 2.0, 2), round(p - sl_d * 3.0, 2)
 
         out.update({"entry": p, "sl": sl, "sl_pips": round(sl_d * 10.0, 1), "tp1": tp1, "tp2": tp2, "tp3": tp3, "rr": 2.0})
-        if len(of_tags) >= 2 and session_ok and news_ok and spread_ok and out["score"] >= 88:
+        if len(of_tags) >= of_req_inst and session_ok and news_ok and spread_ok and out["score"] >= 88:
             out["signal"] = sig_dir
     return out
