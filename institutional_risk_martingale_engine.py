@@ -35,6 +35,7 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
     "ml_smc_knn": False,                # Backtest PF 0.07 — OFF default (Chart overlay stays available)
     "harmonic_prz": False,              # Backtest PF 0.04 — OFF default (Chart overlay stays available)
+    "legacy_ai_precision_v89": False,   # v207.2: Legacy Eng 8/9 Backtest PF 0.87 — OFF default (replaced by aisnr_ PF 4.29 & sopmtf_)
 }
 
 DEFAULT_CONFIG: Dict[str, Any] = {
