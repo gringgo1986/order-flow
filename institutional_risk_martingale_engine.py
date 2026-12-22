@@ -22,16 +22,19 @@ LARGE_LOT_BANDS = (10, 20, 30, 50, 75, 100)
 MARTINGALE_MODES = ("FIXED_LOT", "CONTROLLED_MULTIPLIER", "ATR_DISTANCE", "STRUCTURE_BASED")
 
 DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
-    "ai_snr_sniper": True,             # AI Precision SNR Sniper (H1/H4/D1 + Double-Wick)
-    "snd_4pattern": True,              # SND 4-Corak (RBR · DBR · DBD · RBD + Liquidity)
-    "sop_gringgo_mtf": True,           # SOP Gringgo MTF (H1 -> M15 -> M5)
-    "institutional_smc_wyckoff": True, # IFVG · Breaker Block · Wyckoff · RSI Div
+    "ai_snr_sniper": True,             # ELITE PF 4.29: AI Precision SNR Sniper (H1/H4/D1 + Double-Wick)
+    "snd_4pattern": True,              # ELITE PF 2.17: SND 4-Corak (RBR · DBR · DBD · RBD + Liquidity)
+    "smc_crt_fvg": True,               # ELITE PF 1.92: SMC CRT+FVG Reversal (M15 -> M5)
+    "sop_gringgo_mtf": True,           # LIVE PF 10.19: SOP Gringgo MTF (H1 -> M15 -> M5)
     "sweep_mean_reversion": True,      # Liquidity Sweep & Mean Reversion
-    "marubozu_ob": True,               # Marubozu Displacement + Order Block
-    "session_breakouts": True,         # Asian Box · PDH/PDL · ORB 9AM · NY Silver Bullet
-    "ma_fractal_vp": True,             # MA Fractal & Volume Profile Escape
-    "ml_smc_knn": True,                # v205.0: ML-SMC KNN (K=5 CHoCH >=80% · M15/M30)
-    "harmonic_prz": True,              # v206.0: Harmonic PRZ Sniper (Gartley·Bat·Shark·AB=CD · M15/H1)
+    "marubozu_ob": True,               # PASS PF 1.26: Marubozu Displacement + Order Block
+    "session_breakouts": True,         # PASS PF 1.43-1.63: Asian Box · PDH/PDL · ORB 9AM · NY Silver Bullet
+    "ma_fractal_vp": True,             # PASS PF 1.18-1.22: MA Fractal & Volume Profile Escape
+    # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
+    "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
+    "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
+    "ml_smc_knn": False,                # Backtest PF 0.07 — OFF default (Chart overlay stays available)
+    "harmonic_prz": False,              # Backtest PF 0.04 — OFF default (Chart overlay stays available)
 }
 
 DEFAULT_CONFIG: Dict[str, Any] = {
