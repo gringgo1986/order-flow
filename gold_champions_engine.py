@@ -770,12 +770,12 @@ def evaluate_pdh_pdl_breakout(
 
     out["direction"] = bo_dir
 
-    # v171.0 Anti-Chase Guard: Do NOT chase late breakouts already > 2.5x ATR beyond PDH/PDL
+    # v171.0 + v207.1 Tightened Anti-Chase Guard: Do NOT chase late breakouts already > 1.5x ATR beyond PDH/PDL
     bo_ext = (p - pdh) if bo_dir == "BUY" else (pdl - p)
-    if bo_ext > atr_now * 2.5:
+    if bo_ext > atr_now * 1.5:
         out["stage"] = "LATE_CHASE_BLOCKED"
         out["score"] = 40
-        out["reasons_blocked"].append(f"Elak kejar harga terlalu jauh (${bo_ext:.1f} > 2.5× ATR dari {'PDH' if bo_dir == 'BUY' else 'PDL'})")
+        out["reasons_blocked"].append(f"Elak kejar harga terlalu jauh (${bo_ext:.1f} > 1.5× ATR dari {'PDH' if bo_dir == 'BUY' else 'PDL'})")
         return out
 
     fp = footprint_intel or {}
