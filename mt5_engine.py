@@ -9383,8 +9383,8 @@ class OrderFlowEngine:
                 })
                 ft_changed = True
 
-                # Emit official signal into Rekod Signal, Chart Drawings & Toast/Audio Alerts! (v204.2: Anti-Chasing D1/H4 + SL <= 80p)
-                if sl_p_ai > 100.0 and tp2_ai > 100.0 and sl_pips_ai <= 80.0 and (not self._is_chasing_into_htf_snr(ent_p, sig_act, 6.0)):
+                # Emit official signal into Rekod Signal (v207.2: gated by legacy_ai_precision_v89 OFF default; replaced by aisnr_ PF 4.29 & sopmtf_)
+                if inst_ctrl.is_scanner_enabled("legacy_ai_precision_v89") and sl_p_ai > 100.0 and tp2_ai > 100.0 and sl_pips_ai <= 80.0 and (not self._is_chasing_into_htf_snr(ent_p, sig_act, 6.0)):
                     ai_sig = {
                         "id": f"aip_{now_ms}",
                         "timestamp": int(now),
