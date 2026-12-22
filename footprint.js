@@ -6160,6 +6160,83 @@ class FootprintRenderer {
         ctx.restore();
       }
 
+      // 6f. v206.0 Harmonic PRZ XABCD Overlay (Zero-Repaint Gartley · Bat · Shark · AB=CD, Toggleable via 🦋 Harmonic)
+      const harmState = (snapshot && snapshot.harmonic_prz_state) || this.harmonicPrzState || null;
+      if (this.showHarmonicOverlay !== false && harmState && harmState.patterns_by_tf && candles.length >= 10) {
+        const hTfKey = (['H1', 'H4', 'H8', 'D1'].includes(String(this.activeTimeframe || '').toUpperCase())) ? 'H1' : 'M15';
+        const hPats = harmState.patterns_by_tf[hTfKey] || harmState.patterns_by_tf.M15 || [];
+        const normTsH = (t) => (t > 10000000000 ? Math.floor(t / 1000) : Math.floor(t));
+        const mapPt = (pt) => {
+          if (!pt || !pt.time || !pt.price) return null;
+          const tSec = normTsH(Number(pt.time));
+          let bestI = -1, bestD = Infinity;
+          for (let ci = 0; ci < candles.length; ci++) {
+            const d = Math.abs(normTsH(Number(candles[ci].time || 0)) - tSec);
+            if (d < bestD) { bestD = d; bestI = ci; }
+          }
+          if (bestI < 0 || bestD > Math.max(3600, tfMin * 60 * 6)) return null;
+          return { x: idxToX(bestI), y: pToY(Number(pt.price)), price: Number(pt.price) };
+        };
+
+        ctx.save();
+        for (const pat of hPats.slice(-2)) {
+          const pX = mapPt(pat.X), pA = mapPt(pat.A), pB = mapPt(pat.B), pC = mapPt(pat.C), pD = mapPt(pat.D);
+          if (!pX || !pA || !pB || !pC || !pD) continue;
+          const isBull = pat.direction === 'BUY';
+          const fillCol = isBull ? 'rgba(56, 189, 248, 0.14)' : 'rgba(244, 63, 94, 0.14)';
+          const strokeCol = isBull ? '#38bdf8' : '#fb7185';
+
+          // Translucent harmonic wings: X-A-B and B-C-D
+          ctx.fillStyle = fillCol;
+          ctx.beginPath();
+          ctx.moveTo(pX.x, pX.y); ctx.lineTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.closePath(); ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(pB.x, pB.y); ctx.lineTo(pC.x, pC.y); ctx.lineTo(pD.x, pD.y); ctx.closePath(); ctx.fill();
+
+          // Crisp X-A-B-C-D polyline
+          ctx.strokeStyle = strokeCol;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(pX.x, pX.y); ctx.lineTo(pA.x, pA.y); ctx.lineTo(pB.x, pB.y); ctx.lineTo(pC.x, pC.y); ctx.lineTo(pD.x, pD.y);
+          ctx.stroke();
+
+          // Dashed X-B and B-D legs
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.lineWidth = 0.9;
+          ctx.strokeStyle = isBull ? 'rgba(125, 211, 252, 0.65)' : 'rgba(253, 164, 175, 0.65)';
+          ctx.beginPath();
+          ctx.moveTo(pX.x, pX.y); ctx.lineTo(pB.x, pB.y);
+          ctx.moveTo(pB.x, pB.y); ctx.lineTo(pD.x, pD.y);
+          ctx.stroke();
+          ctx.restore();
+
+          // X, A, B, C, D vertex letters
+          ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+          ctx.fillStyle = '#e2e8f0';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const verts = [['X', pX], ['A', pA], ['B', pB], ['C', pC], ['D', pD]];
+          for (const [vl, vp] of verts) {
+            ctx.fillText(vl, vp.x, vp.y + (vl === 'A' || vl === 'C' ? (isBull ? -9 : 9) : (isBull ? 9 : -9)));
+          }
+
+          // Pattern badge pill at PRZ Point D
+          const lbl = `🦋 ${isBull ? '▲' : '▼'} ${pat.name}`;
+          ctx.font = 'bold 9px JetBrains Mono, monospace';
+          const lw = ctx.measureText(lbl).width + 12;
+          const ly = Math.max(mainChartTop + 16, Math.min(mainChartBottom - 16, pD.y + (isBull ? 20 : -20)));
+          ctx.fillStyle = isBull ? 'rgba(14, 116, 144, 0.92)' : 'rgba(159, 18, 57, 0.92)';
+          ctx.fillRect(pD.x - lw / 2, ly - 8, lw, 16);
+          ctx.strokeStyle = strokeCol;
+          ctx.lineWidth = 1;
+          ctx.strokeRect(pD.x - lw / 2, ly - 8, lw, 16);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fillText(lbl, pD.x, ly);
+        }
+        ctx.restore();
+      }
+
       // User manual drawings (if any)
       if (typeof this._drawUserDrawings === 'function') {
         this._drawUserDrawings(ctx, chartW, mainChartH);
