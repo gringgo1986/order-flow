@@ -7980,7 +7980,7 @@ class OrderFlowEngine:
             last_cta_hist_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in cta_hist] + [last_cta_ts])
             cta_raw_sl_pips = round(abs(cta_ent - cta_sl) * 10.0, 1) if (cta_ent > 100.0 and cta_sl > 100.0) else 999.0
             # v202.1: Restart-safe 4h cooldown + Hard SL cap <= 150p (blocks -244p giant SL losses!)
-            if cta_act in ("BUY", "SELL") and cta_sl > 100.0 and cta_tp2 > 100.0 and cta_raw_sl_pips <= 150.0 and (now - last_cta_hist_ts >= 14400.0):
+            if inst_ctrl.is_scanner_enabled("cta_squeeze") and cta_act in ("BUY", "SELL") and cta_sl > 100.0 and cta_tp2 > 100.0 and cta_raw_sl_pips <= 150.0 and (now - last_cta_hist_ts >= 14400.0):
                 has_open_cta_same = any((not s.get("is_closed")) and s.get("direction") == cta_act for s in cta_hist)
                 if not has_open_cta_same:
                     self._last_cta_signal_ts = now
@@ -9047,7 +9047,7 @@ class OrderFlowEngine:
             last_cf_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in cf_hist] + [float(getattr(self, "_last_crtfvg_ts", 0.0) or 0.0)])
             last_cf_zk = str(getattr(self, "_last_crtfvg_zk", "") or "")
             cf_sl_pips = round(abs(cf_ent - cf_sl) * 10.0, 1) if (cf_ent > 100.0 and cf_sl > 100.0) else 999.0
-            if inst_ctrl.is_scanner_enabled("institutional_smc_wyckoff") and cf_sig in ("BUY", "SELL") and cf_sl > 100.0 and cf_tp2 > 100.0 and cf_sl_pips <= 85.0 and cf_zk and (cf_zk != last_cf_zk) and (now - last_cf_ts >= 3600.0):
+            if inst_ctrl.is_scanner_enabled("smc_crt_fvg") and cf_sig in ("BUY", "SELL") and cf_sl > 100.0 and cf_tp2 > 100.0 and cf_sl_pips <= 85.0 and cf_zk and (cf_zk != last_cf_zk) and (now - last_cf_ts >= 3600.0):
                 has_open_cf = any((not s.get("is_closed")) for s in cf_hist)
                 if not has_open_cf:
                     self._last_crtfvg_zk = cf_zk
