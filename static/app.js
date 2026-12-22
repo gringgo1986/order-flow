@@ -2726,6 +2726,9 @@ class App {
     if (this.footprint && s.ml_smc_knn_state) {
       this.footprint.mlSmcKnnState = s.ml_smc_knn_state;
     }
+    if (this.footprint && s.harmonic_prz_state) {
+      this.footprint.harmonicPrzState = s.harmonic_prz_state;
+    }
     if (ip) {
       const uMode = this._precUserMode || 'AUTO';
       const modeMap = {
@@ -8602,6 +8605,31 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       btnMl.addEventListener('click', () => {
         applyMl(!mlOn);
         this.showToast(mlOn ? '🤖 ML-SMC KNN (+CHoCH 80%·100%★ & Kotak TP): ON' : '🤖 ML-SMC KNN Overlay: OFF');
+      });
+    }
+
+    // v206.0: 1-Click Harmonic PRZ XABCD Overlay Toggle (Gartley · Bat · Shark · AB=CD)
+    const btnHarm = document.getElementById('btnToggleHarmonic');
+    if (btnHarm) {
+      const HARM_KEY = 'gringgo_harmonic_v206';
+      let harmOn = true;
+      try {
+        const sHm = localStorage.getItem(HARM_KEY);
+        if (sHm === '0' || sHm === 'false') harmOn = false;
+      } catch (_) {}
+      const applyHarm = (on) => {
+        harmOn = !!on;
+        if (this.footprint) this.footprint.showHarmonicOverlay = harmOn;
+        btnHarm.classList.toggle('active', harmOn);
+        btnHarm.style.borderColor = harmOn ? '#f472b6' : '#334155';
+        btnHarm.style.color = harmOn ? '#f9a8d4' : '#64748b';
+        btnHarm.style.opacity = harmOn ? '1' : '0.65';
+        try { localStorage.setItem(HARM_KEY, harmOn ? '1' : '0'); } catch (_) {}
+      };
+      applyHarm(harmOn);
+      btnHarm.addEventListener('click', () => {
+        applyHarm(!harmOn);
+        this.showToast(harmOn ? '🦋 Harmonic PRZ XABCD (Gartley·Bat·Shark·AB=CD): ON' : '🦋 Harmonic PRZ Overlay: OFF');
       });
     }
   }
