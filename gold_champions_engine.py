@@ -569,10 +569,11 @@ def evaluate_weekly_breakout_sniper(
     out["h1_atr14"] = round(atr_now, 2)
 
     bo_dir = "NONE"
-    if c_cl > pwh + atr_now * 0.25 and c_cl > e200:
+    # v207.0 Anti-Chasing Shield: only trigger breakout if live price is still within <=1.5x ATR of PWH/PWL
+    if c_cl > pwh + atr_now * 0.25 and c_cl > e200 and (p - pwh) <= atr_now * 1.5:
         bo_dir = "BUY"
         out["reasons_accepted"].append(f"Lilin H1 tutup pecah PWH (${pwh:.2f}) + di atas EMA200 (${e200:.1f})")
-    elif c_cl < pwl - atr_now * 0.25 and c_cl < e200:
+    elif c_cl < pwl - atr_now * 0.25 and c_cl < e200 and (pwl - p) <= atr_now * 1.5:
         bo_dir = "SELL"
         out["reasons_accepted"].append(f"Lilin H1 tutup pecah PWL (${pwl:.2f}) + di bawah EMA200 (${e200:.1f})")
     else:
