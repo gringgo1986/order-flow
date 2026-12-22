@@ -2723,6 +2723,9 @@ class App {
       this._applyPrecModeButtons();
     }
     const ip = s.institutional_pack_state || null;
+    if (this.footprint && s.ml_smc_knn_state) {
+      this.footprint.mlSmcKnnState = s.ml_smc_knn_state;
+    }
     if (ip) {
       const uMode = this._precUserMode || 'AUTO';
       const modeMap = {
@@ -8574,6 +8577,31 @@ Selamat berdagang dan semoga beroleh profit konsisten!`;
       btnMs.addEventListener('click', () => {
         applyMs(!msOn);
         this.showToast(msOn ? '🏛️ Market Structure Visual (HH/HL/BOS/CHOCH/EQ): ON' : '🏛️ Market Structure Visual: OFF');
+      });
+    }
+
+    // v205.0: 1-Click ML-SMC KNN Overlay Toggle (+CHoCH/-CHoCH 80%/100%★ & TP1/TP2/TP3 Box)
+    const btnMl = document.getElementById('btnToggleMlSmc');
+    if (btnMl) {
+      const ML_KEY = 'gringgo_ml_smc_v205';
+      let mlOn = true;
+      try {
+        const sMl = localStorage.getItem(ML_KEY);
+        if (sMl === '0' || sMl === 'false') mlOn = false;
+      } catch (_) {}
+      const applyMl = (on) => {
+        mlOn = !!on;
+        if (this.footprint) this.footprint.showMlSmcOverlay = mlOn;
+        btnMl.classList.toggle('active', mlOn);
+        btnMl.style.borderColor = mlOn ? '#22d3ee' : '#334155';
+        btnMl.style.color = mlOn ? '#67e8f9' : '#64748b';
+        btnMl.style.opacity = mlOn ? '1' : '0.65';
+        try { localStorage.setItem(ML_KEY, mlOn ? '1' : '0'); } catch (_) {}
+      };
+      applyMl(mlOn);
+      btnMl.addEventListener('click', () => {
+        applyMl(!mlOn);
+        this.showToast(mlOn ? '🤖 ML-SMC KNN (+CHoCH 80%·100%★ & Kotak TP): ON' : '🤖 ML-SMC KNN Overlay: OFF');
       });
     }
   }
