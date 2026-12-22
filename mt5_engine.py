@@ -9092,6 +9092,81 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4za. v205.0: ML-SMC KNN ENGINE (K=5 OVER REAL CHoCH HISTORY • M15 <=80p / M30 <=150p)
+        try:
+            self.ml_smc_knn_state = gold_champ_eng.evaluate_ml_smc_knn(
+                m15_closed=m15_closed,
+                m30_closed=m30_closed,
+                h1_closed=h1_closed,
+                m5_closed=m5_closed,
+                live_price=p,
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                utc_ts=now,
+            )
+            ms = self.ml_smc_knn_state or {}
+            ms_sig = str(ms.get("signal", "NONE") or "NONE").upper()
+            ms_zk = str(ms.get("zone_key", "") or "")
+            ms_ent = round(float(ms.get("entry", p) or p), 2)
+            ms_sl = round(float(ms.get("sl", 0.0) or 0.0), 2)
+            ms_tp1 = round(float(ms.get("tp1", 0.0) or 0.0), 2)
+            ms_tp2 = round(float(ms.get("tp2", 0.0) or 0.0), 2)
+            ms_tp3 = round(float(ms.get("tp3", 0.0) or 0.0), 2)
+            ms_is_swing = bool(ms.get("is_swing", False))
+            ms_max_sl = 155.0 if ms_is_swing else 85.0
+            ms_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("mlsmc_") or str(s.get("module_tier", "")).upper() == "ML_SMC_KNN"]
+            last_ms_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in ms_hist] + [float(getattr(self, "_last_mlsmc_ts", 0.0) or 0.0)])
+            last_ms_zk = str(getattr(self, "_last_mlsmc_zk", "") or "")
+            ms_sl_pips = round(abs(ms_ent - ms_sl) * 10.0, 1) if (ms_ent > 100.0 and ms_sl > 100.0) else 999.0
+            if inst_ctrl.is_scanner_enabled("ml_smc_knn") and ms_sig in ("BUY", "SELL") and ms_sl > 100.0 and ms_tp2 > 100.0 and ms_sl_pips <= ms_max_sl and ms_zk and (ms_zk != last_ms_zk) and (now - last_ms_ts >= 3600.0):
+                has_open_ms = any((not s.get("is_closed")) for s in ms_hist)
+                if not has_open_ms:
+                    self._last_mlsmc_zk = ms_zk
+                    self._last_mlsmc_ts = now
+                    ms_risk = max(2.0, abs(ms_ent - ms_sl))
+                    ms_sc = int(ms.get("score", 90) or 90)
+                    ms_s = 1.0 if ms_sig == "BUY" else -1.0
+                    ms_trig = str(ms.get("trigger_label", "ML-SMC KNN") or "ML-SMC KNN")
+                    ms_of = " ".join(ms.get("of_tags") or [])
+                    ms_tf = str(ms.get("active_tf", "M15") or "M15")
+                    mlsmc_sig = {
+                        "id": f"mlsmc_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🤖 [ML-SMC KNN] {ms_trig} ({ms_sc}/100)",
+                        "trigger": f"{ms_trig} • OF: {ms_of} • SL {int(ms_sl_pips)}p • 60% @ TP1 + BE",
+                        "direction": ms_sig,
+                        "price": ms_ent,
+                        "sl": ms_sl,
+                        "initial_sl": ms_sl,
+                        "sl_pips": ms_sl_pips,
+                        "tp1": ms_tp1,
+                        "tp2": ms_tp2,
+                        "tp3": ms_tp3,
+                        "tp4": round(ms_ent + ms_s * ms_risk * 3.8, 2),
+                        "tp5": round(ms_ent + ms_s * ms_risk * 5.0, 2),
+                        "zone": f"ML-SMC KNN {ms_tf} | {ms_trig}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if ms_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🤖 [ML-SMC {ms_tf} {ms_sig}]",
+                        "module_tier": "ML_SMC_KNN",
+                        "confidence": ms_sc,
+                        "rr_ratio": float(ms.get("rr", 2.0) or 2.0),
+                        "active_strategy_name": f"ML-SMC KNN K=5 ({ms_tf})",
+                        "invalidation_conditions": str(ms.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${ms_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${ms_tp2:.2f} / TP3 ${ms_tp3:.2f}",
+                        "is_swing": ms_is_swing,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(mlsmc_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9572,11 +9647,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10821,6 +10896,7 @@ class OrderFlowEngine:
             "ai_snr_sniper_state": getattr(self, "ai_snr_sniper_state", {}),
             "institutional_pack_state": getattr(self, "institutional_pack_state", {}),
             "smc_crt_fvg_state": getattr(self, "smc_crt_fvg_state", {}),
+            "ml_smc_knn_state": getattr(self, "ml_smc_knn_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
