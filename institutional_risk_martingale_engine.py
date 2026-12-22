@@ -30,6 +30,7 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "marubozu_ob": True,               # Marubozu Displacement + Order Block
     "session_breakouts": True,         # Asian Box · PDH/PDL · ORB 9AM · NY Silver Bullet
     "ma_fractal_vp": True,             # MA Fractal & Volume Profile Escape
+    "ml_smc_knn": True,                # v205.0: ML-SMC KNN (K=5 CHoCH >=80% · M15/M30)
 }
 
 DEFAULT_CONFIG: Dict[str, Any] = {
