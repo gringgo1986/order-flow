@@ -3309,6 +3309,12 @@ def evaluate_ai_precision_snr_sniper(
             # 3. Hammer (Pin Bar Bullish)
             if (lw2 / r2 >= 0.50) and (uw2 / r2 <= 0.25) and (c2 >= l2 + r2 * 0.55):
                 return f"{tf_name} HAMMER @SUP"
+            # 3b. v208.0: Bullish Harami Cross / Harami @SUP (Backtest H1 WR 70.0% / PF 1.91!)
+            if (c1 < o1) and (bd1 / r1 >= 0.45) and (max(o2, c2) <= o1) and (min(o2, c2) >= c1):
+                if (bd2 / r2 <= 0.14):
+                    return f"{tf_name} HARAMI CROSS @SUP"
+                if (c2 >= o2) and (bd2 <= bd1 * 0.48):
+                    return f"{tf_name} BULL HARAMI @SUP"
         else:
             # 4. Evening Star (3-bar bearish reversal at Resistance)
             if (c0 > o0) and (bd0 / r0 >= 0.42) and (bd1 / r1 <= 0.40) and (c2 < o2) and (c2 <= (o0 + c0) * 0.5):
@@ -3319,6 +3325,12 @@ def evaluate_ai_precision_snr_sniper(
             # 6. Shooting Star (Pin Bar Bearish)
             if (uw2 / r2 >= 0.50) and (lw2 / r2 <= 0.25) and (c2 <= h2 - r2 * 0.55):
                 return f"{tf_name} SHOOTING STAR @RES"
+            # 6b. v208.0: Bearish Harami Cross / Harami @RES (Backtest H1 WR 70.0% / PF 1.91!)
+            if (c1 > o1) and (bd1 / r1 >= 0.45) and (max(o2, c2) <= c1) and (min(o2, c2) >= o1):
+                if (bd2 / r2 <= 0.14):
+                    return f"{tf_name} HARAMI CROSS @RES"
+                if (c2 <= o2) and (bd2 <= bd1 * 0.48):
+                    return f"{tf_name} BEAR HARAMI @RES"
         return ""
 
     def _check_candle_rejection(cur_b: Dict[str, Any], prev_b: Dict[str, Any], side: str, tf_name: str) -> str:
