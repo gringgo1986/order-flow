@@ -3026,16 +3026,21 @@ def evaluate_sop_gringgo_mtf(
     m15_ts = int(float(c15.get("time", int(now)) or int(now)))
     out["bar_key"] = f"SOPMTF_{h1_dir}_{m15_ts}" if h1_dir in ("BUY", "SELL") else ""
 
-    if l1_ok and l2_ok and l3_ok and l4_ok and out["score"] >= 95:
+    # v207.2: ADX >= 18.0 trend-strength filter on H1 to block choppy/sideways whipsaws
+    adx_h1 = _adx_series(h1_closed, 14)[-1] if (h1_closed and len(h1_closed) >= 30) else 20.0
+    adx_ok = adx_h1 >= 18.0
+    out["h1_adx14"] = round(adx_h1, 1)
+
+    if l1_ok and l2_ok and l3_ok and l4_ok and adx_ok and out["score"] >= 95:
         out["signal"] = h1_dir
         out["stage"] = f"CONFIRMED_SOP_{h1_dir}"
-        out["hud_summary"] = f"⚡ {h1_dir} SAH ({out['score']}/100 • {' '.join(of_tags)})"
+        out["hud_summary"] = f"⚡ {h1_dir} SAH ({out['score']}/100 • ADX {adx_h1:.0f} • {' '.join(of_tags)})"
     else:
         t1 = "✓" if l1_ok else "✗"
         t2 = "✓" if l2_ok else "✗"
         t3 = "✓" if l3_ok else "✗"
-        out["stage"] = "SOP_READY_WAIT_OF" if (l1_ok and l2_ok and not l3_ok) else "SCANNING"
-        out["hud_summary"] = f"H1{t1} M15{t2} M5-OF{t3} ({of_hits}/3)"
+        out["stage"] = "SOP_CHOP_FILTERED" if (l1_ok and l2_ok and l3_ok and not adx_ok) else ("SOP_READY_WAIT_OF" if (l1_ok and l2_ok and not l3_ok) else "SCANNING")
+        out["hud_summary"] = f"H1{t1} M15{t2} M5-OF{t3} (ADX {adx_h1:.0f})"
     return out
 
 
