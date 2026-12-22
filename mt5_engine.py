@@ -9167,6 +9167,82 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4zb. v206.0: HARMONIC PRZ SNIPER (ZERO-REPAINT GARTLEY · BAT · SHARK · AB=CD • M15 <=80p / H1 <=150p)
+        try:
+            self.harmonic_prz_state = gold_champ_eng.evaluate_harmonic_prz_sniper(
+                m15_closed=m15_closed,
+                h1_closed=h1_closed,
+                m5_closed=m5_closed,
+                snr_valid_zones=(self.sessions_data or {}).get("valid_htf_snr", []),
+                live_price=p,
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                utc_ts=now,
+            )
+            hm = self.harmonic_prz_state or {}
+            hm_sig = str(hm.get("signal", "NONE") or "NONE").upper()
+            hm_zk = str(hm.get("zone_key", "") or "")
+            hm_ent = round(float(hm.get("entry", p) or p), 2)
+            hm_sl = round(float(hm.get("sl", 0.0) or 0.0), 2)
+            hm_tp1 = round(float(hm.get("tp1", 0.0) or 0.0), 2)
+            hm_tp2 = round(float(hm.get("tp2", 0.0) or 0.0), 2)
+            hm_tp3 = round(float(hm.get("tp3", 0.0) or 0.0), 2)
+            hm_is_swing = bool(hm.get("is_swing", False))
+            hm_max_sl = 155.0 if hm_is_swing else 85.0
+            hm_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("harm_") or str(s.get("module_tier", "")).upper() == "HARMONIC_PRZ_SNIPER"]
+            last_hm_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in hm_hist] + [float(getattr(self, "_last_harm_ts", 0.0) or 0.0)])
+            last_hm_zk = str(getattr(self, "_last_harm_zk", "") or "")
+            hm_sl_pips = round(abs(hm_ent - hm_sl) * 10.0, 1) if (hm_ent > 100.0 and hm_sl > 100.0) else 999.0
+            if inst_ctrl.is_scanner_enabled("harmonic_prz") and hm_sig in ("BUY", "SELL") and hm_sl > 100.0 and hm_tp2 > 100.0 and hm_sl_pips <= hm_max_sl and hm_zk and (hm_zk != last_hm_zk) and (now - last_hm_ts >= 3600.0):
+                has_open_hm = any((not s.get("is_closed")) for s in hm_hist)
+                if not has_open_hm:
+                    self._last_harm_zk = hm_zk
+                    self._last_harm_ts = now
+                    hm_risk = max(2.0, abs(hm_ent - hm_sl))
+                    hm_sc = int(hm.get("score", 90) or 90)
+                    hm_s = 1.0 if hm_sig == "BUY" else -1.0
+                    hm_trig = str(hm.get("trigger_label", "HARMONIC PRZ") or "HARMONIC PRZ")
+                    hm_of = " ".join(hm.get("of_tags") or [])
+                    hm_tf = str(hm.get("active_tf", "M15") or "M15")
+                    hm_pat = str(hm.get("pattern_name", "Harmonic") or "Harmonic")
+                    harm_sig = {
+                        "id": f"harm_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🦋 [HARMONIC PRZ] {hm_trig} ({hm_sc}/100)",
+                        "trigger": f"{hm_trig} • OF: {hm_of} • SL {int(hm_sl_pips)}p • 60% @ TP1 + BE",
+                        "direction": hm_sig,
+                        "price": hm_ent,
+                        "sl": hm_sl,
+                        "initial_sl": hm_sl,
+                        "sl_pips": hm_sl_pips,
+                        "tp1": hm_tp1,
+                        "tp2": hm_tp2,
+                        "tp3": hm_tp3,
+                        "tp4": round(hm_ent + hm_s * hm_risk * 4.5, 2),
+                        "tp5": round(hm_ent + hm_s * hm_risk * 5.5, 2),
+                        "zone": f"HARMONIC PRZ {hm_tf} | {hm_pat}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if hm_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🦋 [{hm_pat} {hm_tf}]",
+                        "module_tier": "HARMONIC_PRZ_SNIPER",
+                        "confidence": hm_sc,
+                        "rr_ratio": float(hm.get("rr", 2.5) or 2.5),
+                        "active_strategy_name": f"HARMONIC PRZ SNIPER ({hm_pat} • {hm_tf})",
+                        "invalidation_conditions": str(hm.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${hm_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${hm_tp2:.2f} / TP3 ${hm_tp3:.2f}",
+                        "is_swing": hm_is_swing,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(harm_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9647,11 +9723,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10897,6 +10973,7 @@ class OrderFlowEngine:
             "institutional_pack_state": getattr(self, "institutional_pack_state", {}),
             "smc_crt_fvg_state": getattr(self, "smc_crt_fvg_state", {}),
             "ml_smc_knn_state": getattr(self, "ml_smc_knn_state", {}),
+            "harmonic_prz_state": getattr(self, "harmonic_prz_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
