@@ -6052,6 +6052,114 @@ class FootprintRenderer {
         ctx.restore();
       }
 
+      // 6e. v205.0 ML-SMC KNN Overlay (+CHoCH/-CHoCH 80%/100%★ + Dynamic TP1/TP2/TP3 Target Boxes, Toggleable via 🤖 ML-SMC)
+      const mlState = (snapshot && snapshot.ml_smc_knn_state) || this.mlSmcKnnState || null;
+      if (this.showMlSmcOverlay !== false && mlState && mlState.events_by_tf && candles.length >= 6) {
+        const tfKey = (['M30', 'H1', 'H4', 'H8', 'D1'].includes(String(this.activeTimeframe || '').toUpperCase())) ? 'M30' : 'M15';
+        const mlEvents = mlState.events_by_tf[tfKey] || mlState.events_by_tf.M15 || [];
+        const firstT = Number(candles[0].time || 0);
+        const lastT = Number(candles[candles.length - 1].time || 0);
+        const normTs = (t) => (t > 10000000000 ? Math.floor(t / 1000) : Math.floor(t));
+        const fSec = normTs(firstT);
+        const lSec = normTs(lastT) + tfMin * 60;
+
+        ctx.save();
+        for (const ev of mlEvents) {
+          const scPct = Number(ev.score_pct || 0);
+          if (scPct < 60) continue; // Keep chart ultra-clean: skip noisy <60% whipsaws
+          const evSec = normTs(Number(ev.time || 0));
+          if (evSec < fSec || evSec > lSec) continue;
+
+          // Map event timestamp to nearest visible candle index
+          let bestIdx = -1;
+          let bestDiff = Infinity;
+          for (let ci = 0; ci < candles.length; ci++) {
+            const diff = Math.abs(normTs(Number(candles[ci].time || 0)) - evSec);
+            if (diff < bestDiff) {
+              bestDiff = diff;
+              bestIdx = ci;
+            }
+          }
+          if (bestIdx < 0 || bestDiff > Math.max(1800, tfMin * 60 * 3)) continue;
+
+          const isBuy = ev.direction === 'BUY';
+          const ex = idxToX(bestIdx);
+          const cRef = candles[bestIdx];
+          const ey = isBuy ? pToY(cRef.low) + 14 : pToY(cRef.high) - 14;
+          const clampedY = Math.max(mainChartTop + 18, Math.min(mainChartBottom - 16, ey));
+          const isElite = scPct >= 80;
+          const starTxt = scPct >= 100 ? '★' : '';
+          const tagTxt = `${isBuy ? '▲ +CHoCH' : '▼ -CHoCH'} ${scPct}%${starTxt}`;
+
+          // Label pill
+          ctx.font = isElite ? 'bold 9px JetBrains Mono, monospace' : 'bold 8px JetBrains Mono, monospace';
+          const tw = ctx.measureText(tagTxt).width + 10;
+          ctx.fillStyle = isElite
+            ? (isBuy ? 'rgba(14, 116, 144, 0.90)' : 'rgba(126, 34, 206, 0.90)')
+            : 'rgba(15, 23, 42, 0.78)';
+          ctx.fillRect(ex - tw / 2, clampedY - 7, tw, 14);
+          ctx.strokeStyle = isElite ? (isBuy ? '#22d3ee' : '#e879f9') : 'rgba(148, 163, 184, 0.45)';
+          ctx.lineWidth = isElite ? 1.1 : 0.7;
+          ctx.strokeRect(ex - tw / 2, clampedY - 7, tw, 14);
+          ctx.fillStyle = scPct >= 100 ? '#fde047' : (isElite ? '#f8fafc' : '#cbd5e1');
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(tagTxt, ex, clampedY);
+
+          // Draw dynamic TP1/TP2/TP3 vertical box ONLY for >=80% high-confidence events
+          if (isElite && ev.tp1 && ev.tp3) {
+            const y1 = pToY(Number(ev.tp1));
+            const y2 = pToY(Number(ev.tp2 || ev.tp1));
+            const y3 = pToY(Number(ev.tp3));
+            const boxTop = Math.max(mainChartTop + 6, Math.min(y1, y3));
+            const boxBot = Math.min(mainChartBottom - 6, Math.max(y1, y3));
+            if (boxBot - boxTop >= 8) {
+              const bx = ex - 11;
+              const bw = 22;
+              ctx.fillStyle = isBuy ? 'rgba(34, 211, 238, 0.11)' : 'rgba(244, 63, 94, 0.11)';
+              ctx.fillRect(bx, boxTop, bw, boxBot - boxTop);
+              ctx.strokeStyle = isBuy ? 'rgba(56, 189, 248, 0.65)' : 'rgba(251, 113, 133, 0.65)';
+              ctx.lineWidth = 0.9;
+              ctx.strokeRect(bx, boxTop, bw, boxBot - boxTop);
+              ctx.font = 'bold 7.5px JetBrains Mono, monospace';
+              ctx.fillStyle = isBuy ? '#67e8f9' : '#fda4af';
+              ctx.textAlign = 'center';
+              ctx.fillText('TP1', ex, Math.max(boxTop + 5, Math.min(boxBot - 5, y1)));
+              if (boxBot - boxTop >= 22) {
+                ctx.fillText('TP2', ex, Math.max(boxTop + 5, Math.min(boxBot - 5, y2)));
+              }
+              if (boxBot - boxTop >= 32) {
+                ctx.fillText('TP3', ex, Math.max(boxTop + 5, Math.min(boxBot - 5, y3)));
+              }
+            }
+          }
+        }
+
+        // Sleek compact ML-SMC KNN Mini-HUD (bottom-right of main chart)
+        const hudW = 148;
+        const hudH = 42;
+        const hx = chartW - hudW - 8;
+        const hy = mainChartBottom - hudH - 8;
+        if (hx > 120 && hy > mainChartTop + 30) {
+          const isBullB = String(mlState.bias || '').toUpperCase() === 'BULLISH';
+          ctx.fillStyle = 'rgba(7, 11, 22, 0.86)';
+          ctx.fillRect(hx, hy, hudW, hudH);
+          ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(hx, hy, hudW, hudH);
+          ctx.font = 'bold 8.5px JetBrains Mono, monospace';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillStyle = '#67e8f9';
+          ctx.fillText(`🤖 ML-SMC KNN (${tfKey})`, hx + 6, hy + 5);
+          ctx.fillStyle = isBullB ? '#34d399' : '#fb7185';
+          ctx.fillText(`${isBullB ? '▲' : '▼'} ${mlState.bias || 'NEUTRAL'}`, hx + 6, hy + 17);
+          ctx.fillStyle = '#94a3b8';
+          ctx.fillText(`DB:${mlState.db_records || 0} • K=5 • Δ:${Number(mlState.vol_delta || 0).toFixed(2)}`, hx + 6, hy + 29);
+        }
+        ctx.restore();
+      }
+
       // User manual drawings (if any)
       if (typeof this._drawUserDrawings === 'function') {
         this._drawUserDrawings(ctx, chartW, mainChartH);
