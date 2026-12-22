@@ -200,7 +200,8 @@ def evaluate_cta_squeeze_breakout(
     out["score"] = min(100, score)
 
     # Adaptive H1 ATR Risk Plan (v162.0 Cashflow High-WR: 2.0x ATR SL, 60% Bank @ TP1 +1.0R + BE +8p, 40% Runner @ TP3 3.2R!)
-    sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
+    # v204.3: Hard Swing SL cap <=150 pips ($15.00) to prevent oversized single-trade drawdowns
+    sl_d = min(15.0, max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0)))
     if bo_dir == "BUY":
         sl = round(p - sl_d, 2)
         tp1 = round(p + sl_d * 1.0, 2)
@@ -608,7 +609,8 @@ def evaluate_weekly_breakout_sniper(
     score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
     out["score"] = min(100, score)
 
-    sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
+    # v204.3: Hard Swing SL cap <=150 pips ($15.00) to prevent oversized single-trade drawdowns
+    sl_d = min(15.0, max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0)))
     if bo_dir == "BUY":
         sl = round(p - sl_d, 2)
         tp1 = round(p + sl_d * 1.0, 2)
@@ -798,7 +800,8 @@ def evaluate_pdh_pdl_breakout(
     score = 75 + (20 if of_ok else 0) + (5 if news_ok else 0)
     out["score"] = min(100, score)
 
-    sl_d = max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0))
+    # v204.3: Hard Swing SL cap <=150 pips ($15.00) to prevent oversized single-trade drawdowns
+    sl_d = min(15.0, max(atr_now * 1.5, min(atr_now * 3.0, atr_now * 2.0)))
     if bo_dir == "BUY":
         sl = round(p - sl_d, 2)
         tp1 = round(p + sl_d * 1.0, 2)
@@ -1037,14 +1040,16 @@ def evaluate_asian_box_breakout(
 
     box_mid = (ah + al) / 2.0
     if bo_dir == "BUY":
-        sl_d = max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, p - box_mid)))
+        # v204.3: Hard SL cap <=150 pips ($15.00)
+        sl_d = min(15.0, max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, p - box_mid))))
         sl = round(p - sl_d, 2)
         tp1 = round(p + sl_d * 1.0, 2)
         tp2 = round(p + sl_d * 2.0, 2)
         tp3 = round(p + sl_d * 2.5, 2)
         inv = f"Batal jika lilin M30 tutup semula di bawah pertengahan Kotak Asia (${box_mid:.2f}) atau SL ${sl:.2f}"
     else:
-        sl_d = max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, box_mid - p)))
+        # v204.3: Hard SL cap <=150 pips ($15.00)
+        sl_d = min(15.0, max(atr_h1 * 1.1, min(atr_h1 * 2.5, max(0.5, box_mid - p))))
         sl = round(p + sl_d, 2)
         tp1 = round(p - sl_d * 1.0, 2)
         tp2 = round(p - sl_d * 2.0, 2)
@@ -3033,6 +3038,37 @@ def evaluate_sop_gringgo_mtf(
     return out
 
 
+def _check_h1_counter_and_m5_choch(
+    h1_closed: Optional[List[Dict[str, Any]]],
+    m5_closed: Optional[List[Dict[str, Any]]],
+    sig_dir: str,
+) -> tuple[bool, bool]:
+    """v204.3: Detect whether sig_dir is counter-trend vs strong H1, and whether M5 has confirmed CHOCH."""
+    is_counter_h1 = False
+    if h1_closed and len(h1_closed) >= 25:
+        h1_c = [float(b["close"]) for b in h1_closed]
+        e20_h1 = _ema_series(h1_c, 20)[-1]
+        e50_h1 = _ema_series(h1_c, min(50, len(h1_c)))[-1]
+        h1_bull_strong = (h1_c[-1] > e20_h1 and e20_h1 > e50_h1 + 0.5) or (h1_c[-1] > e20_h1 + 3.0 and h1_c[-1] > h1_c[-2])
+        h1_bear_strong = (h1_c[-1] < e20_h1 and e20_h1 < e50_h1 - 0.5) or (h1_c[-1] < e20_h1 - 3.0 and h1_c[-1] < h1_c[-2])
+        is_counter_h1 = (sig_dir == "BUY" and h1_bear_strong) or (sig_dir == "SELL" and h1_bull_strong)
+
+    m5_choch_ok = False
+    if m5_closed and len(m5_closed) >= 6:
+        last = m5_closed[-1]
+        prev = m5_closed[-5:-1]
+        l_cl = float(last["close"])
+        l_op = float(last["open"])
+        if sig_dir == "BUY":
+            prev_hi = max(float(b["high"]) for b in prev)
+            m5_choch_ok = (l_cl > l_op) and (l_cl > prev_hi)
+        elif sig_dir == "SELL":
+            prev_lo = min(float(b["low"]) for b in prev)
+            m5_choch_ok = (l_cl < l_op) and (l_cl < prev_lo)
+
+    return is_counter_h1, m5_choch_ok
+
+
 # ─── CHAMPION #14 (v182.0): AI PRECISION SNR ZONE SNIPER (H1 · H4 · D1 + DEEP REJECTION WATCH) ───
 
 def evaluate_ai_precision_snr_sniper(
@@ -3380,10 +3416,14 @@ def evaluate_ai_precision_snr_sniper(
         if ask_pct >= 53.0:
             of_tags.append("DOM✓")
 
-    # v194.0: Require >=2/3 Order Flow for H1/H4/D1 6 Japanese candles OR H4/D1 Double-Wick Rejection (3/3 for single-bar M5/M15)
-    of_req = 2 if (is_htf_jp or is_double_wick) else 3
+    # v194.0 + v204.3: Counter-H1 requires full 3/3 Order Flow + confirmed M5 CHOCH (stops catching falling knives!)
+    is_counter_h1, m5_choch_ok = _check_h1_counter_and_m5_choch(h1_closed, m5_closed, sig_dir)
+    of_req = 3 if is_counter_h1 else (2 if (is_htf_jp or is_double_wick) else 3)
     of_ok = len(of_tags) >= of_req
+    counter_h1_ok = (not is_counter_h1) or m5_choch_ok
     out["of_tags"] = of_tags
+    out["is_counter_h1"] = is_counter_h1
+    out["m5_choch_ok"] = m5_choch_ok
 
     # News, Spread & Active Session Gate (v191.0 Bug #3: block dead session 02:00-07:00 MYT)
     np7 = news_protection or {}
@@ -3409,6 +3449,9 @@ def evaluate_ai_precision_snr_sniper(
         out["reasons_accepted"].append(f"Order Flow Zon SAH ({' '.join(of_tags)})")
     else:
         out["reasons_blocked"].append(f"Menunggu ≥2/3 Order Flow sokong pantulan ({' '.join(of_tags) if of_tags else '0/3'})")
+
+    if not counter_h1_ok:
+        out["reasons_blocked"].append(f"Kontra-Trend H1 — menunggu 3/3 OF + M5 CHOCH {sig_dir} sah")
 
     if not risk_ok:
         out["reasons_blocked"].append("News Blackout aktif" if not news_ok else f"Spread tinggi (${sp_val:.2f})")
@@ -3444,14 +3487,17 @@ def evaluate_ai_precision_snr_sniper(
         "cashflow_plan": f"Tutup 50% @ TP1 (${tp1:.2f} / +1.0R) → BE +5p → 50% Runner ke TP2 ${tp2:.2f} / TP3 ${tp3:.2f}",
     })
 
-    if rej_ok and of_ok and risk_ok and out["score"] >= 88:
+    if rej_ok and of_ok and counter_h1_ok and risk_ok and out["score"] >= 88:
         out["signal"] = sig_dir
         out["stage"] = f"CONFIRMED_REJECTION_{sig_dir}"
         out["hud_summary"] = f"⚡ {az['tf']} {sig_dir} ({rej_label.split(' ')[0]} {out['score']})"
         out["detail"] = f"AI SAHKAN {rej_label} di {out['active_zone_label']} + {' '.join(of_tags)} → Signal {sig_dir} keluar"
     else:
         out["stage"] = "IN_ZONE_WATCH"
-        if rej_ok and not of_ok:
+        if rej_ok and not counter_h1_ok:
+            out["hud_summary"] = f"IN {az['tag']} • KONTRA-H1 TUNGGU CHOCH"
+            out["detail"] = f"AI kesan {rej_label} (Kontra-Trend H1) — wajib 3/3 OF + M5 CHOCH {sig_dir} sebelum keluar signal"
+        elif rej_ok and not of_ok:
             out["hud_summary"] = f"IN {az['tag']} • REJ✓ TUNGGU OF"
             out["detail"] = f"AI kesan {rej_label} — sedang tunggu Order Flow ({len(of_tags)}/3 → ≥2/3) sebelum keluar signal {sig_dir}"
         elif rej_ok and not risk_ok:
@@ -3756,23 +3802,18 @@ def evaluate_institutional_smc_wyckoff_pack(
                 of_tags.append("DOM✓")
 
         out["of_tags"] = of_tags
-        # v202.1: H1 Trend Alignment Filter for IFVG & Wyckoff — counter-trend against strong H1 requires full 3/3 Order Flow!
-        h1_bull_strong = False
-        h1_bear_strong = False
-        if h1_closed and len(h1_closed) >= 25:
-            h1_c = [float(b["close"]) for b in h1_closed]
-            e20_h1 = _ema_series(h1_c, 20)[-1]
-            e50_h1 = _ema_series(h1_c, min(50, len(h1_c)))[-1]
-            h1_bull_strong = (h1_c[-1] > e20_h1) and (e20_h1 > e50_h1 + 1.0)
-            h1_bear_strong = (h1_c[-1] < e20_h1) and (e20_h1 < e50_h1 - 1.0)
-        is_counter_h1 = (sig_dir == "BUY" and h1_bear_strong) or (sig_dir == "SELL" and h1_bull_strong)
+        # v202.1 + v204.3: H1 Trend Alignment Filter for BREAKER / IFVG / WYCKOFF — counter-H1 requires 3/3 OF + M5 CHOCH!
+        is_counter_h1, m5_choch_ok = _check_h1_counter_and_m5_choch(h1_closed, m5_closed, sig_dir)
         of_req_inst = 3 if is_counter_h1 else 2
+        counter_h1_ok = (not is_counter_h1) or m5_choch_ok
+        out["is_counter_h1"] = is_counter_h1
+        out["m5_choch_ok"] = m5_choch_ok
 
         session_ok = not (2 <= myt_hour < 7)
         news_ok = not bool((news_protection or {}).get("news_blocked", False))
         spread_ok = float(spread or 0.50) <= 0.85
         div_bonus = 5 if (div_dir == sig_dir) else 0
-        # Require at least 2 institutional confluences OR (Wyckoff Spring/Upthrust + >=2/3 OF; 3/3 if counter-H1!)
+        # Require at least 2 institutional confluences OR (Wyckoff Spring/Upthrust + >=2/3 OF; 3/3 + M5 CHOCH if counter-H1!)
         sc = 55 + (15 if len(trig_parts) >= 2 else 10) + (20 if len(of_tags) >= of_req_inst else (8 if len(of_tags) >= 1 else 0)) + (5 if (session_ok and news_ok and spread_ok) else 0) + div_bonus
         out["score"] = min(100, sc)
         out["direction"] = sig_dir
@@ -3790,7 +3831,7 @@ def evaluate_institutional_smc_wyckoff_pack(
             tp1, tp2, tp3 = round(p - sl_d * 1.0, 2), round(p - sl_d * 2.0, 2), round(p - sl_d * 3.0, 2)
 
         out.update({"entry": p, "sl": sl, "sl_pips": round(sl_d * 10.0, 1), "tp1": tp1, "tp2": tp2, "tp3": tp3, "rr": 2.0})
-        if len(of_tags) >= of_req_inst and session_ok and news_ok and spread_ok and out["score"] >= 88:
+        if len(of_tags) >= of_req_inst and counter_h1_ok and session_ok and news_ok and spread_ok and out["score"] >= 88:
             out["signal"] = sig_dir
     return out
 
