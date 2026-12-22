@@ -5717,6 +5717,12 @@ class FootprintRenderer {
           // 11. Dark Cloud Cover (v203.2)
           } else if (b1.close > b1.open && (bd1 / r1 >= 0.45) && b2.close < b2.open && b2.open >= b1.close - 0.25 && b2.close < (b1.open + b1.close) * 0.5 && b2.close > b1.open) {
             patName = 'DARK CLOUD'; isBullPat = false;
+          // 12. Bullish Harami / Harami Cross (v208.0 — Backtest H1 WR 70.0% / PF 1.91)
+          } else if (b1.close < b1.open && (bd1 / r1 >= 0.45) && Math.max(b2.open, b2.close) <= b1.open && Math.min(b2.open, b2.close) >= b1.close && ((bd2 / r2 <= 0.14) || (b2.close >= b2.open && bd2 <= bd1 * 0.48))) {
+            patName = (bd2 / r2 <= 0.14) ? 'HARAMI X' : 'HARAMI'; isBullPat = true;
+          // 13. Bearish Harami / Harami Cross (v208.0 — Backtest H1 WR 70.0% / PF 1.91)
+          } else if (b1.close > b1.open && (bd1 / r1 >= 0.45) && Math.max(b2.open, b2.close) <= b1.close && Math.min(b2.open, b2.close) >= b1.open && ((bd2 / r2 <= 0.14) || (b2.close <= b2.open && bd2 <= bd1 * 0.48))) {
+            patName = (bd2 / r2 <= 0.14) ? 'HARAMI X' : 'HARAMI'; isBullPat = false;
           }
 
           if (patName) {
