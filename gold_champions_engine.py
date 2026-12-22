@@ -4420,3 +4420,340 @@ def evaluate_ml_smc_knn(
     else:
         out["stage"] = "MLSMC_WATCH"
     return out
+
+
+# ─── v206.0: HARMONIC PRZ SNIPER (ZERO-REPAINT GARTLEY · BAT · SHARK · AB=CD • M15 & H1) ───
+
+def _extract_alternating_pivots(bars: List[Dict[str, Any]], rad: int = 3) -> List[Dict[str, Any]]:
+    """Strictly causal alternating swing highs/lows from closed bars (zero-repaint)."""
+    n = len(bars)
+    if n < rad * 2 + 5:
+        return []
+    raw: List[Dict[str, Any]] = []
+    for i in range(rad, n - rad):
+        hi = float(bars[i]["high"])
+        lo = float(bars[i]["low"])
+        is_h = all(float(bars[i - j]["high"]) <= hi and float(bars[i + j]["high"]) < hi for j in range(1, rad + 1))
+        is_l = all(float(bars[i - j]["low"]) >= lo and float(bars[i + j]["low"]) > lo for j in range(1, rad + 1))
+        bt = int(float(bars[i].get("time", 0) or 0))
+        if bt > 10_000_000_000:
+            bt //= 1000
+        if is_h:
+            raw.append({"idx": i, "time": bt, "price": round(hi, 2), "type": "H"})
+        elif is_l:
+            raw.append({"idx": i, "time": bt, "price": round(lo, 2), "type": "L"})
+
+    # Enforce strict alternation H <-> L keeping extremes
+    alt: List[Dict[str, Any]] = []
+    for pv in raw:
+        if not alt:
+            alt.append(pv)
+        elif alt[-1]["type"] == pv["type"]:
+            if (pv["type"] == "H" and pv["price"] > alt[-1]["price"]) or (pv["type"] == "L" and pv["price"] < alt[-1]["price"]):
+                alt[-1] = pv
+        else:
+            alt.append(pv)
+    return alt
+
+
+def _classify_xabcd(x_p: float, a_p: float, b_p: float, c_p: float, d_p: float, is_bull: bool) -> Optional[Tuple[str, float]]:
+    """Classify 4 institutional XAUUSD harmonic patterns: Gartley, Bat, Shark, AB=CD. Returns (name, quality_score)."""
+    xa = abs(a_p - x_p)
+    ab = abs(b_p - a_p)
+    bc = abs(c_p - b_p)
+    cd = abs(d_p - c_p)
+    if xa < 1.5 or ab < 1.0 or bc < 0.8 or cd < 1.0:
+        return None
+
+    # Validate directional geometry
+    if is_bull:
+        # Bullish XABCD: X(L) -> A(H) -> B(L) -> C(H) -> D(L)
+        if not (a_p > x_p and b_p < a_p and c_p > b_p and d_p < c_p):
+            return None
+        xd_ret = (a_p - d_p) / xa
+    else:
+        # Bearish XABCD: X(H) -> A(L) -> B(H) -> C(L) -> D(H)
+        if not (a_p < x_p and b_p > a_p and c_p < b_p and d_p > c_p):
+            return None
+        xd_ret = (d_p - a_p) / xa
+
+    xb_ret = ab / xa
+    ac_ret = bc / ab
+    cd_ab = cd / ab
+
+    # 1. Gartley (ideal XB 0.618, XD 0.786)
+    if (0.56 <= xb_ret <= 0.67) and (0.382 <= ac_ret <= 0.886) and (0.74 <= xd_ret <= 0.83):
+        err = abs(xb_ret - 0.618) + abs(xd_ret - 0.786)
+        return ("Gartley", round(max(70.0, 98.0 - err * 90.0), 1))
+
+    # 2. Bat (ideal XB 0.50, XD 0.886)
+    if (0.382 <= xb_ret <= 0.55) and (0.382 <= ac_ret <= 0.886) and (0.84 <= xd_ret <= 0.93):
+        err = abs(xb_ret - 0.50) + abs(xd_ret - 0.886)
+        return ("Bat", round(max(70.0, 98.0 - err * 90.0), 1))
+
+    # 3. Shark (C extends beyond A: AC 1.13-1.618, XD 0.86-1.18)
+    if (1.10 <= ac_ret <= 1.65) and (0.85 <= xd_ret <= 1.18):
+        err = min(abs(xd_ret - 0.886), abs(xd_ret - 1.13))
+        return ("Shark", round(max(70.0, 96.0 - err * 80.0), 1))
+
+    # 4. AB=CD (BC 0.382-0.886, CD/AB 0.92-1.32)
+    if (0.382 <= ac_ret <= 0.886) and (0.92 <= cd_ab <= 1.32):
+        err = min(abs(cd_ab - 1.00), abs(cd_ab - 1.272))
+        return ("AB=CD", round(max(68.0, 94.0 - err * 70.0), 1))
+
+    return None
+
+
+def _scan_harmonic_tf(bars: List[Dict[str, Any]], tf_label: str) -> Dict[str, Any]:
+    """Scan closed bars for zero-repaint Harmonic XABCD patterns + check latest closed bar for live PRZ."""
+    out: Dict[str, Any] = {"tf": tf_label, "patterns": [], "active_prz": None}
+    if not bars or len(bars) < 45:
+        return out
+
+    src = bars[-260:]
+    pivs = _extract_alternating_pivots(src, rad=3)
+    if len(pivs) < 4:
+        return out
+
+    found: List[Dict[str, Any]] = []
+    # Historical completed 5-point patterns (strictly closed pivots X-A-B-C-D)
+    for i in range(4, len(pivs)):
+        X, A, B, C, D = pivs[i - 4], pivs[i - 3], pivs[i - 2], pivs[i - 1], pivs[i]
+        is_bull = (X["type"] == "L" and D["type"] == "L")
+        is_bear = (X["type"] == "H" and D["type"] == "H")
+        if not (is_bull or is_bear):
+            continue
+        cls = _classify_xabcd(X["price"], A["price"], B["price"], C["price"], D["price"], is_bull)
+        if cls:
+            pname, qual = cls
+            found.append({
+                "tf": tf_label,
+                "name": f"{'Bull' if is_bull else 'Bear'} {pname}",
+                "pattern_base": pname,
+                "direction": "BUY" if is_bull else "SELL",
+                "quality": qual,
+                "X": {"time": X["time"], "price": X["price"]},
+                "A": {"time": A["time"], "price": A["price"]},
+                "B": {"time": B["time"], "price": B["price"]},
+                "C": {"time": C["time"], "price": C["price"]},
+                "D": {"time": D["time"], "price": D["price"]},
+                "d_idx": D["idx"],
+                "bars_ago": (len(src) - 1) - D["idx"],
+            })
+
+    # Also check if latest closed bar completes a fresh PRZ D right after the last 4 pivots (X, A, B, C)
+    if len(pivs) >= 4:
+        X, A, B, C = pivs[-4], pivs[-3], pivs[-2], pivs[-1]
+        last_b = src[-1]
+        lt = int(float(last_b.get("time", 0) or 0))
+        if lt > 10_000_000_000:
+            lt //= 1000
+        if C["idx"] < len(src) - 2:
+            is_bull = (X["type"] == "L" and C["type"] == "H")
+            is_bear = (X["type"] == "H" and C["type"] == "L")
+            if is_bull or is_bear:
+                d_p = round(float(last_b["low"]) if is_bull else float(last_b["high"]), 2)
+                cls = _classify_xabcd(X["price"], A["price"], B["price"], C["price"], d_p, is_bull)
+                if cls:
+                    pname, qual = cls
+                    # Rejection close check on latest closed bar
+                    op, cl, hi, lo = float(last_b["open"]), float(last_b["close"]), float(last_b["high"]), float(last_b["low"])
+                    rng = max(0.01, hi - lo)
+                    rej_ok = ((cl > op) or ((min(op, cl) - lo) / rng >= 0.42)) if is_bull else ((cl < op) or ((hi - max(op, cl)) / rng >= 0.42))
+                    if rej_ok:
+                        cand = {
+                            "tf": tf_label,
+                            "name": f"{'Bull' if is_bull else 'Bear'} {pname}",
+                            "pattern_base": pname,
+                            "direction": "BUY" if is_bull else "SELL",
+                            "quality": qual,
+                            "X": {"time": X["time"], "price": X["price"]},
+                            "A": {"time": A["time"], "price": A["price"]},
+                            "B": {"time": B["time"], "price": B["price"]},
+                            "C": {"time": C["time"], "price": C["price"]},
+                            "D": {"time": lt, "price": d_p},
+                            "d_idx": len(src) - 1,
+                            "bars_ago": 0,
+                        }
+                        out["active_prz"] = cand
+                        found.append(cand)
+
+    # If no bar-0 active PRZ, accept a confirmed closed pivot D within 4 bars
+    if out["active_prz"] is None and found and found[-1]["bars_ago"] <= 4:
+        out["active_prz"] = found[-1]
+
+    out["patterns"] = [
+        {k: v for k, v in p_it.items() if k not in ("d_idx", "bars_ago")}
+        for p_it in found[-3:]
+    ]
+    return out
+
+
+def evaluate_harmonic_prz_sniper(
+    m15_closed: List[Dict[str, Any]],
+    h1_closed: Optional[List[Dict[str, Any]]] = None,
+    m5_closed: Optional[List[Dict[str, Any]]] = None,
+    snr_valid_zones: Optional[List[Dict[str, Any]]] = None,
+    live_price: float = 0.0,
+    bookmap_intel: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    utc_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v206.0: Zero-Repaint Harmonic PRZ Sniper (Gartley · Bat · Shark · AB=CD on M15 & H1).
+    4 Ironclad Gates:
+      1. Closed-candle PRZ Rejection at Point D (zero forming/repaint entries)
+      2. >=2/3 Order Flow (BM✓ FP✓ DOM✓)
+      3. With-Trend H1 (OR if counter-H1: H4/D1 SNR Zone + 3/3 OF + M5 CHOCH)
+      4. Hard SL Cap <=80p (M15) / <=150p (H1) + News/Spread/Dead-Session Guard.
+    """
+    now = float(utc_ts or time.time())
+    p = round(float(live_price or (m15_closed[-1]["close"] if m15_closed else 0.0)), 2)
+
+    s15 = _scan_harmonic_tf(m15_closed or [], "M15")
+    sh1 = _scan_harmonic_tf(h1_closed or [], "H1")
+
+    out: Dict[str, Any] = {
+        "engine": "HARMONIC_PRZ_SNIPER",
+        "signal": "NONE",
+        "stage": "SCANNING",
+        "active_tf": "M15",
+        "pattern_name": "",
+        "direction": "NONE",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "of_tags": [],
+        "zone_key": "",
+        "trigger_label": "",
+        "invalidation_rule": "",
+        "is_swing": False,
+        "patterns_by_tf": {
+            "M15": s15.get("patterns", []),
+            "H1": sh1.get("patterns", []),
+        },
+        "hud_summary": "🦋 HARMONIC PRZ • SCANNING",
+    }
+
+    cand = s15.get("active_prz") or sh1.get("active_prz")
+    if cand is None:
+        return out
+
+    tf_lbl = cand["tf"]
+    sig_dir = cand["direction"]
+    pname = cand["name"]
+    is_swing = tf_lbl == "H1"
+    d_price = float(cand["D"]["price"])
+    x_price = float(cand["X"]["price"])
+    out["active_tf"] = tf_lbl
+    out["pattern_name"] = pname
+    out["direction"] = sig_dir
+    out["is_swing"] = is_swing
+    out["zone_key"] = f"HARM_{tf_lbl}_{cand['pattern_base']}_{sig_dir}_{cand['D']['time']}"
+
+    # Price must still be near PRZ D (avoid chasing if already moved >$6 away)
+    if abs(p - d_price) > (9.0 if is_swing else 6.0):
+        out["stage"] = "PRZ_PASSED"
+        return out
+
+    # Order Flow Confirmation
+    bm = bookmap_intel or {}
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    bid_oz = float(bm.get("dom_bid_oz", 0.0) or 0.0)
+    ask_oz = float(bm.get("dom_ask_oz", 0.0) or 0.0)
+    tot_oz = max(0.01, bid_oz + ask_oz)
+    bid_pct = (bid_oz / tot_oz) * 100.0 if (bid_oz + ask_oz) > 0 else 50.0
+    ask_pct = 100.0 - bid_pct
+    bm_bias = str(bm.get("bias", bm.get("bookmap_bias", "")) or "").upper()
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    m5_d = _bar_delta(m5_closed[-1]) if (m5_closed and len(m5_closed) >= 1) else 0.0
+
+    of_tags: List[str] = []
+    if sig_dir == "BUY":
+        if (bid_oz >= 18.0 and bid_oz > ask_oz) or ("BULL" in bm_bias or "BUY" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d > 0.15) or ("BUY" in ofi_st) or (m5_d > 0.0):
+            of_tags.append("FP✓")
+        if bid_pct >= 53.0:
+            of_tags.append("DOM✓")
+    else:
+        if (ask_oz >= 18.0 and ask_oz > bid_oz) or ("BEAR" in bm_bias or "SELL" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d < -0.15) or ("SELL" in ofi_st) or (m5_d < 0.0):
+            of_tags.append("FP✓")
+        if ask_pct >= 53.0:
+            of_tags.append("DOM✓")
+
+    # Ironclad Gate 3: With-Trend H1 OR (Counter-H1 => H4/D1 SNR Zone + 3/3 OF + M5 CHOCH)
+    is_counter_h1, m5_choch_ok = _check_h1_counter_and_m5_choch(h1_closed, m5_closed, sig_dir)
+    in_htf_snr = False
+    for z in (snr_valid_zones or []):
+        ztf = str(z.get("tf", "") or "").upper()
+        if ztf in ("H4", "H8", "D1"):
+            zp = float(z.get("price", z.get("level", 0.0)) or 0.0)
+            if zp > 100.0 and abs(p - zp) <= 6.5:
+                in_htf_snr = True
+                break
+    of_req = 3 if is_counter_h1 else 2
+    counter_h1_ok = (not is_counter_h1) or (in_htf_snr and m5_choch_ok)
+
+    myt_hour = (datetime.fromtimestamp(now, tz=timezone.utc).hour + 8) % 24
+    session_ok = not (2 <= myt_hour < 7)
+    news_ok = not bool((news_protection or {}).get("news_blocked", False))
+    spread_ok = float(spread or 0.50) <= 0.85
+
+    # Ironclad Gate 4: Hard SL Cap <=80p (M15) / <=150p (H1)
+    max_sl_d = 15.0 if is_swing else 8.0
+    min_sl_d = 3.5 if is_swing else 2.5
+    atr_ref = max(1.2, _atr_series(m15_closed or [], 14)[-1]) if (m15_closed and len(m15_closed) >= 15) else 2.0
+    if sig_dir == "BUY":
+        anchor_low = min(d_price, x_price) if cand["pattern_base"] in ("Gartley", "Bat") else d_price
+        raw_sl = max(atr_ref * 1.2, p - anchor_low + 0.60)
+        sl_d = round(min(max_sl_d, max(min_sl_d, raw_sl)), 2)
+        sl = round(p - sl_d, 2)
+        tp1 = round(p + sl_d * 1.0, 2)
+        tp2 = round(p + sl_d * 2.5, 2)
+        tp3 = round(p + sl_d * 4.0, 2)
+        inv = f"Batal jika {tf_lbl} tutup di bawah PRZ D (${d_price:.2f}) atau SL ${sl:.2f}"
+    else:
+        anchor_hi = max(d_price, x_price) if cand["pattern_base"] in ("Gartley", "Bat") else d_price
+        raw_sl = max(atr_ref * 1.2, anchor_hi - p + 0.60)
+        sl_d = round(min(max_sl_d, max(min_sl_d, raw_sl)), 2)
+        sl = round(p + sl_d, 2)
+        tp1 = round(p - sl_d * 1.0, 2)
+        tp2 = round(p - sl_d * 2.5, 2)
+        tp3 = round(p - sl_d * 4.0, 2)
+        inv = f"Batal jika {tf_lbl} tutup di atas PRZ D (${d_price:.2f}) atau SL ${sl:.2f}"
+
+    score = min(100, 60 + (15 if float(cand.get("quality", 80)) >= 85 else 10) + (20 if len(of_tags) >= of_req else 5) + (5 if (session_ok and news_ok and spread_ok) else 0))
+    out.update({
+        "score": score,
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": 2.5,
+        "of_tags": of_tags,
+        "trigger_label": f"{tf_lbl} {pname} @ PRZ ${d_price:.1f}",
+        "invalidation_rule": inv,
+        "hud_summary": f"🦋 {tf_lbl} {pname} ({' '.join(of_tags) if of_tags else 'WAIT OF'})",
+    })
+
+    if len(of_tags) >= of_req and counter_h1_ok and session_ok and news_ok and spread_ok and score >= 88:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_HARMONIC_{sig_dir}"
+    else:
+        out["stage"] = "HARMONIC_PRZ_WATCH"
+    return out
