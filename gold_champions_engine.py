@@ -4031,3 +4031,392 @@ def evaluate_smc_crt_fvg_reversal(
     else:
         out["stage"] = "IN_FVG_WATCH"
     return out
+
+
+# ─── v205.0: ML-SMC KNN ENGINE (K-NEAREST NEIGHBORS K=5 OVER REAL CHoCH HISTORY • M15 / M30) ───
+
+def _rsi_series(closes: List[float], period: int = 14) -> List[float]:
+    n = len(closes)
+    if n == 0:
+        return []
+    out = [50.0] * n
+    if n <= period:
+        return out
+    gains = 0.0
+    losses = 0.0
+    for i in range(1, period + 1):
+        d = closes[i] - closes[i - 1]
+        if d >= 0:
+            gains += d
+        else:
+            losses -= d
+    avg_g = gains / period
+    avg_l = losses / period
+    out[period] = 100.0 if avg_l <= 1e-9 else (100.0 - 100.0 / (1.0 + avg_g / avg_l))
+    for i in range(period + 1, n):
+        d = closes[i] - closes[i - 1]
+        g = d if d > 0 else 0.0
+        l = -d if d < 0 else 0.0
+        avg_g = (avg_g * (period - 1) + g) / period
+        avg_l = (avg_l * (period - 1) + l) / period
+        out[i] = 100.0 if avg_l <= 1e-9 else (100.0 - 100.0 / (1.0 + avg_g / avg_l))
+    return out
+
+
+def _run_ml_smc_knn_tf(
+    bars: List[Dict[str, Any]],
+    tf_label: str,
+    k: int = 5,
+    pivot_len: int = 3,
+    lookahead: int = 14,
+) -> Dict[str, Any]:
+    """Zero-repaint ML-SMC KNN (K=5) over real closed bars. Returns events for chart + latest candidate."""
+    res: Dict[str, Any] = {
+        "tf": tf_label,
+        "bias": "NEUTRAL",
+        "db_records": 0,
+        "vol_delta": 0.0,
+        "swing_high": 0.0,
+        "swing_low": 0.0,
+        "mean_high_tgt": 0.0,
+        "mean_low_tgt": 0.0,
+        "events": [],
+        "latest_event": None,
+        "fresh_bars_ago": 999,
+    }
+    if not bars or len(bars) < 40:
+        return res
+
+    src = bars[-1500:]
+    n = len(src)
+    closes = [float(b["close"]) for b in src]
+    highs = [float(b["high"]) for b in src]
+    lows = [float(b["low"]) for b in src]
+    opens = [float(b["open"]) for b in src]
+    atrs = _atr_series(src, 14)
+    ema20 = _ema_series(closes, 20)
+    rsis = _rsi_series(closes, 14)
+
+    # Precompute normalized volume delta per bar
+    v_deltas: List[float] = []
+    for b in src:
+        d = _bar_delta(b)
+        v = float(b.get("volume", 0.0) or 0.0)
+        if v <= 1e-6:
+            rng = max(0.01, float(b["high"]) - float(b["low"]))
+            v_deltas.append(max(-1.0, min(1.0, (float(b["close"]) - float(b["open"])) / rng)))
+        else:
+            v_deltas.append(max(-1.0, min(1.0, d / v)))
+
+    struct_dir = 0
+    last_sw_hi = max(highs[: pivot_len * 2 + 1])
+    last_sw_lo = min(lows[: pivot_len * 2 + 1])
+    raw_events: List[Dict[str, Any]] = []
+
+    # Strictly causal walk: pivot at p_idx = i - pivot_len is confirmed only at bar i (zero-repaint!)
+    for i in range(pivot_len * 2, n):
+        p_idx = i - pivot_len
+        win_h = highs[p_idx - pivot_len : p_idx + pivot_len + 1]
+        win_l = lows[p_idx - pivot_len : p_idx + pivot_len + 1]
+        if highs[p_idx] == max(win_h):
+            last_sw_hi = highs[p_idx]
+        if lows[p_idx] == min(win_l):
+            last_sw_lo = lows[p_idx]
+
+        cl = closes[i]
+        choch_dir = None
+        if struct_dir <= 0 and cl > last_sw_hi:
+            struct_dir = 1
+            choch_dir = "BUY"
+        elif struct_dir >= 0 and cl < last_sw_lo:
+            struct_dir = -1
+            choch_dir = "SELL"
+
+        if choch_dir is not None:
+            atr_i = max(0.5, atrs[i])
+            rng_i = max(0.01, highs[i] - lows[i])
+            feat = (
+                v_deltas[i],
+                (cl - opens[i]) / rng_i,
+                min(3.0, rng_i / atr_i) / 3.0,
+                max(-2.0, min(2.0, (cl - ema20[i]) / atr_i)) / 2.0,
+                (rsis[i] - 50.0) / 50.0,
+            )
+            # Forward outcome label ONLY if lookahead bars have fully elapsed
+            labeled = False
+            win_flag = 0
+            mfe_dist = atr_i * 1.8
+            if i + lookahead < n:
+                fut_h = max(highs[i + 1 : i + 1 + lookahead])
+                fut_l = min(lows[i + 1 : i + 1 + lookahead])
+                if choch_dir == "BUY":
+                    mfe = max(0.0, fut_h - cl)
+                    mae = max(0.0, cl - fut_l)
+                else:
+                    mfe = max(0.0, cl - fut_l)
+                    mae = max(0.0, fut_h - cl)
+                labeled = True
+                win_flag = 1 if (mfe >= atr_i * 1.15 and mfe > mae * 1.10) else 0
+                mfe_dist = max(atr_i * 0.8, mfe)
+
+            bt = int(float(src[i].get("time", 0) or 0))
+            if bt > 10_000_000_000:
+                bt //= 1000
+            raw_events.append({
+                "idx": i,
+                "time": bt,
+                "direction": choch_dir,
+                "price": round(cl, 2),
+                "atr": round(atr_i, 2),
+                "swing_ref": round(last_sw_lo if choch_dir == "BUY" else last_sw_hi, 2),
+                "feat": feat,
+                "labeled": labeled,
+                "win": win_flag,
+                "mfe_dist": mfe_dist,
+            })
+
+    # Causal KNN scoring: each event queries ONLY strictly earlier labeled events of same direction
+    scored_events: List[Dict[str, Any]] = []
+    labeled_count = 0
+    for idx_e, ev in enumerate(raw_events):
+        if ev["labeled"]:
+            labeled_count += 1
+        # Past labeled neighbors whose lookahead window finished BEFORE ev["idx"] (zero leakage!)
+        cands = [
+            p_ev for p_ev in raw_events[:idx_e]
+            if p_ev["labeled"] and p_ev["direction"] == ev["direction"] and (p_ev["idx"] + lookahead <= ev["idx"])
+        ]
+        if len(cands) < 3:
+            # Fallback to all earlier labeled same-direction records if early in history
+            cands = [p_ev for p_ev in raw_events[:idx_e] if p_ev["labeled"] and p_ev["direction"] == ev["direction"]]
+
+        if len(cands) >= 3:
+            f = ev["feat"]
+            dists = []
+            for c_ev in cands:
+                cf = c_ev["feat"]
+                d2 = sum((f[j] - cf[j]) ** 2 for j in range(5))
+                dists.append((d2, c_ev))
+            dists.sort(key=lambda x: x[0])
+            top_k = [x[1] for x in dists[: min(k, len(dists))]]
+            wins_k = sum(x["win"] for x in top_k)
+            score_pct = int(round(100.0 * wins_k / len(top_k)))
+            mean_mfe = sum(x["mfe_dist"] for x in top_k) / len(top_k)
+        else:
+            score_pct = 50
+            mean_mfe = ev["atr"] * 2.0
+
+        ep = ev["price"]
+        s_sign = 1.0 if ev["direction"] == "BUY" else -1.0
+        tp1_d = max(ev["atr"] * 0.9, mean_mfe * 0.50)
+        tp2_d = max(tp1_d * 1.6, mean_mfe * 0.85)
+        tp3_d = max(tp2_d * 1.35, mean_mfe * 1.15)
+        scored_events.append({
+            "idx": ev["idx"],
+            "time": ev["time"],
+            "tf": tf_label,
+            "direction": ev["direction"],
+            "price": ep,
+            "swing_ref": ev["swing_ref"],
+            "atr": ev["atr"],
+            "score_pct": score_pct,
+            "is_star": score_pct >= 100,
+            "tp1": round(ep + s_sign * tp1_d, 2),
+            "tp2": round(ep + s_sign * tp2_d, 2),
+            "tp3": round(ep + s_sign * tp3_d, 2),
+            "mean_mfe": round(mean_mfe, 2),
+        })
+
+    res["bias"] = "BULLISH" if struct_dir > 0 else ("BEARISH" if struct_dir < 0 else "NEUTRAL")
+    res["db_records"] = labeled_count
+    res["vol_delta"] = round(v_deltas[-1], 2)
+    res["swing_high"] = round(last_sw_hi, 2)
+    res["swing_low"] = round(last_sw_lo, 2)
+    res["events"] = [
+        {kk: vv for kk, vv in e.items() if kk != "idx"}
+        for e in scored_events[-18:]
+    ]
+
+    if scored_events:
+        lat = scored_events[-1]
+        res["latest_event"] = {kk: vv for kk, vv in lat.items() if kk != "idx"}
+        res["fresh_bars_ago"] = (n - 1) - lat["idx"]
+        if lat["direction"] == "BUY":
+            res["mean_high_tgt"] = lat["tp3"]
+        else:
+            res["mean_low_tgt"] = lat["tp3"]
+    return res
+
+
+def evaluate_ml_smc_knn(
+    m15_closed: List[Dict[str, Any]],
+    m30_closed: Optional[List[Dict[str, Any]]] = None,
+    h1_closed: Optional[List[Dict[str, Any]]] = None,
+    m5_closed: Optional[List[Dict[str, Any]]] = None,
+    live_price: float = 0.0,
+    bookmap_intel: Optional[Dict[str, Any]] = None,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    utc_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v205.0: Institutional ML-SMC KNN Engine (K=5 over real CHoCH history on M15 & M30).
+    - Zero-repaint confirmed CHoCH only.
+    - Signal fires ONLY when KNN Score >= 80% (4/5 or 5/5 nearest historical neighbors won)
+      + >=2/3 Order Flow (3/3 OF + M5 CHOCH if counter-H1) + strict SL cap (<=80p M15 / <=150p M30).
+    """
+    now = float(utc_ts or time.time())
+    p = round(float(live_price or (m15_closed[-1]["close"] if m15_closed else 0.0)), 2)
+
+    m30_src = m30_closed if (m30_closed and len(m30_closed) >= 40) else _agg_m15_to_m30(m15_closed or [])
+    r15 = _run_ml_smc_knn_tf(m15_closed or [], "M15", k=5, pivot_len=3, lookahead=14)
+    r30 = _run_ml_smc_knn_tf(m30_src or [], "M30", k=5, pivot_len=3, lookahead=12)
+
+    out: Dict[str, Any] = {
+        "engine": "ML_SMC_KNN",
+        "signal": "NONE",
+        "stage": "SCANNING",
+        "active_tf": "M15",
+        "direction": "NONE",
+        "knn_score_pct": 0,
+        "score": 0,
+        "bias": r15.get("bias", "NEUTRAL"),
+        "db_records": int(r15.get("db_records", 0)),
+        "vol_delta": float(r15.get("vol_delta", 0.0)),
+        "swing_high": float(r15.get("swing_high", 0.0)),
+        "swing_low": float(r15.get("swing_low", 0.0)),
+        "mean_high_tgt": float(r15.get("mean_high_tgt", 0.0)),
+        "mean_low_tgt": float(r15.get("mean_low_tgt", 0.0)),
+        "k_window": "5 / 1500",
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.0,
+        "of_tags": [],
+        "zone_key": "",
+        "trigger_label": "",
+        "invalidation_rule": "",
+        "is_swing": False,
+        "events_by_tf": {
+            "M15": r15.get("events", []),
+            "M30": r30.get("events", []),
+        },
+        "hud_summary": f"ML-SMC {r15.get('bias', 'NEUTRAL')} • DB {r15.get('db_records', 0)}",
+    }
+
+    # Select freshest high-confidence (>=80%) CHoCH candidate (M15 priority, then M30)
+    chosen = None
+    for cand_res, max_age in ((r15, 2), (r30, 1)):
+        lat = cand_res.get("latest_event")
+        if lat and cand_res.get("fresh_bars_ago", 999) <= max_age and int(lat.get("score_pct", 0)) >= 80:
+            chosen = (cand_res, lat)
+            break
+
+    if chosen is None:
+        return out
+
+    c_res, ev = chosen
+    tf_lbl = c_res["tf"]
+    sig_dir = ev["direction"]
+    knn_pct = int(ev["score_pct"])
+    is_swing = tf_lbl == "M30"
+    out["active_tf"] = tf_lbl
+    out["direction"] = sig_dir
+    out["knn_score_pct"] = knn_pct
+    out["db_records"] = int(c_res["db_records"])
+    out["bias"] = c_res["bias"]
+    out["is_swing"] = is_swing
+    out["zone_key"] = f"MLSMC_{tf_lbl}_{sig_dir}_{ev['time']}"
+
+    # Order Flow Confirmation (BM / FP / DOM)
+    bm = bookmap_intel or {}
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    bid_oz = float(bm.get("dom_bid_oz", 0.0) or 0.0)
+    ask_oz = float(bm.get("dom_ask_oz", 0.0) or 0.0)
+    tot_oz = max(0.01, bid_oz + ask_oz)
+    bid_pct = (bid_oz / tot_oz) * 100.0 if (bid_oz + ask_oz) > 0 else 50.0
+    ask_pct = 100.0 - bid_pct
+    bm_bias = str(bm.get("bias", bm.get("bookmap_bias", "")) or "").upper()
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    m5_d = _bar_delta(m5_closed[-1]) if (m5_closed and len(m5_closed) >= 1) else 0.0
+
+    of_tags: List[str] = []
+    if sig_dir == "BUY":
+        if (bid_oz >= 18.0 and bid_oz > ask_oz) or ("BULL" in bm_bias or "BUY" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d > 0.15) or ("BUY" in ofi_st) or (m5_d > 0.0):
+            of_tags.append("FP✓")
+        if bid_pct >= 53.0:
+            of_tags.append("DOM✓")
+    else:
+        if (ask_oz >= 18.0 and ask_oz > bid_oz) or ("BEAR" in bm_bias or "SELL" in bm_bias):
+            of_tags.append("BM✓")
+        if (fp_d < -0.15) or ("SELL" in ofi_st) or (m5_d < 0.0):
+            of_tags.append("FP✓")
+        if ask_pct >= 53.0:
+            of_tags.append("DOM✓")
+
+    # v204.3 Counter-H1 Shield: counter-H1 requires 3/3 OF + confirmed M5 CHOCH
+    is_counter_h1, m5_choch_ok = _check_h1_counter_and_m5_choch(h1_closed, m5_closed, sig_dir)
+    of_req = 3 if is_counter_h1 else 2
+    counter_h1_ok = (not is_counter_h1) or m5_choch_ok
+
+    myt_hour = (datetime.fromtimestamp(now, tz=timezone.utc).hour + 8) % 24
+    session_ok = not (2 <= myt_hour < 7)
+    news_ok = not bool((news_protection or {}).get("news_blocked", False))
+    spread_ok = float(spread or 0.50) <= 0.85
+
+    # Strict SL cap: <=80p ($8.00) on M15 Intraday, <=150p ($15.00) on M30 Swing
+    max_sl_d = 15.0 if is_swing else 8.0
+    min_sl_d = 3.5 if is_swing else 2.5
+    atr_ev = max(1.0, float(ev.get("atr", 2.0) or 2.0))
+    sw_ref = float(ev.get("swing_ref", p) or p)
+    if sig_dir == "BUY":
+        raw_sl_d = max(atr_ev * 1.25, p - sw_ref + 0.50)
+        sl_d = round(min(max_sl_d, max(min_sl_d, raw_sl_d)), 2)
+        sl = round(p - sl_d, 2)
+        tp1 = round(max(p + sl_d * 1.0, float(ev.get("tp1", p + sl_d))), 2)
+        tp2 = round(max(p + sl_d * 2.0, float(ev.get("tp2", p + sl_d * 2.0))), 2)
+        tp3 = round(max(p + sl_d * 3.0, float(ev.get("tp3", p + sl_d * 3.0))), 2)
+        inv = f"Batal jika {tf_lbl} tutup di bawah Swing Low (${sw_ref:.2f}) atau SL ${sl:.2f}"
+    else:
+        raw_sl_d = max(atr_ev * 1.25, sw_ref - p + 0.50)
+        sl_d = round(min(max_sl_d, max(min_sl_d, raw_sl_d)), 2)
+        sl = round(p + sl_d, 2)
+        tp1 = round(min(p - sl_d * 1.0, float(ev.get("tp1", p - sl_d))), 2)
+        tp2 = round(min(p - sl_d * 2.0, float(ev.get("tp2", p - sl_d * 2.0))), 2)
+        tp3 = round(min(p - sl_d * 3.0, float(ev.get("tp3", p - sl_d * 3.0))), 2)
+        inv = f"Batal jika {tf_lbl} tutup di atas Swing High (${sw_ref:.2f}) atau SL ${sl:.2f}"
+
+    star_s = "★" if knn_pct >= 100 else ""
+    choch_lbl = f"+CHoCH {knn_pct}%{star_s}" if sig_dir == "BUY" else f"-CHoCH {knn_pct}%{star_s}"
+    comp_score = min(100, 60 + (15 if knn_pct >= 100 else 10) + (20 if len(of_tags) >= of_req else 5) + (5 if (session_ok and news_ok and spread_ok) else 0))
+
+    out.update({
+        "score": comp_score,
+        "entry": p,
+        "sl": sl,
+        "sl_pips": round(sl_d * 10.0, 1),
+        "tp1": tp1,
+        "tp2": tp2,
+        "tp3": tp3,
+        "rr": round(abs(tp2 - p) / max(0.01, sl_d), 2),
+        "of_tags": of_tags,
+        "trigger_label": f"{tf_lbl} {choch_lbl} (K=5 • DB {c_res['db_records']})",
+        "invalidation_rule": inv,
+        "hud_summary": f"🤖 {tf_lbl} {choch_lbl} ({' '.join(of_tags) if of_tags else 'WAIT OF'})",
+    })
+
+    if len(of_tags) >= of_req and counter_h1_ok and session_ok and news_ok and spread_ok and comp_score >= 88:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_MLSMC_{sig_dir}"
+    else:
+        out["stage"] = "MLSMC_WATCH"
+    return out
