@@ -9387,6 +9387,7 @@ class OrderFlowEngine:
                 news_protection=getattr(self, "news_protection_state", None),
                 spread=float(self.spread or 0.50),
                 now_ts=now,
+                h4_closed=h4_closed,
             )
             cm = self.cmf20_smart_flow_state or {}
             cm_sig = str(cm.get("signal", "NONE") or "NONE").upper()
@@ -9756,6 +9757,134 @@ class OrderFlowEngine:
                         "invalidation_conditions": str(mf.get("invalidation_rule", "") or ""),
                         "cashflow_mode": True,
                         "cashflow_plan": f"Tutup 60% @ TP1 (${mf_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${mf_tp2:.2f} / TP3 ${mf_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zk. v212.0 SUPER-CHAMPION #23: H4 AD-LINE ACCUMULATION BREAKOUT (2yr +5,297p | WR 63.0% | PF 1.72 | OOS PF 1.58)
+        try:
+            self.ad_line_h4_state = gold_champ_eng.evaluate_ad_line_swing_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            ad4 = self.ad_line_h4_state or {}
+            ad4_sig = str(ad4.get("signal", "NONE") or "NONE").upper()
+            ad4_bk = str(ad4.get("bar_key", "") or "")
+            ad4_ent = round(float(ad4.get("entry", p) or p), 2)
+            ad4_sl = round(float(ad4.get("sl", 0.0) or 0.0), 2)
+            ad4_tp1 = round(float(ad4.get("tp1", 0.0) or 0.0), 2)
+            ad4_tp2 = round(float(ad4.get("tp2", 0.0) or 0.0), 2)
+            ad4_tp3 = round(float(ad4.get("tp3", 0.0) or 0.0), 2)
+            ad4_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("adlineh4_") or str(s.get("module_tier", "")).upper() == "AD_LINE_SWING_H4"]
+            last_ad4_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in ad4_hist] + [float(getattr(self, "_last_adlineh4_ts", 0.0) or 0.0)])
+            last_ad4_bk = str(getattr(self, "_last_adlineh4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("ad_line_swing_h4") and ad4_sig in ("BUY", "SELL") and ad4_sl > 100.0 and ad4_tp2 > 100.0 and ad4_bk and (ad4_bk != last_ad4_bk) and (now - last_ad4_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in ad4_hist):
+                    self._last_adlineh4_bk = ad4_bk
+                    self._last_adlineh4_ts = now
+                    ad4_risk = max(5.0, abs(ad4_ent - ad4_sl))
+                    ad4_sl_p = round(float(ad4.get("sl_pips", ad4_risk * 10.0) or (ad4_risk * 10.0)), 1)
+                    ad4_s = 1.0 if ad4_sig == "BUY" else -1.0
+                    ad4_sc = int(ad4.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"adlineh4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🏦 [AD-LINE ACCUM H4] BREAKOUT {ad4_sig} ({ad4_sc}/100)",
+                        "trigger": f"H4 AD-LINE ACCUMULATION (2YR WR 63.0% • PF 1.72 • OOS 1.58) • SL {int(ad4_sl_p)}p • TP2 2.5R",
+                        "direction": ad4_sig,
+                        "price": ad4_ent,
+                        "sl": ad4_sl,
+                        "initial_sl": ad4_sl,
+                        "sl_pips": ad4_sl_p,
+                        "tp1": ad4_tp1,
+                        "tp2": ad4_tp2,
+                        "tp3": ad4_tp3,
+                        "tp4": round(ad4_ent + ad4_s * ad4_risk * 4.5, 2),
+                        "tp5": round(ad4_ent + ad4_s * ad4_risk * 5.5, 2),
+                        "zone": f"AD-LINE ACCUM H4 | {ad4_sig}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if ad4_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🏦 [H4 ADLINE {ad4_sig}]",
+                        "module_tier": "AD_LINE_SWING_H4",
+                        "confidence": ad4_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 AD-LINE ACCUMULATION SWING",
+                        "invalidation_conditions": str(ad4.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${ad4_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${ad4_tp2:.2f} / TP3 ${ad4_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zl. v212.0 CHAMPION #24: H1 ARMS EASE OF MOVEMENT(14) BREAKOUT (2yr +6,539p | WR 57.1% | OOS PF 1.41)
+        try:
+            self.arms_emv14_state = gold_champ_eng.evaluate_arms_emv14_h1(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            em = self.arms_emv14_state or {}
+            em_sig = str(em.get("signal", "NONE") or "NONE").upper()
+            em_bk = str(em.get("bar_key", "") or "")
+            em_ent = round(float(em.get("entry", p) or p), 2)
+            em_sl = round(float(em.get("sl", 0.0) or 0.0), 2)
+            em_tp1 = round(float(em.get("tp1", 0.0) or 0.0), 2)
+            em_tp2 = round(float(em.get("tp2", 0.0) or 0.0), 2)
+            em_tp3 = round(float(em.get("tp3", 0.0) or 0.0), 2)
+            em_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("emv14_") or str(s.get("module_tier", "")).upper() == "ARMS_EMV14_H1"]
+            last_em_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in em_hist] + [float(getattr(self, "_last_emv14_ts", 0.0) or 0.0)])
+            last_em_bk = str(getattr(self, "_last_emv14_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("arms_emv14_h1") and em_sig in ("BUY", "SELL") and em_sl > 100.0 and em_tp2 > 100.0 and em_bk and (em_bk != last_em_bk) and (now - last_em_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in em_hist):
+                    self._last_emv14_bk = em_bk
+                    self._last_emv14_ts = now
+                    em_risk = max(3.5, abs(em_ent - em_sl))
+                    em_sl_p = round(float(em.get("sl_pips", em_risk * 10.0) or (em_risk * 10.0)), 1)
+                    em_s = 1.0 if em_sig == "BUY" else -1.0
+                    em_sc = int(em.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"emv14_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🌊 [ARMS EMV14 H1] BREAKOUT {em_sig} ({em_sc}/100)",
+                        "trigger": f"ARMS EMV(14) BO (2YR +6,539p • OOS +2,099p PF 1.41) • ADX {em.get('adx14', 20)} • SL {int(em_sl_p)}p",
+                        "direction": em_sig,
+                        "price": em_ent,
+                        "sl": em_sl,
+                        "initial_sl": em_sl,
+                        "sl_pips": em_sl_p,
+                        "tp1": em_tp1,
+                        "tp2": em_tp2,
+                        "tp3": em_tp3,
+                        "tp4": round(em_ent + em_s * em_risk * 4.5, 2),
+                        "tp5": round(em_ent + em_s * em_risk * 5.5, 2),
+                        "zone": f"ARMS EMV14 H1 | ADX {em.get('adx14', 20)}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if em_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🌊 [EMV14 {em_sig}]",
+                        "module_tier": "ARMS_EMV14_H1",
+                        "confidence": em_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 ARMS EASE OF MOVEMENT(14)",
+                        "invalidation_conditions": str(em.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${em_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${em_tp2:.2f} / TP3 ${em_tp3:.2f}",
                         "is_swing": True,
                         "status": "ACTIVE",
                         "_lbl_clean": True,
@@ -10245,11 +10374,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -11504,6 +11633,8 @@ class OrderFlowEngine:
             "cmf20_h4_state": getattr(self, "cmf20_h4_state", {}),
             "elder_force13_state": getattr(self, "elder_force13_state", {}),
             "mfi14_flow_state": getattr(self, "mfi14_flow_state", {}),
+            "ad_line_h4_state": getattr(self, "ad_line_h4_state", {}),
+            "arms_emv14_state": getattr(self, "arms_emv14_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
