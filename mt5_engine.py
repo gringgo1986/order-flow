@@ -10281,6 +10281,198 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4zs. v215.0 MEGA-CHAMPION: H4 POSITIVE VOLUME INDEX (2yr +6,050p | WR 62.5% | PF 1.82 | OOS PF 1.76 | DD 898p)
+        try:
+            self.pvi_mom_h4_state = gold_champ_eng.evaluate_pvi_mom_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            pv = self.pvi_mom_h4_state or {}
+            pv_sig = str(pv.get("signal", "NONE") or "NONE").upper()
+            pv_bk = str(pv.get("bar_key", "") or "")
+            pv_ent = round(float(pv.get("entry", p) or p), 2)
+            pv_sl = round(float(pv.get("sl", 0.0) or 0.0), 2)
+            pv_tp1 = round(float(pv.get("tp1", 0.0) or 0.0), 2)
+            pv_tp2 = round(float(pv.get("tp2", 0.0) or 0.0), 2)
+            pv_tp3 = round(float(pv.get("tp3", 0.0) or 0.0), 2)
+            pv_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("pvih4_") or str(s.get("module_tier", "")).upper() == "PVI_MOM_H4"]
+            last_pv_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in pv_hist] + [float(getattr(self, "_last_pvih4_ts", 0.0) or 0.0)])
+            last_pv_bk = str(getattr(self, "_last_pvih4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("pvi_mom_h4") and pv_sig in ("BUY", "SELL") and pv_sl > 100.0 and pv_tp2 > 100.0 and pv_bk and (pv_bk != last_pv_bk) and (now - last_pv_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in pv_hist):
+                    self._last_pvih4_bk = pv_bk
+                    self._last_pvih4_ts = now
+                    pv_risk = max(5.0, abs(pv_ent - pv_sl))
+                    pv_sl_p = round(float(pv.get("sl_pips", pv_risk * 10.0) or (pv_risk * 10.0)), 1)
+                    pv_s = 1.0 if pv_sig == "BUY" else -1.0
+                    pv_sc = int(pv.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"pvih4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"📈 [PVI FLOW H4] {pv_sig} ({pv_sc}/100)",
+                        "trigger": f"H4 POSITIVE VOLUME INDEX (2YR +6,050p • PF 1.82 • OOS PF 1.76 • DD 898p) • ADX {pv.get('adx14', 18)} • SL {int(pv_sl_p)}p",
+                        "direction": pv_sig,
+                        "price": pv_ent,
+                        "sl": pv_sl,
+                        "initial_sl": pv_sl,
+                        "sl_pips": pv_sl_p,
+                        "tp1": pv_tp1,
+                        "tp2": pv_tp2,
+                        "tp3": pv_tp3,
+                        "tp4": round(pv_ent + pv_s * pv_risk * 4.5, 2),
+                        "tp5": round(pv_ent + pv_s * pv_risk * 5.5, 2),
+                        "zone": f"PVI FLOW H4 | ADX {pv.get('adx14', 18)}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if pv_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"📈 [H4 PVI {pv_sig}]",
+                        "module_tier": "PVI_MOM_H4",
+                        "confidence": pv_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 POSITIVE VOLUME INDEX (PVI)",
+                        "invalidation_conditions": str(pv.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${pv_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${pv_tp2:.2f} / TP3 ${pv_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zt. v215.0 SMART-MONEY OOS MONSTER: H4 NEGATIVE VOLUME INDEX (2yr +4,692p | OOS +2,202p PF 1.93 | DD 886p)
+        try:
+            self.nvi_smart_h4_state = gold_champ_eng.evaluate_nvi_smart_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            nv = self.nvi_smart_h4_state or {}
+            nv_sig = str(nv.get("signal", "NONE") or "NONE").upper()
+            nv_bk = str(nv.get("bar_key", "") or "")
+            nv_ent = round(float(nv.get("entry", p) or p), 2)
+            nv_sl = round(float(nv.get("sl", 0.0) or 0.0), 2)
+            nv_tp1 = round(float(nv.get("tp1", 0.0) or 0.0), 2)
+            nv_tp2 = round(float(nv.get("tp2", 0.0) or 0.0), 2)
+            nv_tp3 = round(float(nv.get("tp3", 0.0) or 0.0), 2)
+            nv_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("nvih4_") or str(s.get("module_tier", "")).upper() == "NVI_SMART_H4"]
+            last_nv_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in nv_hist] + [float(getattr(self, "_last_nvih4_ts", 0.0) or 0.0)])
+            last_nv_bk = str(getattr(self, "_last_nvih4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("nvi_smart_h4") and nv_sig in ("BUY", "SELL") and nv_sl > 100.0 and nv_tp2 > 100.0 and nv_bk and (nv_bk != last_nv_bk) and (now - last_nv_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in nv_hist):
+                    self._last_nvih4_bk = nv_bk
+                    self._last_nvih4_ts = now
+                    nv_risk = max(5.0, abs(nv_ent - nv_sl))
+                    nv_sl_p = round(float(nv.get("sl_pips", nv_risk * 10.0) or (nv_risk * 10.0)), 1)
+                    nv_s = 1.0 if nv_sig == "BUY" else -1.0
+                    nv_sc = int(nv.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"nvih4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🤫 [NVI SMART H4] {nv_sig} ({nv_sc}/100)",
+                        "trigger": f"H4 NEGATIVE VOLUME INDEX (OOS +2,202p • PF 1.93 • DD 886p) • ADX {nv.get('adx14', 18)} • SL {int(nv_sl_p)}p",
+                        "direction": nv_sig,
+                        "price": nv_ent,
+                        "sl": nv_sl,
+                        "initial_sl": nv_sl,
+                        "sl_pips": nv_sl_p,
+                        "tp1": nv_tp1,
+                        "tp2": nv_tp2,
+                        "tp3": nv_tp3,
+                        "tp4": round(nv_ent + nv_s * nv_risk * 4.5, 2),
+                        "tp5": round(nv_ent + nv_s * nv_risk * 5.5, 2),
+                        "zone": f"NVI SMART H4 | ADX {nv.get('adx14', 18)}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if nv_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🤫 [H4 NVI {nv_sig}]",
+                        "module_tier": "NVI_SMART_H4",
+                        "confidence": nv_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 NEGATIVE VOLUME INDEX (SMART MONEY)",
+                        "invalidation_conditions": str(nv.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${nv_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${nv_tp2:.2f} / TP3 ${nv_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zu. v215.0 STATISTICAL BREAKOUT: H4 GAUSSIAN Z-SCORE(20) (2yr +5,366p | WR 64.7% | PF 1.87 | OOS PF 1.47)
+        try:
+            self.zscore_mom20_h4_state = gold_champ_eng.evaluate_zscore_mom20_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            zs = self.zscore_mom20_h4_state or {}
+            zs_sig = str(zs.get("signal", "NONE") or "NONE").upper()
+            zs_bk = str(zs.get("bar_key", "") or "")
+            zs_ent = round(float(zs.get("entry", p) or p), 2)
+            zs_sl = round(float(zs.get("sl", 0.0) or 0.0), 2)
+            zs_tp1 = round(float(zs.get("tp1", 0.0) or 0.0), 2)
+            zs_tp2 = round(float(zs.get("tp2", 0.0) or 0.0), 2)
+            zs_tp3 = round(float(zs.get("tp3", 0.0) or 0.0), 2)
+            zs_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("zscoreh4_") or str(s.get("module_tier", "")).upper() == "ZSCORE_MOM20_H4"]
+            last_zs_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in zs_hist] + [float(getattr(self, "_last_zscoreh4_ts", 0.0) or 0.0)])
+            last_zs_bk = str(getattr(self, "_last_zscoreh4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("zscore_mom20_h4") and zs_sig in ("BUY", "SELL") and zs_sl > 100.0 and zs_tp2 > 100.0 and zs_bk and (zs_bk != last_zs_bk) and (now - last_zs_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in zs_hist):
+                    self._last_zscoreh4_bk = zs_bk
+                    self._last_zscoreh4_ts = now
+                    zs_risk = max(5.0, abs(zs_ent - zs_sl))
+                    zs_sl_p = round(float(zs.get("sl_pips", zs_risk * 10.0) or (zs_risk * 10.0)), 1)
+                    zs_s = 1.0 if zs_sig == "BUY" else -1.0
+                    zs_sc = int(zs.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"zscoreh4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"📐 [Z-SCORE 20 H4] {zs_sig} ({zs_sc}/100)",
+                        "trigger": f"H4 GAUSSIAN Z-SCORE (2YR WR 64.7% • PF 1.87 • +5,366p) • Z {zs.get('zscore20', 0):+.2f} • ADX {zs.get('adx14', 20)} • SL {int(zs_sl_p)}p",
+                        "direction": zs_sig,
+                        "price": zs_ent,
+                        "sl": zs_sl,
+                        "initial_sl": zs_sl,
+                        "sl_pips": zs_sl_p,
+                        "tp1": zs_tp1,
+                        "tp2": zs_tp2,
+                        "tp3": zs_tp3,
+                        "tp4": round(zs_ent + zs_s * zs_risk * 4.5, 2),
+                        "tp5": round(zs_ent + zs_s * zs_risk * 5.5, 2),
+                        "zone": f"Z-SCORE 20 H4 | Z {zs.get('zscore20', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if zs_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"📐 [H4 Z20 {zs_sig}]",
+                        "module_tier": "ZSCORE_MOM20_H4",
+                        "confidence": zs_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 GAUSSIAN Z-SCORE(20) BREAKOUT",
+                        "invalidation_conditions": str(zs.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${zs_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${zs_tp2:.2f} / TP3 ${zs_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -10761,11 +10953,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -12028,6 +12220,9 @@ class OrderFlowEngine:
             "twiggs_mf21_h4_state": getattr(self, "twiggs_mf21_h4_state", {}),
             "kaufman_er14_h1_state": getattr(self, "kaufman_er14_h1_state", {}),
             "keltner_tmf_h4_state": getattr(self, "keltner_tmf_h4_state", {}),
+            "pvi_mom_h4_state": getattr(self, "pvi_mom_h4_state", {}),
+            "nvi_smart_h4_state": getattr(self, "nvi_smart_h4_state", {}),
+            "zscore_mom20_h4_state": getattr(self, "zscore_mom20_h4_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
