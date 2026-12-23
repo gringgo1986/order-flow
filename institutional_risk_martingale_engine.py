@@ -46,6 +46,9 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "twiggs_mf21_h4": True,            # v214.0 ALL-TIME #1 OOS PF 2.57 (2yr +5,278p | WR 63.2% | PF 1.91): H4 Twiggs MF(21)
     "kaufman_er14_h1": True,           # v214.0 FRACTAL MEGA (2yr +9,234p | WR 60.8% | PF 1.75 | OOS PF 1.61): H1 Kaufman ER(14)+H4
     "keltner_tmf_h4": True,            # v214.0 MEGA-CHAMPION (2yr +5,739p | WR 62.2% | PF 1.81 | OOS PF 1.57): H4 Keltner+Twiggs MF
+    "pvi_mom_h4": True,                # v215.0 MEGA-CHAMPION (2yr +6,050p | WR 62.5% | PF 1.82 | OOS PF 1.76 | DD 898p): H4 PVI
+    "nvi_smart_h4": True,              # v215.0 SMART MONEY (2yr +4,692p | OOS +2,202p PF 1.93 | DD 886p): H4 NVI Quiet Flow
+    "zscore_mom20_h4": True,           # v215.0 STATISTICAL (2yr +5,366p | WR 64.7% | PF 1.87 | OOS PF 1.47): H4 Z-Score(20)
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
