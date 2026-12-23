@@ -10378,8 +10378,8 @@ class OrderFlowEngine:
                     self.bookmap_signals.append({
                         "id": f"nvih4_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"🤫 [NVI SMART H4] {nv_sig} ({nv_sc}/100)",
-                        "trigger": f"H4 NEGATIVE VOLUME INDEX (OOS +2,202p • PF 1.93 • DD 886p) • ADX {nv.get('adx14', 18)} • SL {int(nv_sl_p)}p",
+                        "type": f"🤫 [PVI+NVI SYNC H4] {nv_sig} ({nv_sc}/100)",
+                        "trigger": f"H4 DUAL PVI+NVI SYNC (2YR PF 1.79 • OOS +2,293p PF 2.07 • DD 886p) • ADX {nv.get('adx14', 18)} • SL {int(nv_sl_p)}p",
                         "direction": nv_sig,
                         "price": nv_ent,
                         "sl": nv_sl,
@@ -10464,6 +10464,200 @@ class OrderFlowEngine:
                         "invalidation_conditions": str(zs.get("invalidation_rule", "") or ""),
                         "cashflow_mode": True,
                         "cashflow_plan": f"Tutup 60% @ TP1 (${zs_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${zs_tp2:.2f} / TP3 ${zs_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zv. v216.0 RECORD H4 OOS NET: H4 LINEAR REGRESSION 1.5s CHANNEL + TWIGGS MF (2yr +6,457p | PF 2.01 | OOS +2,896p PF 2.41)
+        try:
+            self.linreg_ch_tmf_h4_state = gold_champ_eng.evaluate_linreg_ch_tmf_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            lr = self.linreg_ch_tmf_h4_state or {}
+            lr_sig = str(lr.get("signal", "NONE") or "NONE").upper()
+            lr_bk = str(lr.get("bar_key", "") or "")
+            lr_ent = round(float(lr.get("entry", p) or p), 2)
+            lr_sl = round(float(lr.get("sl", 0.0) or 0.0), 2)
+            lr_tp1 = round(float(lr.get("tp1", 0.0) or 0.0), 2)
+            lr_tp2 = round(float(lr.get("tp2", 0.0) or 0.0), 2)
+            lr_tp3 = round(float(lr.get("tp3", 0.0) or 0.0), 2)
+            lr_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("linregh4_") or str(s.get("module_tier", "")).upper() == "LINREG_CH_TMF_H4"]
+            last_lr_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in lr_hist] + [float(getattr(self, "_last_linregh4_ts", 0.0) or 0.0)])
+            last_lr_bk = str(getattr(self, "_last_linregh4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("linreg_ch_tmf_h4") and lr_sig in ("BUY", "SELL") and lr_sl > 100.0 and lr_tp2 > 100.0 and lr_bk and (lr_bk != last_lr_bk) and (now - last_lr_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in lr_hist):
+                    self._last_linregh4_bk = lr_bk
+                    self._last_linregh4_ts = now
+                    lr_risk = max(5.0, abs(lr_ent - lr_sl))
+                    lr_sl_p = round(float(lr.get("sl_pips", lr_risk * 10.0) or (lr_risk * 10.0)), 1)
+                    lr_s = 1.0 if lr_sig == "BUY" else -1.0
+                    lr_sc = int(lr.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"linregh4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"📏 [LINREG 1.5σ H4] {lr_sig} ({lr_sc}/100)",
+                        "trigger": f"H4 LINREG CHANNEL + TWIGGS MF (REKOD H4 +6,457p • PF 2.01 • OOS +2,896p PF 2.41) • TMF {lr.get('tmf21', 0):+.2f} • SL {int(lr_sl_p)}p",
+                        "direction": lr_sig,
+                        "price": lr_ent,
+                        "sl": lr_sl,
+                        "initial_sl": lr_sl,
+                        "sl_pips": lr_sl_p,
+                        "tp1": lr_tp1,
+                        "tp2": lr_tp2,
+                        "tp3": lr_tp3,
+                        "tp4": round(lr_ent + lr_s * lr_risk * 4.5, 2),
+                        "tp5": round(lr_ent + lr_s * lr_risk * 5.5, 2),
+                        "zone": f"LINREG 1.5σ H4 | TMF {lr.get('tmf21', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if lr_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"📏 [H4 LINREG {lr_sig}]",
+                        "module_tier": "LINREG_CH_TMF_H4",
+                        "confidence": lr_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 LINEAR REGRESSION 1.5σ + TMF",
+                        "invalidation_conditions": str(lr.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${lr_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${lr_tp2:.2f} / TP3 ${lr_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zw. v216.0 RECORD H1 PF 1.93: JOHN EHLERS DSP FISHER TRANSFORM + H4 EMA50 (2yr +6,255p | WR 62.1% | OOS PF 1.90 | DD 841p)
+        try:
+            self.ehlers_fisher_h1_state = gold_champ_eng.evaluate_ehlers_fisher_h1(
+                h1_closed=h1_closed,
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            ef = self.ehlers_fisher_h1_state or {}
+            ef_sig = str(ef.get("signal", "NONE") or "NONE").upper()
+            ef_bk = str(ef.get("bar_key", "") or "")
+            ef_ent = round(float(ef.get("entry", p) or p), 2)
+            ef_sl = round(float(ef.get("sl", 0.0) or 0.0), 2)
+            ef_tp1 = round(float(ef.get("tp1", 0.0) or 0.0), 2)
+            ef_tp2 = round(float(ef.get("tp2", 0.0) or 0.0), 2)
+            ef_tp3 = round(float(ef.get("tp3", 0.0) or 0.0), 2)
+            ef_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("fisher1h_") or str(s.get("module_tier", "")).upper() == "EHLERS_FISHER_H1"]
+            last_ef_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in ef_hist] + [float(getattr(self, "_last_fisher1h_ts", 0.0) or 0.0)])
+            last_ef_bk = str(getattr(self, "_last_fisher1h_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("ehlers_fisher_h1") and ef_sig in ("BUY", "SELL") and ef_sl > 100.0 and ef_tp2 > 100.0 and ef_bk and (ef_bk != last_ef_bk) and (now - last_ef_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in ef_hist):
+                    self._last_fisher1h_bk = ef_bk
+                    self._last_fisher1h_ts = now
+                    ef_risk = max(3.5, abs(ef_ent - ef_sl))
+                    ef_sl_p = round(float(ef.get("sl_pips", ef_risk * 10.0) or (ef_risk * 10.0)), 1)
+                    ef_s = 1.0 if ef_sig == "BUY" else -1.0
+                    ef_sc = int(ef.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"fisher1h_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🛰️ [EHLERS FISHER H1+H4] {ef_sig} ({ef_sc}/100)",
+                        "trigger": f"EHLERS DSP FISHER + H4 (REKOD PF H1 1.93 • OOS PF 1.90 • WR 62.1% • DD 841p) • F10 {ef.get('fisher10', 0):+.2f} • SL {int(ef_sl_p)}p",
+                        "direction": ef_sig,
+                        "price": ef_ent,
+                        "sl": ef_sl,
+                        "initial_sl": ef_sl,
+                        "sl_pips": ef_sl_p,
+                        "tp1": ef_tp1,
+                        "tp2": ef_tp2,
+                        "tp3": ef_tp3,
+                        "tp4": round(ef_ent + ef_s * ef_risk * 4.5, 2),
+                        "tp5": round(ef_ent + ef_s * ef_risk * 5.5, 2),
+                        "zone": f"EHLERS FISHER H1+H4 | F10 {ef.get('fisher10', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if ef_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🛰️ [FISHER {ef_sig}]",
+                        "module_tier": "EHLERS_FISHER_H1",
+                        "confidence": ef_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 JOHN EHLERS FISHER DSP + H4",
+                        "invalidation_conditions": str(ef.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${ef_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${ef_tp2:.2f} / TP3 ${ef_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zx. v216.0 LOWEST DD 564p: H1 10-BAR CLV CLOSE-DOMINANCE + H4 EMA50 (2yr +2,929p | PF 1.68 | OOS PF 2.39)
+        try:
+            self.clv_pressure_h1_state = gold_champ_eng.evaluate_clv_pressure_h1(
+                h1_closed=h1_closed,
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            clv = self.clv_pressure_h1_state or {}
+            clv_sig = str(clv.get("signal", "NONE") or "NONE").upper()
+            clv_bk = str(clv.get("bar_key", "") or "")
+            clv_ent = round(float(clv.get("entry", p) or p), 2)
+            clv_sl = round(float(clv.get("sl", 0.0) or 0.0), 2)
+            clv_tp1 = round(float(clv.get("tp1", 0.0) or 0.0), 2)
+            clv_tp2 = round(float(clv.get("tp2", 0.0) or 0.0), 2)
+            clv_tp3 = round(float(clv.get("tp3", 0.0) or 0.0), 2)
+            clv_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("clv1h_") or str(s.get("module_tier", "")).upper() == "CLV_PRESSURE_H1"]
+            last_clv_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in clv_hist] + [float(getattr(self, "_last_clv1h_ts", 0.0) or 0.0)])
+            last_clv_bk = str(getattr(self, "_last_clv1h_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("clv_pressure_h1") and clv_sig in ("BUY", "SELL") and clv_sl > 100.0 and clv_tp2 > 100.0 and clv_bk and (clv_bk != last_clv_bk) and (now - last_clv_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in clv_hist):
+                    self._last_clv1h_bk = clv_bk
+                    self._last_clv1h_ts = now
+                    clv_risk = max(3.5, abs(clv_ent - clv_sl))
+                    clv_sl_p = round(float(clv.get("sl_pips", clv_risk * 10.0) or (clv_risk * 10.0)), 1)
+                    clv_s = 1.0 if clv_sig == "BUY" else -1.0
+                    clv_sc = int(clv.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"clv1h_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🎯 [CLV DOMINANCE H1+H4] {clv_sig} ({clv_sc}/100)",
+                        "trigger": f"10-BAR CLV CLOSE-DOMINANCE + H4 (DD TERENDAH 564p • OOS PF 2.39 • PF 1.68) • CLV {clv.get('avg_clv10', 0):+.2f} • SL {int(clv_sl_p)}p",
+                        "direction": clv_sig,
+                        "price": clv_ent,
+                        "sl": clv_sl,
+                        "initial_sl": clv_sl,
+                        "sl_pips": clv_sl_p,
+                        "tp1": clv_tp1,
+                        "tp2": clv_tp2,
+                        "tp3": clv_tp3,
+                        "tp4": round(clv_ent + clv_s * clv_risk * 4.5, 2),
+                        "tp5": round(clv_ent + clv_s * clv_risk * 5.5, 2),
+                        "zone": f"CLV DOMINANCE H1+H4 | CLV {clv.get('avg_clv10', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if clv_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🎯 [CLV10 {clv_sig}]",
+                        "module_tier": "CLV_PRESSURE_H1",
+                        "confidence": clv_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 CLV CLOSE-DOMINANCE + H4",
+                        "invalidation_conditions": str(clv.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${clv_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${clv_tp2:.2f} / TP3 ${clv_tp3:.2f}",
                         "is_swing": True,
                         "status": "ACTIVE",
                         "_lbl_clean": True,
@@ -10953,11 +11147,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "linregh4_", "fisher1h_", "clv1h_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "LINREG_CH_TMF_H4", "EHLERS_FISHER_H1", "CLV_PRESSURE_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -12223,6 +12417,9 @@ class OrderFlowEngine:
             "pvi_mom_h4_state": getattr(self, "pvi_mom_h4_state", {}),
             "nvi_smart_h4_state": getattr(self, "nvi_smart_h4_state", {}),
             "zscore_mom20_h4_state": getattr(self, "zscore_mom20_h4_state", {}),
+            "linreg_ch_tmf_h4_state": getattr(self, "linreg_ch_tmf_h4_state", {}),
+            "ehlers_fisher_h1_state": getattr(self, "ehlers_fisher_h1_state", {}),
+            "clv_pressure_h1_state": getattr(self, "clv_pressure_h1_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
