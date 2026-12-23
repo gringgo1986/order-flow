@@ -35,6 +35,9 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "cmf20_smart_flow": True,          # v210.0 CHAMPION #1 (2yr +7,637p | WR 60.5% | PF 1.65): H1 CMF(20) Smart Money Flow
     "aroon25_ignition": True,          # v210.0 CHAMPION #2 (2yr +7,865p | WR 57.9% | PF 1.41): H1 Aroon(25) Trend Ignition
     "donchian_20_h4": True,            # v210.0 CHAMPION #3 (2yr +4,271p | WR 59.1% | PF 1.49): H4 Donchian 20 Turtle Swing
+    "cmf20_smart_flow_h4": True,       # v211.0 SUPER-CHAMPION #1 (2yr +4,728p | WR 63.7% | PF 1.75 | OOS PF 1.56): H4 CMF20
+    "elder_force13_h1": True,          # v211.0 CHAMPION (2yr +7,480p | WR 57.7% | PF 1.41 | OOS PF 1.27): H1 Elder Force 13
+    "mfi14_flow_h1": True,             # v211.0 CHAMPION (2yr +5,803p | WR 55.6% | PF 1.33 | OOS PF 1.27): H1 MFI14 Flow
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
