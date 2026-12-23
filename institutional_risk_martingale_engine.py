@@ -38,8 +38,11 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "cmf20_smart_flow_h4": True,       # v211.0 SUPER-CHAMPION #1 (2yr +4,728p | WR 63.7% | PF 1.75 | OOS PF 1.56): H4 CMF20
     "elder_force13_h1": True,          # v211.0 CHAMPION (2yr +7,480p | WR 57.7% | PF 1.41 | OOS PF 1.27): H1 Elder Force 13
     "mfi14_flow_h1": True,             # v211.0 CHAMPION (2yr +5,803p | WR 55.6% | PF 1.33 | OOS PF 1.27): H1 MFI14 Flow
-    "ad_line_swing_h4": True,          # v212.0 SUPER-CHAMPION (2yr +5,297p | WR 63.0% | PF 1.72 | OOS PF 1.58): H4 AD-Line
+    "ad_line_swing_h4": True,          # v213.0 ALL-TIME #1 MEGA-CHAMPION (2yr WR 69.4% | PF 2.16 | OOS PF 2.45): H4 AD-Line+CMF+ADX
     "arms_emv14_h1": True,             # v212.0 CHAMPION (2yr +6,539p | WR 57.1% | OOS PF 1.41): H1 Arms EMV14
+    "sharpe_mom_h1": True,             # v213.0 RECORD #1 NET (2yr +10,221p | Ret/DD 13.6x | OOS PF 1.61): H1 Sharpe-Momentum+H4
+    "chaikin_osc_h4": True,            # v213.0 MEGA-CHAMPION (2yr +6,118p | WR 63.2% | PF 1.85 | OOS PF 1.88): H4 Chaikin Osc
+    "klinger_kvo_h1": True,            # v213.0 SUPER-CHAMPION (2yr +9,301p | WR 61.6% | PF 1.70 | Ret/DD 11.5x): H1 Klinger KVO+H4
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
