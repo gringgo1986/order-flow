@@ -42,7 +42,10 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "arms_emv14_h1": True,             # v212.0 CHAMPION (2yr +6,539p | WR 57.1% | OOS PF 1.41): H1 Arms EMV14
     "sharpe_mom_h1": True,             # v213.0 RECORD #1 NET (2yr +10,221p | Ret/DD 13.6x | OOS PF 1.61): H1 Sharpe-Momentum+H4
     "chaikin_osc_h4": True,            # v213.0 MEGA-CHAMPION (2yr +6,118p | WR 63.2% | PF 1.85 | OOS PF 1.88): H4 Chaikin Osc
-    "klinger_kvo_h1": True,            # v213.0 SUPER-CHAMPION (2yr +9,301p | WR 61.6% | PF 1.70 | Ret/DD 11.5x): H1 Klinger KVO+H4
+    "klinger_kvo_h1": True,            # v214.0 RECORD Ret/DD 13.8x (2yr +9,395p | WR 63.0% | PF 1.75 | DD 682p): H1 Sortino+Klinger KVO+H4
+    "twiggs_mf21_h4": True,            # v214.0 ALL-TIME #1 OOS PF 2.57 (2yr +5,278p | WR 63.2% | PF 1.91): H4 Twiggs MF(21)
+    "kaufman_er14_h1": True,           # v214.0 FRACTAL MEGA (2yr +9,234p | WR 60.8% | PF 1.75 | OOS PF 1.61): H1 Kaufman ER(14)+H4
+    "keltner_tmf_h4": True,            # v214.0 MEGA-CHAMPION (2yr +5,739p | WR 62.2% | PF 1.81 | OOS PF 1.57): H4 Keltner+Twiggs MF
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
