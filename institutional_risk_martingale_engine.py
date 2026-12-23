@@ -30,6 +30,8 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "marubozu_ob": True,               # PASS PF 1.26: Marubozu Displacement + Order Block
     "session_breakouts": True,         # PASS PF 1.43-1.63: Asian Box · PDH/PDL · ORB 9AM · NY Silver Bullet
     "ma_fractal_vp": True,             # PASS PF 1.18-1.22: MA Fractal & Volume Profile Escape
+    "donchian_55_turtle": True,        # v209.0 CHAMPION (2yr +7,165p | PF 1.49 | OOS PF 1.37): H1 Donchian 55 Turtle
+    "h1_bsl_ssl_sweep": True,          # v209.0 ELITE (2yr +1,476p | WR 59.7% | PF 1.42): H1 BSL/SSL Sweep With-Trend
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
