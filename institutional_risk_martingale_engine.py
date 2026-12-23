@@ -58,7 +58,18 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "ml_smc_knn": False,                # Backtest PF 0.07 — OFF default (Chart overlay stays available)
     "harmonic_prz": False,              # Backtest PF 0.04 — OFF default (Chart overlay stays available)
     "legacy_ai_precision_v89": False,   # v207.2: Legacy Eng 8/9 Backtest PF 0.87 — OFF default (replaced by aisnr_ PF 4.29 & sopmtf_)
+    "legacy_lilin_snr": False,          # v216.1: Legacy ln_ LILIN SNR (Live WR 25% PF 0.22, -180p) — OFF default (replaced by aisnr_ + Harami)
 }
+
+_CONFIG_SCHEMA_VERSION = 216
+_MIGRATE_OFF_SCANNERS = (
+    "institutional_smc_wyckoff",
+    "cta_squeeze",
+    "ml_smc_knn",
+    "harmonic_prz",
+    "legacy_ai_precision_v89",
+    "legacy_lilin_snr",
+)
 
 DEFAULT_CONFIG: Dict[str, Any] = {
     "ai_enabled": True,
@@ -165,11 +176,21 @@ def _load_state() -> None:
             if os.path.exists(_CONFIG_PATH):
                 with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
                     raw = json.load(f)
+                prev_ver = int(raw.get("config_schema_version", 0) or 0)
                 _STATE = _sanitize_config(raw)
+                # v216.1: One-time migration for older server configs so backtest-failing legacy scanners default OFF
+                if prev_ver < _CONFIG_SCHEMA_VERSION:
+                    for sk in _MIGRATE_OFF_SCANNERS:
+                        _STATE["scanners"][sk] = False
+                    _STATE["config_schema_version"] = _CONFIG_SCHEMA_VERSION
+                    _save_state()
+                else:
+                    _STATE["config_schema_version"] = prev_ver
                 return
         except Exception:
             pass
         _STATE = _sanitize_config(DEFAULT_CONFIG)
+        _STATE["config_schema_version"] = _CONFIG_SCHEMA_VERSION
 
 
 def _save_state() -> None:
