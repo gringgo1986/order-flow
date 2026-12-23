@@ -9243,6 +9243,140 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4zc. v209.0 CHAMPION #15: H1 DONCHIAN 55 TURTLE BREAKOUT (2yr +7,165p | PF 1.49 | OOS PF 1.37)
+        try:
+            self.donchian_55_state = gold_champ_eng.evaluate_donchian_55_turtle_h1(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            dn = self.donchian_55_state or {}
+            dn_sig = str(dn.get("signal", "NONE") or "NONE").upper()
+            dn_bk = str(dn.get("bar_key", "") or "")
+            dn_ent = round(float(dn.get("entry", p) or p), 2)
+            dn_sl = round(float(dn.get("sl", 0.0) or 0.0), 2)
+            dn_tp1 = round(float(dn.get("tp1", 0.0) or 0.0), 2)
+            dn_tp2 = round(float(dn.get("tp2", 0.0) or 0.0), 2)
+            dn_tp3 = round(float(dn.get("tp3", 0.0) or 0.0), 2)
+            dn_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("don55_") or str(s.get("module_tier", "")).upper() == "DONCHIAN_55_TURTLE_H1"]
+            last_dn_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in dn_hist] + [float(getattr(self, "_last_don55_ts", 0.0) or 0.0)])
+            last_dn_bk = str(getattr(self, "_last_don55_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("donchian_55_turtle") and dn_sig in ("BUY", "SELL") and dn_sl > 100.0 and dn_tp2 > 100.0 and dn_bk and (dn_bk != last_dn_bk) and (now - last_dn_ts >= 21600.0):
+                has_open_dn = any((not s.get("is_closed")) for s in dn_hist)
+                if not has_open_dn:
+                    self._last_don55_bk = dn_bk
+                    self._last_don55_ts = now
+                    dn_risk = max(3.5, abs(dn_ent - dn_sl))
+                    dn_sl_pips = round(float(dn.get("sl_pips", dn_risk * 10.0) or (dn_risk * 10.0)), 1)
+                    dn_s = 1.0 if dn_sig == "BUY" else -1.0
+                    dn_sc = int(dn.get("score", 95) or 95)
+                    lvl_t = f"55H ${float(dn.get('don_high', 0.0)):.1f}" if dn_sig == "BUY" else f"55L ${float(dn.get('don_low', 0.0)):.1f}"
+                    don55_sig = {
+                        "id": f"don55_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🐢 [DONCHIAN 55 TURTLE H1] PECAH {lvl_t} ({dn_sc}/100)",
+                        "trigger": f"DONCHIAN 55 TURTLE (2YR +7,165p • PF 1.49) • ADX {dn.get('adx14', 20)} • SL {int(dn_sl_pips)}p • TP2 2.5R",
+                        "direction": dn_sig,
+                        "price": dn_ent,
+                        "sl": dn_sl,
+                        "initial_sl": dn_sl,
+                        "sl_pips": dn_sl_pips,
+                        "tp1": dn_tp1,
+                        "tp2": dn_tp2,
+                        "tp3": dn_tp3,
+                        "tp4": round(dn_ent + dn_s * dn_risk * 4.5, 2),
+                        "tp5": round(dn_ent + dn_s * dn_risk * 5.5, 2),
+                        "zone": f"DONCHIAN 55 H1 | {lvl_t}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if dn_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🐢 [DON55 {dn_sig}] {lvl_t}",
+                        "module_tier": "DONCHIAN_55_TURTLE_H1",
+                        "confidence": dn_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "DONCHIAN 55 TURTLE BREAKOUT (H1)",
+                        "invalidation_conditions": str(dn.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${dn_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${dn_tp2:.2f} / TP3 ${dn_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(don55_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zd. v209.0 CHAMPION #16: H1 BSL/SSL LIQUIDITY SWEEP + WITH-TREND (2yr +1,476p | WR 59.7% | PF 1.42)
+        try:
+            self.h1_sweep_trend_state = gold_champ_eng.evaluate_h1_bsl_ssl_sweep_trend(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            swp = self.h1_sweep_trend_state or {}
+            swp_sig = str(swp.get("signal", "NONE") or "NONE").upper()
+            swp_bk = str(swp.get("bar_key", "") or "")
+            swp_ent = round(float(swp.get("entry", p) or p), 2)
+            swp_sl = round(float(swp.get("sl", 0.0) or 0.0), 2)
+            swp_tp1 = round(float(swp.get("tp1", 0.0) or 0.0), 2)
+            swp_tp2 = round(float(swp.get("tp2", 0.0) or 0.0), 2)
+            swp_tp3 = round(float(swp.get("tp3", 0.0) or 0.0), 2)
+            swp_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("swptr_") or str(s.get("module_tier", "")).upper() == "H1_BSL_SSL_SWEEP_TREND"]
+            last_swp_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in swp_hist] + [float(getattr(self, "_last_swptr_ts", 0.0) or 0.0)])
+            last_swp_bk = str(getattr(self, "_last_swptr_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("h1_bsl_ssl_sweep") and swp_sig in ("BUY", "SELL") and swp_sl > 100.0 and swp_tp2 > 100.0 and swp_bk and (swp_bk != last_swp_bk) and (now - last_swp_ts >= 21600.0):
+                has_open_swp = any((not s.get("is_closed")) for s in swp_hist)
+                if not has_open_swp:
+                    self._last_swptr_bk = swp_bk
+                    self._last_swptr_ts = now
+                    swp_risk = max(3.5, abs(swp_ent - swp_sl))
+                    swp_sl_pips = round(float(swp.get("sl_pips", swp_risk * 10.0) or (swp_risk * 10.0)), 1)
+                    swp_s = 1.0 if swp_sig == "BUY" else -1.0
+                    swp_sc = int(swp.get("score", 95) or 95)
+                    sw_lbl = f"SSL ${float(swp.get('sweep_level', 0.0)):.1f}" if swp_sig == "BUY" else f"BSL ${float(swp.get('sweep_level', 0.0)):.1f}"
+                    swptr_sig = {
+                        "id": f"swptr_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"💧 [H1 SWEEP TREND] SAPU {sw_lbl} ({swp_sc}/100)",
+                        "trigger": f"H1 BSL/SSL SWEEP IKUT TREND (2YR +1,476p • WR 59.7%) • SL {int(swp_sl_pips)}p • TP2 2.2R",
+                        "direction": swp_sig,
+                        "price": swp_ent,
+                        "sl": swp_sl,
+                        "initial_sl": swp_sl,
+                        "sl_pips": swp_sl_pips,
+                        "tp1": swp_tp1,
+                        "tp2": swp_tp2,
+                        "tp3": swp_tp3,
+                        "tp4": round(swp_ent + swp_s * swp_risk * 4.0, 2),
+                        "tp5": round(swp_ent + swp_s * swp_risk * 5.0, 2),
+                        "zone": f"H1 SWEEP TREND | {sw_lbl}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if swp_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"💧 [SWEEP {swp_sig}] {sw_lbl}",
+                        "module_tier": "H1_BSL_SSL_SWEEP_TREND",
+                        "confidence": swp_sc,
+                        "rr_ratio": 2.2,
+                        "active_strategy_name": "H1 BSL/SSL SWEEP WITH-TREND",
+                        "invalidation_conditions": str(swp.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${swp_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${swp_tp2:.2f} / TP3 ${swp_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    }
+                    self.bookmap_signals.append(swptr_sig)
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -9723,11 +9857,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -10974,6 +11108,8 @@ class OrderFlowEngine:
             "smc_crt_fvg_state": getattr(self, "smc_crt_fvg_state", {}),
             "ml_smc_knn_state": getattr(self, "ml_smc_knn_state", {}),
             "harmonic_prz_state": getattr(self, "harmonic_prz_state", {}),
+            "donchian_55_state": getattr(self, "donchian_55_state", {}),
+            "h1_sweep_trend_state": getattr(self, "h1_sweep_trend_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
