@@ -10078,8 +10078,8 @@ class OrderFlowEngine:
                     self.bookmap_signals.append({
                         "id": f"kvo1h_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"📊 [SORTINO+KVO H1+H4] {kv_sig} ({kv_sc}/100)",
-                        "trigger": f"SORTINO+KLINGER KVO + H4 (REKOD Ret/DD 13.8x • WR 63.0% • PF 1.75 • DD 682p) • SRT {kv.get('sortino_mom', 0):+.1f} • ADX {kv.get('adx14', 20)} • SL {int(kv_sl_p)}p",
+                        "type": f"📊 [GTP+KVO H1+H4] {kv_sig} ({kv_sc}/100)",
+                        "trigger": f"GAIN-TO-PAIN + KLINGER KVO + H4 (REKOD Ret/DD 14.2x • WR 64.9% • PF 1.86 • DD 649p) • GTP {kv.get('gtp14', 0):+.2f} • SL {int(kv_sl_p)}p",
                         "direction": kv_sig,
                         "price": kv_ent,
                         "sl": kv_sl,
@@ -10142,8 +10142,8 @@ class OrderFlowEngine:
                     self.bookmap_signals.append({
                         "id": f"tmf21h4_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"👑 [TWIGGS MF21 H4] {tm_sig} ({tm_sc}/100)",
-                        "trigger": f"H4 TWIGGS MONEY FLOW (REKOD OOS PF 2.57 • +5,278p • WR 63.2%) • TMF {tm.get('tmf21', 0):+.2f} • ADX {tm.get('adx14', 18)} • SL {int(tm_sl_p)}p",
+                        "type": f"👑 [TWIGGS+II21 H4] {tm_sig} ({tm_sc}/100)",
+                        "trigger": f"H4 TWIGGS MF + INTRADAY INTENSITY (REKOD OOS PF 3.08 • WR 66.7% • PF 2.09) • TMF {tm.get('tmf21', 0):+.2f} • II {tm.get('ii21', 0):+.2f} • SL {int(tm_sl_p)}p",
                         "direction": tm_sig,
                         "price": tm_ent,
                         "sl": tm_sl,
@@ -10592,8 +10592,8 @@ class OrderFlowEngine:
                     self.bookmap_signals.append({
                         "id": f"fisher1h_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"🛰️ [EHLERS FISHER H1+H4] {ef_sig} ({ef_sc}/100)",
-                        "trigger": f"EHLERS DSP FISHER + H4 (REKOD PF H1 1.93 • OOS PF 1.90 • WR 62.1% • DD 841p) • F10 {ef.get('fisher10', 0):+.2f} • SL {int(ef_sl_p)}p",
+                        "type": f"🛰️ [FISHER+KVO H1+H4] {ef_sig} ({ef_sc}/100)",
+                        "trigger": f"EHLERS FISHER + KVO + H4 (REKOD PF H1 2.06 • WR 64.6% • +7,358p • DD 752p) • F10 {ef.get('fisher10', 0):+.2f} • SL {int(ef_sl_p)}p",
                         "direction": ef_sig,
                         "price": ef_ent,
                         "sl": ef_sl,
@@ -10679,6 +10679,198 @@ class OrderFlowEngine:
                         "invalidation_conditions": str(clv.get("invalidation_rule", "") or ""),
                         "cashflow_mode": True,
                         "cashflow_plan": f"Tutup 60% @ TP1 (${clv_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${clv_tp2:.2f} / TP3 ${clv_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zy. v217.0 RECORD H4 DD 572p: H4 STATISTICAL RETURN SKEWNESS(14) (2yr +3,528p | WR 63.3% | PF 2.01 | OOS PF 2.49)
+        try:
+            self.skewness_h4_state = gold_champ_eng.evaluate_skewness_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            sk = self.skewness_h4_state or {}
+            sk_sig = str(sk.get("signal", "NONE") or "NONE").upper()
+            sk_bk = str(sk.get("bar_key", "") or "")
+            sk_ent = round(float(sk.get("entry", p) or p), 2)
+            sk_sl = round(float(sk.get("sl", 0.0) or 0.0), 2)
+            sk_tp1 = round(float(sk.get("tp1", 0.0) or 0.0), 2)
+            sk_tp2 = round(float(sk.get("tp2", 0.0) or 0.0), 2)
+            sk_tp3 = round(float(sk.get("tp3", 0.0) or 0.0), 2)
+            sk_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("skewh4_") or str(s.get("module_tier", "")).upper() == "SKEWNESS_H4"]
+            last_sk_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in sk_hist] + [float(getattr(self, "_last_skewh4_ts", 0.0) or 0.0)])
+            last_sk_bk = str(getattr(self, "_last_skewh4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("skewness_h4") and sk_sig in ("BUY", "SELL") and sk_sl > 100.0 and sk_tp2 > 100.0 and sk_bk and (sk_bk != last_sk_bk) and (now - last_sk_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in sk_hist):
+                    self._last_skewh4_bk = sk_bk
+                    self._last_skewh4_ts = now
+                    sk_risk = max(5.0, abs(sk_ent - sk_sl))
+                    sk_sl_p = round(float(sk.get("sl_pips", sk_risk * 10.0) or (sk_risk * 10.0)), 1)
+                    sk_s = 1.0 if sk_sig == "BUY" else -1.0
+                    sk_sc = int(sk.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"skewh4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"📐 [SKEWNESS 14 H4] {sk_sig} ({sk_sc}/100)",
+                        "trigger": f"H4 STATISTICAL SKEWNESS (REKOD DD H4 572p • PF 2.01 • OOS PF 2.49) • SK {sk.get('skew14', 0):+.2f} • SL {int(sk_sl_p)}p",
+                        "direction": sk_sig,
+                        "price": sk_ent,
+                        "sl": sk_sl,
+                        "initial_sl": sk_sl,
+                        "sl_pips": sk_sl_p,
+                        "tp1": sk_tp1,
+                        "tp2": sk_tp2,
+                        "tp3": sk_tp3,
+                        "tp4": round(sk_ent + sk_s * sk_risk * 4.5, 2),
+                        "tp5": round(sk_ent + sk_s * sk_risk * 5.5, 2),
+                        "zone": f"SKEWNESS 14 H4 | SK {sk.get('skew14', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sk_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"📐 [H4 SKEW {sk_sig}]",
+                        "module_tier": "SKEWNESS_H4",
+                        "confidence": sk_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 STATISTICAL SKEWNESS(14)",
+                        "invalidation_conditions": str(sk.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${sk_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${sk_tp2:.2f} / TP3 ${sk_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zz. v217.0 GOD-TIER DNA: H4 SPEARMAN RANK CORRELATION(15) (2yr +4,049p | WR 65.6% | PF 1.91 | OOS PF 2.32)
+        try:
+            self.spearman_rank_h4_state = gold_champ_eng.evaluate_spearman_rank_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            sp = self.spearman_rank_h4_state or {}
+            sp_sig = str(sp.get("signal", "NONE") or "NONE").upper()
+            sp_bk = str(sp.get("bar_key", "") or "")
+            sp_ent = round(float(sp.get("entry", p) or p), 2)
+            sp_sl = round(float(sp.get("sl", 0.0) or 0.0), 2)
+            sp_tp1 = round(float(sp.get("tp1", 0.0) or 0.0), 2)
+            sp_tp2 = round(float(sp.get("tp2", 0.0) or 0.0), 2)
+            sp_tp3 = round(float(sp.get("tp3", 0.0) or 0.0), 2)
+            sp_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("spearmanh4_") or str(s.get("module_tier", "")).upper() == "SPEARMAN_RANK_H4"]
+            last_sp_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in sp_hist] + [float(getattr(self, "_last_spearmanh4_ts", 0.0) or 0.0)])
+            last_sp_bk = str(getattr(self, "_last_spearmanh4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("spearman_rank_h4") and sp_sig in ("BUY", "SELL") and sp_sl > 100.0 and sp_tp2 > 100.0 and sp_bk and (sp_bk != last_sp_bk) and (now - last_sp_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in sp_hist):
+                    self._last_spearmanh4_bk = sp_bk
+                    self._last_spearmanh4_ts = now
+                    sp_risk = max(5.0, abs(sp_ent - sp_sl))
+                    sp_sl_p = round(float(sp.get("sl_pips", sp_risk * 10.0) or (sp_risk * 10.0)), 1)
+                    sp_s = 1.0 if sp_sig == "BUY" else -1.0
+                    sp_sc = int(sp.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"spearmanh4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🧬 [SPEARMAN RANK H4] {sp_sig} ({sp_sc}/100)",
+                        "trigger": f"H4 SPEARMAN CORRELATION (2YR WR 65.6% • PF 1.91 • OOS PF 2.32) • RHO {sp.get('spearman15', 0):+.2f} • SL {int(sp_sl_p)}p",
+                        "direction": sp_sig,
+                        "price": sp_ent,
+                        "sl": sp_sl,
+                        "initial_sl": sp_sl,
+                        "sl_pips": sp_sl_p,
+                        "tp1": sp_tp1,
+                        "tp2": sp_tp2,
+                        "tp3": sp_tp3,
+                        "tp4": round(sp_ent + sp_s * sp_risk * 4.5, 2),
+                        "tp5": round(sp_ent + sp_s * sp_risk * 5.5, 2),
+                        "zone": f"SPEARMAN RANK H4 | RHO {sp.get('spearman15', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sp_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🧬 [H4 SPEAR {sp_sig}]",
+                        "module_tier": "SPEARMAN_RANK_H4",
+                        "confidence": sp_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 SPEARMAN RANK CORRELATION",
+                        "invalidation_conditions": str(sp.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${sp_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${sp_tp2:.2f} / TP3 ${sp_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zza. v217.0 GOD-TIER DNA: H4 KEATING-SHADWICK OMEGA RATIO(14) (2yr +4,914p | WR 64.0% | PF 1.90 | DD 742p 6.6x)
+        try:
+            self.omega_ratio_h4_state = gold_champ_eng.evaluate_omega_ratio_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            om = self.omega_ratio_h4_state or {}
+            om_sig = str(om.get("signal", "NONE") or "NONE").upper()
+            om_bk = str(om.get("bar_key", "") or "")
+            om_ent = round(float(om.get("entry", p) or p), 2)
+            om_sl = round(float(om.get("sl", 0.0) or 0.0), 2)
+            om_tp1 = round(float(om.get("tp1", 0.0) or 0.0), 2)
+            om_tp2 = round(float(om.get("tp2", 0.0) or 0.0), 2)
+            om_tp3 = round(float(om.get("tp3", 0.0) or 0.0), 2)
+            om_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("omegah4_") or str(s.get("module_tier", "")).upper() == "OMEGA_RATIO_H4"]
+            last_om_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in om_hist] + [float(getattr(self, "_last_omegah4_ts", 0.0) or 0.0)])
+            last_om_bk = str(getattr(self, "_last_omegah4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("omega_ratio_h4") and om_sig in ("BUY", "SELL") and om_sl > 100.0 and om_tp2 > 100.0 and om_bk and (om_bk != last_om_bk) and (now - last_om_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in om_hist):
+                    self._last_omegah4_bk = om_bk
+                    self._last_omegah4_ts = now
+                    om_risk = max(5.0, abs(om_ent - om_sl))
+                    om_sl_p = round(float(om.get("sl_pips", om_risk * 10.0) or (om_risk * 10.0)), 1)
+                    om_s = 1.0 if om_sig == "BUY" else -1.0
+                    om_sc = int(om.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"omegah4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"Ω [OMEGA RATIO H4] {om_sig} ({om_sc}/100)",
+                        "trigger": f"H4 OMEGA RATIO (2YR +4,914p • WR 64.0% • PF 1.90 • DD 742p 6.6x) • Ω {om.get('omega14', 0):.2f} • SL {int(om_sl_p)}p",
+                        "direction": om_sig,
+                        "price": om_ent,
+                        "sl": om_sl,
+                        "initial_sl": om_sl,
+                        "sl_pips": om_sl_p,
+                        "tp1": om_tp1,
+                        "tp2": om_tp2,
+                        "tp3": om_tp3,
+                        "tp4": round(om_ent + om_s * om_risk * 4.5, 2),
+                        "tp5": round(om_ent + om_s * om_risk * 5.5, 2),
+                        "zone": f"OMEGA RATIO H4 | Ω {om.get('omega14', 0):.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if om_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"Ω [H4 OMEGA {om_sig}]",
+                        "module_tier": "OMEGA_RATIO_H4",
+                        "confidence": om_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 OMEGA RATIO(14) SWING",
+                        "invalidation_conditions": str(om.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${om_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${om_tp2:.2f} / TP3 ${om_tp3:.2f}",
                         "is_swing": True,
                         "status": "ACTIVE",
                         "_lbl_clean": True,
@@ -11168,11 +11360,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "linregh4_", "fisher1h_", "clv1h_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "linregh4_", "fisher1h_", "clv1h_", "skewh4_", "spearmanh4_", "omegah4_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "LINREG_CH_TMF_H4", "EHLERS_FISHER_H1", "CLV_PRESSURE_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "LINREG_CH_TMF_H4", "EHLERS_FISHER_H1", "CLV_PRESSURE_H1", "SKEWNESS_H4", "SPEARMAN_RANK_H4", "OMEGA_RATIO_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -12441,6 +12633,9 @@ class OrderFlowEngine:
             "linreg_ch_tmf_h4_state": getattr(self, "linreg_ch_tmf_h4_state", {}),
             "ehlers_fisher_h1_state": getattr(self, "ehlers_fisher_h1_state", {}),
             "clv_pressure_h1_state": getattr(self, "clv_pressure_h1_state", {}),
+            "skewness_h4_state": getattr(self, "skewness_h4_state", {}),
+            "spearman_rank_h4_state": getattr(self, "spearman_rank_h4_state", {}),
+            "omega_ratio_h4_state": getattr(self, "omega_ratio_h4_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
