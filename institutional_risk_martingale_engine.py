@@ -32,6 +32,9 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "ma_fractal_vp": True,             # PASS PF 1.18-1.22: MA Fractal & Volume Profile Escape
     "donchian_55_turtle": True,        # v209.0 CHAMPION (2yr +7,165p | PF 1.49 | OOS PF 1.37): H1 Donchian 55 Turtle
     "h1_bsl_ssl_sweep": True,          # v209.0 ELITE (2yr +1,476p | WR 59.7% | PF 1.42): H1 BSL/SSL Sweep With-Trend
+    "cmf20_smart_flow": True,          # v210.0 CHAMPION #1 (2yr +7,637p | WR 60.5% | PF 1.65): H1 CMF(20) Smart Money Flow
+    "aroon25_ignition": True,          # v210.0 CHAMPION #2 (2yr +7,865p | WR 57.9% | PF 1.41): H1 Aroon(25) Trend Ignition
+    "donchian_20_h4": True,            # v210.0 CHAMPION #3 (2yr +4,271p | WR 59.1% | PF 1.49): H4 Donchian 20 Turtle Swing
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
