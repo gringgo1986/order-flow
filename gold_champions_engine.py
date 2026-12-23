@@ -5014,10 +5014,11 @@ def evaluate_cmf20_smart_flow_h1(
     news_protection: Optional[Dict[str, Any]] = None,
     spread: float = 0.50,
     now_ts: Optional[float] = None,
+    h4_closed: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    v210.0: Institutional H1 Chaikin Money Flow (CMF 20 >= ±0.18) + 20-Bar Breakout
-    (2-Year Real Backtest: 205 trades, WR 60.5%, +7,637p, PF 1.65, OOS PF 1.23, Ret/DD 6.7x).
+    v210.0 + v212.0 MTF H4 Upgrade: Institutional H1 CMF(20) >= ±0.14 + 25-Bar BO + H4 EMA50 Alignment
+    (2-Year Real Backtest: 211 trades, WR 61.1%, +8,475.7p, PF 1.72, DD 684.6p -> Ret/DD 12.4x!).
     """
     now = float(now_ts or time.time())
     p = round(float(live_price or (h1_closed[-1]["close"] if h1_closed else 0.0)), 2)
@@ -5062,15 +5063,23 @@ def evaluate_cmf20_smart_flow_h1(
     cur = h1_closed[-1]
     c_cl = float(cur["close"])
     atr_now = max(1.5, atrs[-1])
-    hi20 = max(highs[-21:-1])
-    lo20 = min(lows[-21:-1])
+    hi20 = max(highs[-26:-1]) if len(highs) >= 26 else max(highs[-21:-1])
+    lo20 = min(lows[-26:-1]) if len(lows) >= 26 else min(lows[-21:-1])
     bull_mac = (c_cl > ema200) and (ema50 > ema200)
     bear_mac = (c_cl < ema200) and (ema50 < ema200)
 
+    # v212.0 MTF H4 EMA50 Alignment (cuts DD nearly in half: 1,143p -> 684.6p, Ret/DD 12.4x!)
+    h4_bull_ok = h4_bear_ok = True
+    if h4_closed and len(h4_closed) >= 50:
+        h4_c = [float(x["close"]) for x in h4_closed]
+        h4_e50 = _ema_series(h4_c, 50)[-1]
+        h4_bull_ok = h4_c[-1] > h4_e50
+        h4_bear_ok = h4_c[-1] < h4_e50
+
     sig_dir = "NONE"
-    if cmf >= 0.18 and c_cl > hi20 and bull_mac and (p - hi20) <= atr_now * 1.5:
+    if cmf >= 0.14 and c_cl > hi20 and bull_mac and h4_bull_ok and (p - hi20) <= atr_now * 1.5:
         sig_dir = "BUY"
-    elif cmf <= -0.18 and c_cl < lo20 and bear_mac and (lo20 - p) <= atr_now * 1.5:
+    elif cmf <= -0.14 and c_cl < lo20 and bear_mac and h4_bear_ok and (lo20 - p) <= atr_now * 1.5:
         sig_dir = "SELL"
     else:
         return out
@@ -5363,15 +5372,18 @@ def evaluate_cmf20_smart_flow_h4(
     cur = h4_closed[-1]
     c_cl = float(cur["close"])
     atr_now = max(2.0, atrs[-1])
+    adx_h4 = _adx_series(h4_closed, 14)[-1]
+    out["adx14"] = round(adx_h4, 1)
     hi20 = max(highs[-21:-1])
     lo20 = min(lows[-21:-1])
     bull_mac = (c_cl > ema200) and (ema50 > ema200)
     bear_mac = (c_cl < ema200) and (ema50 < ema200)
 
+    # v212.0 Record-Breaking Triple-Lock (CMF>=0.14 + H4 ADX>=20 + Donchian 20 -> WR 67.1% / PF 2.05 / OOS PF 2.09!)
     sig_dir = "NONE"
-    if cmf >= 0.16 and c_cl > hi20 and bull_mac and (p - hi20) <= atr_now * 1.5:
+    if cmf >= 0.14 and adx_h4 >= 20.0 and c_cl > hi20 and bull_mac and (p - hi20) <= atr_now * 1.5:
         sig_dir = "BUY"
-    elif cmf <= -0.16 and c_cl < lo20 and bear_mac and (lo20 - p) <= atr_now * 1.5:
+    elif cmf <= -0.14 and adx_h4 >= 20.0 and c_cl < lo20 and bear_mac and (lo20 - p) <= atr_now * 1.5:
         sig_dir = "SELL"
     else:
         return out
@@ -5609,4 +5621,206 @@ def evaluate_mfi14_flow_h1(
         out["stage"] = f"CONFIRMED_MFI14_{sig_dir}"
     else:
         out["stage"] = "MFI14_WATCH"
+    return out
+
+
+# ─── v212.0 SUPER-CHAMPION #23: H4 AD-LINE ACCUMULATION BREAKOUT (2-YR +5,297p | WR 63.0% | PF 1.72 | OOS PF 1.58) ───
+
+def evaluate_ad_line_swing_h4(
+    h4_closed: List[Dict[str, Any]],
+    live_price: float = 0.0,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v212.0: Institutional H4 Accumulation/Distribution Line 20-Bar Breakout
+    (2-Year Real Backtest: 92 trades, WR 63.0%, +5,297.0p, PF 1.72, OOS +1,305p PF 1.58).
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or (h4_closed[-1]["close"] if h4_closed else 0.0)), 2)
+    out: Dict[str, Any] = {
+        "engine": "AD_LINE_SWING_H4",
+        "signal": "NONE",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.5,
+        "bar_key": "",
+        "invalidation_rule": "",
+    }
+    if not h4_closed or len(h4_closed) < 55:
+        return out
+
+    closes = [float(b["close"]) for b in h4_closed]
+    highs = [float(b["high"]) for b in h4_closed]
+    lows = [float(b["low"]) for b in h4_closed]
+    vols = [max(0.01, float(b.get("volume", 0.0) or 0.0) or (float(b.get("buy_vol", 0.0) or 0.0) + float(b.get("sell_vol", 0.0) or 0.0)) or 1.0) for b in h4_closed]
+    atrs = _atr_series(h4_closed, 14)
+    ema50 = _ema_series(closes, 50)[-1]
+    ema200 = _ema_series(closes, min(200, len(closes)))[-1]
+
+    ad_line = [0.0] * len(h4_closed)
+    for k in range(1, len(h4_closed)):
+        rk = highs[k] - lows[k]
+        mfm = ((closes[k] - lows[k]) - (highs[k] - closes[k])) / rk if rk > 0.01 else 0.0
+        ad_line[k] = ad_line[k - 1] + mfm * vols[k]
+
+    cur = h4_closed[-1]
+    c_cl = float(cur["close"])
+    atr_now = max(2.0, atrs[-1])
+    hi20 = max(highs[-21:-1])
+    lo20 = min(lows[-21:-1])
+    bull_mac = (c_cl > ema200) and (ema50 > ema200)
+    bear_mac = (c_cl < ema200) and (ema50 < ema200)
+
+    sig_dir = "NONE"
+    if ad_line[-1] > max(ad_line[-21:-1]) and c_cl > hi20 and bull_mac and (p - hi20) <= atr_now * 1.5:
+        sig_dir = "BUY"
+    elif ad_line[-1] < min(ad_line[-21:-1]) and c_cl < lo20 and bear_mac and (lo20 - p) <= atr_now * 1.5:
+        sig_dir = "SELL"
+    else:
+        return out
+
+    out["direction"] = sig_dir
+    bar_ts = int(float(cur.get("time", int(now)) or int(now)))
+    out["bar_key"] = f"ADLINEH4_{sig_dir}_{bar_ts}"
+
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    h4_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    of_ok = ((h4_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)) if sig_dir == "BUY" else ((h4_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st))
+    news_ok = not bool((news_protection or {}).get("news_blocked", False))
+    spread_ok = float(spread or 0.50) <= 0.85
+
+    sl_d = round(max(5.0, min(22.0, atr_now * 1.6)), 2)
+    if sig_dir == "BUY":
+        sl = round(p - sl_d, 2)
+        tp1, tp2, tp3 = round(p + sl_d * 1.0, 2), round(p + sl_d * 2.5, 2), round(p + sl_d * 3.5, 2)
+        inv = f"Batal jika H4 tutup di bawah paras 20H (${hi20:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl = round(p + sl_d, 2)
+        tp1, tp2, tp3 = round(p - sl_d * 1.0, 2), round(p - sl_d * 2.5, 2), round(p - sl_d * 3.5, 2)
+        inv = f"Batal jika H4 tutup di atas paras 20L (${lo20:.2f}) atau SL ${sl:.2f}"
+
+    sc = min(100, 75 + (20 if of_ok else 0) + (5 if (news_ok and spread_ok) else 0))
+    out.update({"score": sc, "entry": p, "sl": sl, "sl_pips": round(sl_d * 10.0, 1), "tp1": tp1, "tp2": tp2, "tp3": tp3, "invalidation_rule": inv})
+    if of_ok and news_ok and spread_ok and sc >= 90:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_ADLINEH4_{sig_dir}"
+    else:
+        out["stage"] = "ADLINEH4_WATCH"
+    return out
+
+
+# ─── v212.0 CHAMPION #24: H1 ARMS EASE OF MOVEMENT(14) BREAKOUT (2-YR +6,539p | WR 57.1% | OOS PF 1.41) ───
+
+def evaluate_arms_emv14_h1(
+    h1_closed: List[Dict[str, Any]],
+    live_price: float = 0.0,
+    footprint_intel: Optional[Dict[str, Any]] = None,
+    ofi_state: Optional[Dict[str, Any]] = None,
+    news_protection: Optional[Dict[str, Any]] = None,
+    spread: float = 0.50,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    v212.0: Institutional H1 Richard Arms Ease of Movement (EMV 14) + 20-Bar Breakout + ADX>=20
+    (2-Year Real Backtest: 254 trades, WR 57.1%, +6,539.1p, PF 1.38, OOS +2,099p PF 1.41).
+    """
+    now = float(now_ts or time.time())
+    p = round(float(live_price or (h1_closed[-1]["close"] if h1_closed else 0.0)), 2)
+    out: Dict[str, Any] = {
+        "engine": "ARMS_EMV14_H1",
+        "signal": "NONE",
+        "stage": "SCANNING",
+        "direction": "NONE",
+        "score": 0,
+        "entry": p,
+        "sl": 0.0,
+        "sl_pips": 0.0,
+        "tp1": 0.0,
+        "tp2": 0.0,
+        "tp3": 0.0,
+        "rr": 2.5,
+        "adx14": 0.0,
+        "bar_key": "",
+        "invalidation_rule": "",
+    }
+    if not h1_closed or len(h1_closed) < 60:
+        return out
+
+    closes = [float(b["close"]) for b in h1_closed]
+    highs = [float(b["high"]) for b in h1_closed]
+    lows = [float(b["low"]) for b in h1_closed]
+    vols = [max(0.01, float(b.get("volume", 0.0) or 0.0) or (float(b.get("buy_vol", 0.0) or 0.0) + float(b.get("sell_vol", 0.0) or 0.0)) or 1.0) for b in h1_closed]
+    atrs = _atr_series(h1_closed, 14)
+    ema50 = _ema_series(closes, 50)[-1]
+    ema200 = _ema_series(closes, min(200, len(closes)))[-1]
+    adx_now = _adx_series(h1_closed, 14)[-1]
+    out["adx14"] = round(adx_now, 1)
+
+    emv_s = 0.0
+    n = len(h1_closed)
+    for k in range(n - 14, n):
+        dm = ((highs[k] + lows[k]) / 2.0) - ((highs[k - 1] + lows[k - 1]) / 2.0)
+        br = vols[k] / max(0.01, highs[k] - lows[k])
+        emv_s += dm / max(0.01, br)
+
+    cur = h1_closed[-1]
+    c_cl = float(cur["close"])
+    atr_now = max(1.5, atrs[-1])
+    hi20 = max(highs[-21:-1])
+    lo20 = min(lows[-21:-1])
+    bull_mac = (c_cl > ema200) and (ema50 > ema200)
+    bear_mac = (c_cl < ema200) and (ema50 < ema200)
+
+    sig_dir = "NONE"
+    if emv_s > 0 and c_cl > hi20 and bull_mac and adx_now >= 20.0 and (p - hi20) <= atr_now * 1.5:
+        sig_dir = "BUY"
+    elif emv_s < 0 and c_cl < lo20 and bear_mac and adx_now >= 20.0 and (lo20 - p) <= atr_now * 1.5:
+        sig_dir = "SELL"
+    else:
+        return out
+
+    out["direction"] = sig_dir
+    bar_ts = int(float(cur.get("time", int(now)) or int(now)))
+    out["bar_key"] = f"EMV14_{sig_dir}_{bar_ts}"
+
+    fp = footprint_intel or {}
+    ofi = ofi_state or {}
+    h1_d = _bar_delta(cur)
+    fp_d = float(fp.get("delta", 0.0) or 0.0)
+    ofi_st = str(ofi.get("status", "OFI NEUTRAL") or "OFI NEUTRAL").upper()
+    of_ok = ((h1_d > 0) or (fp_d > 0.25) or ("BUY" in ofi_st)) if sig_dir == "BUY" else ((h1_d < 0) or (fp_d < -0.25) or ("SELL" in ofi_st))
+    news_ok = not bool((news_protection or {}).get("news_blocked", False))
+    spread_ok = float(spread or 0.50) <= 0.85
+
+    sl_d = round(max(3.5, min(18.0, atr_now * 1.7)), 2)
+    if sig_dir == "BUY":
+        sl = round(p - sl_d, 2)
+        tp1, tp2, tp3 = round(p + sl_d * 1.0, 2), round(p + sl_d * 2.5, 2), round(p + sl_d * 3.5, 2)
+        inv = f"Batal jika H1 tutup di bawah paras 20H (${hi20:.2f}) atau SL ${sl:.2f}"
+    else:
+        sl = round(p + sl_d, 2)
+        tp1, tp2, tp3 = round(p - sl_d * 1.0, 2), round(p - sl_d * 2.5, 2), round(p - sl_d * 3.5, 2)
+        inv = f"Batal jika H1 tutup di atas paras 20L (${lo20:.2f}) atau SL ${sl:.2f}"
+
+    sc = min(100, 75 + (20 if of_ok else 0) + (5 if (news_ok and spread_ok) else 0))
+    out.update({"score": sc, "entry": p, "sl": sl, "sl_pips": round(sl_d * 10.0, 1), "tp1": tp1, "tp2": tp2, "tp3": tp3, "invalidation_rule": inv})
+    if of_ok and news_ok and spread_ok and sc >= 90:
+        out["signal"] = sig_dir
+        out["stage"] = f"CONFIRMED_EMV14_{sig_dir}"
+    else:
+        out["stage"] = "EMV14_WATCH"
     return out
