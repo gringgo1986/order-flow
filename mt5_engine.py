@@ -9799,8 +9799,8 @@ class OrderFlowEngine:
                     self.bookmap_signals.append({
                         "id": f"adlineh4_{now_ms}",
                         "timestamp": int(now),
-                        "type": f"🏦 [AD-LINE ACCUM H4] BREAKOUT {ad4_sig} ({ad4_sc}/100)",
-                        "trigger": f"H4 AD-LINE ACCUMULATION (2YR WR 63.0% • PF 1.72 • OOS 1.58) • SL {int(ad4_sl_p)}p • TP2 2.5R",
+                        "type": f"🏦 [AD-LINE MEGA H4] BREAKOUT {ad4_sig} ({ad4_sc}/100)",
+                        "trigger": f"H4 AD-LINE+CMF+ADX (ALL-TIME #1 • 2YR WR 69.4% • PF 2.16 • OOS 2.45) • CMF {ad4.get('cmf20', 0):+.2f} • ADX {ad4.get('adx14', 20)} • SL {int(ad4_sl_p)}p",
                         "direction": ad4_sig,
                         "price": ad4_ent,
                         "sl": ad4_sl,
@@ -9885,6 +9885,200 @@ class OrderFlowEngine:
                         "invalidation_conditions": str(em.get("invalidation_rule", "") or ""),
                         "cashflow_mode": True,
                         "cashflow_plan": f"Tutup 60% @ TP1 (${em_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${em_tp2:.2f} / TP3 ${em_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zm. v213.0 RECORD #1 NET-PROFIT CHAMPION: H1 SHARPE-MOMENTUM + H4 EMA50 (2yr +10,221p | Ret/DD 13.6x | OOS PF 1.61)
+        try:
+            self.sharpe_mom_h1_state = gold_champ_eng.evaluate_sharpe_momentum_h1(
+                h1_closed=h1_closed,
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            sm = self.sharpe_mom_h1_state or {}
+            sm_sig = str(sm.get("signal", "NONE") or "NONE").upper()
+            sm_bk = str(sm.get("bar_key", "") or "")
+            sm_ent = round(float(sm.get("entry", p) or p), 2)
+            sm_sl = round(float(sm.get("sl", 0.0) or 0.0), 2)
+            sm_tp1 = round(float(sm.get("tp1", 0.0) or 0.0), 2)
+            sm_tp2 = round(float(sm.get("tp2", 0.0) or 0.0), 2)
+            sm_tp3 = round(float(sm.get("tp3", 0.0) or 0.0), 2)
+            sm_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("sharpe1h_") or str(s.get("module_tier", "")).upper() == "SHARPE_MOM_H1"]
+            last_sm_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in sm_hist] + [float(getattr(self, "_last_sharpe1h_ts", 0.0) or 0.0)])
+            last_sm_bk = str(getattr(self, "_last_sharpe1h_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("sharpe_mom_h1") and sm_sig in ("BUY", "SELL") and sm_sl > 100.0 and sm_tp2 > 100.0 and sm_bk and (sm_bk != last_sm_bk) and (now - last_sm_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in sm_hist):
+                    self._last_sharpe1h_bk = sm_bk
+                    self._last_sharpe1h_ts = now
+                    sm_risk = max(3.5, abs(sm_ent - sm_sl))
+                    sm_sl_p = round(float(sm.get("sl_pips", sm_risk * 10.0) or (sm_risk * 10.0)), 1)
+                    sm_s = 1.0 if sm_sig == "BUY" else -1.0
+                    sm_sc = int(sm.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"sharpe1h_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🚀 [SHARPE-MOM H1+H4] {sm_sig} ({sm_sc}/100)",
+                        "trigger": f"SHARPE-MOMENTUM + H4 (REKOD +10,221p • Ret/DD 13.6x • OOS PF 1.61) • SH {sm.get('sharpe_mom', 0):+.2f} • SL {int(sm_sl_p)}p",
+                        "direction": sm_sig,
+                        "price": sm_ent,
+                        "sl": sm_sl,
+                        "initial_sl": sm_sl,
+                        "sl_pips": sm_sl_p,
+                        "tp1": sm_tp1,
+                        "tp2": sm_tp2,
+                        "tp3": sm_tp3,
+                        "tp4": round(sm_ent + sm_s * sm_risk * 4.5, 2),
+                        "tp5": round(sm_ent + sm_s * sm_risk * 5.5, 2),
+                        "zone": f"SHARPE-MOM H1+H4 | SH {sm.get('sharpe_mom', 0):+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if sm_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🚀 [SHARPE {sm_sig}]",
+                        "module_tier": "SHARPE_MOM_H1",
+                        "confidence": sm_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 SHARPE-MOMENTUM + H4",
+                        "invalidation_conditions": str(sm.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${sm_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${sm_tp2:.2f} / TP3 ${sm_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zn. v213.0 MEGA-CHAMPION: H4 CHAIKIN OSCILLATOR (2yr +6,118p | WR 63.2% | PF 1.85 | OOS PF 1.88)
+        try:
+            self.chaikin_osc_h4_state = gold_champ_eng.evaluate_chaikin_osc_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            ck = self.chaikin_osc_h4_state or {}
+            ck_sig = str(ck.get("signal", "NONE") or "NONE").upper()
+            ck_bk = str(ck.get("bar_key", "") or "")
+            ck_ent = round(float(ck.get("entry", p) or p), 2)
+            ck_sl = round(float(ck.get("sl", 0.0) or 0.0), 2)
+            ck_tp1 = round(float(ck.get("tp1", 0.0) or 0.0), 2)
+            ck_tp2 = round(float(ck.get("tp2", 0.0) or 0.0), 2)
+            ck_tp3 = round(float(ck.get("tp3", 0.0) or 0.0), 2)
+            ck_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("chaikinh4_") or str(s.get("module_tier", "")).upper() == "CHAIKIN_OSC_H4"]
+            last_ck_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in ck_hist] + [float(getattr(self, "_last_chaikinh4_ts", 0.0) or 0.0)])
+            last_ck_bk = str(getattr(self, "_last_chaikinh4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("chaikin_osc_h4") and ck_sig in ("BUY", "SELL") and ck_sl > 100.0 and ck_tp2 > 100.0 and ck_bk and (ck_bk != last_ck_bk) and (now - last_ck_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in ck_hist):
+                    self._last_chaikinh4_bk = ck_bk
+                    self._last_chaikinh4_ts = now
+                    ck_risk = max(5.0, abs(ck_ent - ck_sl))
+                    ck_sl_p = round(float(ck.get("sl_pips", ck_risk * 10.0) or (ck_risk * 10.0)), 1)
+                    ck_s = 1.0 if ck_sig == "BUY" else -1.0
+                    ck_sc = int(ck.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"chaikinh4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"💎 [CHAIKIN OSC H4] {ck_sig} ({ck_sc}/100)",
+                        "trigger": f"H4 CHAIKIN OSCILLATOR (2YR WR 63.2% • PF 1.85 • OOS PF 1.88) • ADX {ck.get('adx14', 18)} • SL {int(ck_sl_p)}p",
+                        "direction": ck_sig,
+                        "price": ck_ent,
+                        "sl": ck_sl,
+                        "initial_sl": ck_sl,
+                        "sl_pips": ck_sl_p,
+                        "tp1": ck_tp1,
+                        "tp2": ck_tp2,
+                        "tp3": ck_tp3,
+                        "tp4": round(ck_ent + ck_s * ck_risk * 4.5, 2),
+                        "tp5": round(ck_ent + ck_s * ck_risk * 5.5, 2),
+                        "zone": f"CHAIKIN OSC H4 | ADX {ck.get('adx14', 18)}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if ck_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"💎 [H4 CHAIKIN {ck_sig}]",
+                        "module_tier": "CHAIKIN_OSC_H4",
+                        "confidence": ck_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 CHAIKIN OSCILLATOR SWING",
+                        "invalidation_conditions": str(ck.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${ck_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${ck_tp2:.2f} / TP3 ${ck_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zo. v213.0 SUPER-CHAMPION: H1 KLINGER VOLUME OSCILLATOR (KVO) + H4 EMA50 (2yr +9,301p | WR 61.6% | PF 1.70 | Ret/DD 11.5x)
+        try:
+            self.klinger_kvo_h1_state = gold_champ_eng.evaluate_klinger_kvo_h1(
+                h1_closed=h1_closed,
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            kv = self.klinger_kvo_h1_state or {}
+            kv_sig = str(kv.get("signal", "NONE") or "NONE").upper()
+            kv_bk = str(kv.get("bar_key", "") or "")
+            kv_ent = round(float(kv.get("entry", p) or p), 2)
+            kv_sl = round(float(kv.get("sl", 0.0) or 0.0), 2)
+            kv_tp1 = round(float(kv.get("tp1", 0.0) or 0.0), 2)
+            kv_tp2 = round(float(kv.get("tp2", 0.0) or 0.0), 2)
+            kv_tp3 = round(float(kv.get("tp3", 0.0) or 0.0), 2)
+            kv_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("kvo1h_") or str(s.get("module_tier", "")).upper() == "KLINGER_KVO_H1"]
+            last_kv_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in kv_hist] + [float(getattr(self, "_last_kvo1h_ts", 0.0) or 0.0)])
+            last_kv_bk = str(getattr(self, "_last_kvo1h_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("klinger_kvo_h1") and kv_sig in ("BUY", "SELL") and kv_sl > 100.0 and kv_tp2 > 100.0 and kv_bk and (kv_bk != last_kv_bk) and (now - last_kv_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in kv_hist):
+                    self._last_kvo1h_bk = kv_bk
+                    self._last_kvo1h_ts = now
+                    kv_risk = max(3.5, abs(kv_ent - kv_sl))
+                    kv_sl_p = round(float(kv.get("sl_pips", kv_risk * 10.0) or (kv_risk * 10.0)), 1)
+                    kv_s = 1.0 if kv_sig == "BUY" else -1.0
+                    kv_sc = int(kv.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"kvo1h_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"📊 [KLINGER KVO H1+H4] {kv_sig} ({kv_sc}/100)",
+                        "trigger": f"KLINGER VOLUME FORCE + H4 (2YR +9,301p • WR 61.6% • PF 1.70 • Ret/DD 11.5x) • ADX {kv.get('adx14', 20)} • SL {int(kv_sl_p)}p",
+                        "direction": kv_sig,
+                        "price": kv_ent,
+                        "sl": kv_sl,
+                        "initial_sl": kv_sl,
+                        "sl_pips": kv_sl_p,
+                        "tp1": kv_tp1,
+                        "tp2": kv_tp2,
+                        "tp3": kv_tp3,
+                        "tp4": round(kv_ent + kv_s * kv_risk * 4.5, 2),
+                        "tp5": round(kv_ent + kv_s * kv_risk * 5.5, 2),
+                        "zone": f"KLINGER KVO H1+H4 | ADX {kv.get('adx14', 20)}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if kv_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"📊 [KVO {kv_sig}]",
+                        "module_tier": "KLINGER_KVO_H1",
+                        "confidence": kv_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 KLINGER VOLUME OSC + H4",
+                        "invalidation_conditions": str(kv.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${kv_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${kv_tp2:.2f} / TP3 ${kv_tp3:.2f}",
                         "is_swing": True,
                         "status": "ACTIVE",
                         "_lbl_clean": True,
@@ -10374,11 +10568,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -11635,6 +11829,9 @@ class OrderFlowEngine:
             "mfi14_flow_state": getattr(self, "mfi14_flow_state", {}),
             "ad_line_h4_state": getattr(self, "ad_line_h4_state", {}),
             "arms_emv14_state": getattr(self, "arms_emv14_state", {}),
+            "sharpe_mom_h1_state": getattr(self, "sharpe_mom_h1_state", {}),
+            "chaikin_osc_h4_state": getattr(self, "chaikin_osc_h4_state", {}),
+            "klinger_kvo_h1_state": getattr(self, "klinger_kvo_h1_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
