@@ -42,16 +42,19 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "arms_emv14_h1": True,             # v212.0 CHAMPION (2yr +6,539p | WR 57.1% | OOS PF 1.41): H1 Arms EMV14
     "sharpe_mom_h1": True,             # v213.0 RECORD #1 NET (2yr +10,221p | Ret/DD 13.6x | OOS PF 1.61): H1 Sharpe-Momentum+H4
     "chaikin_osc_h4": True,            # v213.0 MEGA-CHAMPION (2yr +6,118p | WR 63.2% | PF 1.85 | OOS PF 1.88): H4 Chaikin Osc
-    "klinger_kvo_h1": True,            # v214.0 RECORD Ret/DD 13.8x (2yr +9,395p | WR 63.0% | PF 1.75 | DD 682p): H1 Sortino+Klinger KVO+H4
-    "twiggs_mf21_h4": True,            # v214.0 ALL-TIME #1 OOS PF 2.57 (2yr +5,278p | WR 63.2% | PF 1.91): H4 Twiggs MF(21)
+    "klinger_kvo_h1": True,            # v217.0 RECORD Ret/DD 14.2x (2yr +9,181p | WR 64.9% | PF 1.86 | DD 649p): H1 GainToPain+KVO+H4
+    "twiggs_mf21_h4": True,            # v217.0 RECORD OOS PF 3.08 (2yr +5,182p | WR 66.7% | PF 2.09): H4 Twiggs MF+IntradayInt21
     "kaufman_er14_h1": True,           # v214.0 FRACTAL MEGA (2yr +9,234p | WR 60.8% | PF 1.75 | OOS PF 1.61): H1 Kaufman ER(14)+H4
     "keltner_tmf_h4": True,            # v214.0 MEGA-CHAMPION (2yr +5,739p | WR 62.2% | PF 1.81 | OOS PF 1.57): H4 Keltner+Twiggs MF
     "pvi_mom_h4": True,                # v215.0 MEGA-CHAMPION (2yr +6,050p | WR 62.5% | PF 1.82 | OOS PF 1.76 | DD 898p): H4 PVI
     "nvi_smart_h4": True,              # v216.0 DUAL-SYNC (2yr +4,951p | PF 1.79 | OOS +2,293p PF 2.07 | DD 886p): H4 PVI+NVI Sync
     "zscore_mom20_h4": True,           # v215.0 STATISTICAL (2yr +5,366p | WR 64.7% | PF 1.87 | OOS PF 1.47): H4 Z-Score(20)
     "linreg_ch_tmf_h4": True,          # v216.0 RECORD H4 OOS NET (2yr +6,457p | PF 2.01 | OOS +2,896p PF 2.41): H4 LinReg 1.5s+TMF
-    "ehlers_fisher_h1": True,          # v216.0 RECORD H1 PF 1.93 (2yr +6,255p | WR 62.1% | OOS PF 1.90 | DD 841p): H1 Ehlers Fisher
+    "ehlers_fisher_h1": True,          # v217.0 RECORD H1 PF 2.06 (2yr +7,358p | WR 64.6% | OOS PF 1.86 | DD 752p): H1 Fisher+KVO+H4
     "clv_pressure_h1": True,           # v216.0 LOWEST DD 564p (2yr +2,929p | PF 1.68 | OOS PF 2.39): H1 CLV Close-Dominance
+    "skewness_h4": True,               # v217.0 RECORD H4 DD 572p (2yr +3,528p | WR 63.3% | PF 2.01 | OOS PF 2.49): H4 Skewness(14)
+    "spearman_rank_h4": True,          # v217.0 GOD-TIER DNA (2yr +4,049p | WR 65.6% | PF 1.91 | OOS PF 2.32): H4 Spearman Rank(15)
+    "omega_ratio_h4": True,            # v217.0 GOD-TIER DNA (2yr +4,914p | WR 64.0% | PF 1.90 | DD 742p 6.6x): H4 Omega Ratio(14)
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
