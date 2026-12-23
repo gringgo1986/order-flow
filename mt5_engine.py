@@ -18,7 +18,7 @@ except Exception:
     _HTTPAdapter = None
 import json
 import threading
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from typing import List, Dict, Any, Optional
 import orderflow_intelligence as of_intel
 import sniper_precision_engine as sp_engine
@@ -6376,6 +6376,12 @@ class OrderFlowEngine:
         if not self.candles or len(self.candles) < 2:
             return
 
+        # v216.1: Dead Session Guard (01:30 - 07:00 MYT) — blocks thin-liquidity midnight traps swept at 09:00 AM Asia open
+        _myt_dt_cl = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
+        _myt_min_cl = _myt_dt_cl.hour * 60 + _myt_dt_cl.minute
+        if 90 <= _myt_min_cl < 420:
+            return
+
         c = self.current_candle or self.candles[-1]
         prev_c = self.candles[-1] if self.current_candle else (self.candles[-2] if len(self.candles) >= 2 else None)
 
@@ -6461,6 +6467,12 @@ class OrderFlowEngine:
         Modul 3: ClusterDelta Pro Engine (POC Expansion + Delta Climax + Order Flow Confluence).
         """
         if not self.candles or len(self.candles) < 2:
+            return
+
+        # v216.1: Dead Session Guard (01:30 - 07:00 MYT) — blocks thin-liquidity midnight traps swept at 09:00 AM Asia open
+        _myt_dt_cl = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
+        _myt_min_cl = _myt_dt_cl.hour * 60 + _myt_dt_cl.minute
+        if 90 <= _myt_min_cl < 420:
             return
 
         c = self.current_candle or self.candles[-1]
@@ -7484,6 +7496,15 @@ class OrderFlowEngine:
                     if (not at_edge) and (not ev["modules"]["lilin"]["pass"]):
                         continue
             if m_tier:
+                # v216.1: Dead Session Guard (01:30 - 07:00 MYT) for legacy bmz_/cl_/ln_/fp_/dom_ emitters (-300p saved!)
+                _myt_dt_5m = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
+                _myt_min_5m = _myt_dt_5m.hour * 60 + _myt_dt_5m.minute
+                if (90 <= _myt_min_5m < 420) and m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+"):
+                    continue
+                # v216.1: Legacy ln_ (LILIN SNR) toggle gate — OFF by default (replaced by aisnr_ + Harami + Double-Wick)
+                if m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+", "FOOTPRINT", "CLUSTER", "DOM"):
+                    if not inst_ctrl.is_scanner_enabled("legacy_lilin_snr"):
+                        continue
                 d_str = ev["direction"]
                 snr_tag = ev["snr_tag"] or "STRUKTUR PASARAN"
                 ticks_str = fmt_ticks(ev)
