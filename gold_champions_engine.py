@@ -2208,8 +2208,9 @@ def evaluate_vp_atr_escape(
     })
 
     atr_exp_ok = (cur_tr >= atr_now * 1.35) and (abs(body) >= atr_now * 0.85)
-    bull_escape = (p_cl <= vah) and (c_cl > vah + atr_now * 0.15) and (body > 0.0)
-    bear_escape = (p_cl >= val) and (c_cl < val - atr_now * 0.15) and (body < 0.0)
+    # v216.1: Anti-Chasing Shield (<= 1.5x ATR from VAH/VAL) — prevents chasing $11+ past breakout into exhaustion!
+    bull_escape = (p_cl <= vah) and (c_cl > vah + atr_now * 0.15) and ((p - vah) <= atr_now * 1.5) and (body > 0.0)
+    bear_escape = (p_cl >= val) and (c_cl < val - atr_now * 0.15) and ((val - p) <= atr_now * 1.5) and (body < 0.0)
 
     sig_dir = "NONE"
     if bull_escape and atr_exp_ok and bull_tr:
