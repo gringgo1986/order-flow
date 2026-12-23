@@ -9571,6 +9571,200 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4zh. v211.0 SUPER-CHAMPION #20: H4 CMF(20) SMART MONEY FLOW (2yr +4,728p | WR 63.7% | PF 1.75 | OOS PF 1.56)
+        try:
+            self.cmf20_h4_state = gold_champ_eng.evaluate_cmf20_smart_flow_h4(
+                h4_closed=h4_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            c4 = self.cmf20_h4_state or {}
+            c4_sig = str(c4.get("signal", "NONE") or "NONE").upper()
+            c4_bk = str(c4.get("bar_key", "") or "")
+            c4_ent = round(float(c4.get("entry", p) or p), 2)
+            c4_sl = round(float(c4.get("sl", 0.0) or 0.0), 2)
+            c4_tp1 = round(float(c4.get("tp1", 0.0) or 0.0), 2)
+            c4_tp2 = round(float(c4.get("tp2", 0.0) or 0.0), 2)
+            c4_tp3 = round(float(c4.get("tp3", 0.0) or 0.0), 2)
+            c4_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("cmf20h4_") or str(s.get("module_tier", "")).upper() == "CMF20_SMART_FLOW_H4"]
+            last_c4_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in c4_hist] + [float(getattr(self, "_last_cmf20h4_ts", 0.0) or 0.0)])
+            last_c4_bk = str(getattr(self, "_last_cmf20h4_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("cmf20_smart_flow_h4") and c4_sig in ("BUY", "SELL") and c4_sl > 100.0 and c4_tp2 > 100.0 and c4_bk and (c4_bk != last_c4_bk) and (now - last_c4_ts >= 28800.0):
+                if not any((not s.get("is_closed")) for s in c4_hist):
+                    self._last_cmf20h4_bk = c4_bk
+                    self._last_cmf20h4_ts = now
+                    c4_risk = max(5.0, abs(c4_ent - c4_sl))
+                    c4_sl_p = round(float(c4.get("sl_pips", c4_risk * 10.0) or (c4_risk * 10.0)), 1)
+                    c4_s = 1.0 if c4_sig == "BUY" else -1.0
+                    c4_sc = int(c4.get("score", 95) or 95)
+                    c4v = float(c4.get("cmf20", 0.0) or 0.0)
+                    self.bookmap_signals.append({
+                        "id": f"cmf20h4_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"👑 [CMF20 SMART FLOW H4] CMF {c4v:+.2f} {c4_sig} ({c4_sc}/100)",
+                        "trigger": f"SUPER-CHAMPION H4 CMF20 (2YR WR 63.7% • PF 1.75 • OOS 1.56) • SL {int(c4_sl_p)}p • TP2 2.5R",
+                        "direction": c4_sig,
+                        "price": c4_ent,
+                        "sl": c4_sl,
+                        "initial_sl": c4_sl,
+                        "sl_pips": c4_sl_p,
+                        "tp1": c4_tp1,
+                        "tp2": c4_tp2,
+                        "tp3": c4_tp3,
+                        "tp4": round(c4_ent + c4_s * c4_risk * 4.5, 2),
+                        "tp5": round(c4_ent + c4_s * c4_risk * 5.5, 2),
+                        "zone": f"CMF20 FLOW H4 | CMF {c4v:+.2f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if c4_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"👑 [H4 CMF20 {c4_sig}]",
+                        "module_tier": "CMF20_SMART_FLOW_H4",
+                        "confidence": c4_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H4 CMF(20) SMART MONEY FLOW SWING",
+                        "invalidation_conditions": str(c4.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${c4_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${c4_tp2:.2f} / TP3 ${c4_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zi. v211.0 CHAMPION #21: H1 ELDER FORCE INDEX(13) BREAKOUT (2yr +7,480p | WR 57.7% | PF 1.41 | OOS PF 1.27)
+        try:
+            self.elder_force13_state = gold_champ_eng.evaluate_elder_force13_h1(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            ef = self.elder_force13_state or {}
+            ef_sig = str(ef.get("signal", "NONE") or "NONE").upper()
+            ef_bk = str(ef.get("bar_key", "") or "")
+            ef_ent = round(float(ef.get("entry", p) or p), 2)
+            ef_sl = round(float(ef.get("sl", 0.0) or 0.0), 2)
+            ef_tp1 = round(float(ef.get("tp1", 0.0) or 0.0), 2)
+            ef_tp2 = round(float(ef.get("tp2", 0.0) or 0.0), 2)
+            ef_tp3 = round(float(ef.get("tp3", 0.0) or 0.0), 2)
+            ef_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("elder13_") or str(s.get("module_tier", "")).upper() == "ELDER_FORCE13_H1"]
+            last_ef_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in ef_hist] + [float(getattr(self, "_last_elder13_ts", 0.0) or 0.0)])
+            last_ef_bk = str(getattr(self, "_last_elder13_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("elder_force13_h1") and ef_sig in ("BUY", "SELL") and ef_sl > 100.0 and ef_tp2 > 100.0 and ef_bk and (ef_bk != last_ef_bk) and (now - last_ef_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in ef_hist):
+                    self._last_elder13_bk = ef_bk
+                    self._last_elder13_ts = now
+                    ef_risk = max(3.5, abs(ef_ent - ef_sl))
+                    ef_sl_p = round(float(ef.get("sl_pips", ef_risk * 10.0) or (ef_risk * 10.0)), 1)
+                    ef_s = 1.0 if ef_sig == "BUY" else -1.0
+                    ef_sc = int(ef.get("score", 95) or 95)
+                    self.bookmap_signals.append({
+                        "id": f"elder13_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"⚡ [ELDER FORCE 13 H1] THRUST {ef_sig} ({ef_sc}/100)",
+                        "trigger": f"ELDER FORCE(13) BO (2YR +7,480p • OOS PF 1.27) • ADX {ef.get('adx14', 20)} • SL {int(ef_sl_p)}p • TP2 2.5R",
+                        "direction": ef_sig,
+                        "price": ef_ent,
+                        "sl": ef_sl,
+                        "initial_sl": ef_sl,
+                        "sl_pips": ef_sl_p,
+                        "tp1": ef_tp1,
+                        "tp2": ef_tp2,
+                        "tp3": ef_tp3,
+                        "tp4": round(ef_ent + ef_s * ef_risk * 4.5, 2),
+                        "tp5": round(ef_ent + ef_s * ef_risk * 5.5, 2),
+                        "zone": f"ELDER FORCE 13 H1 | ADX {ef.get('adx14', 20)}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if ef_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"⚡ [ELDER13 {ef_sig}]",
+                        "module_tier": "ELDER_FORCE13_H1",
+                        "confidence": ef_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 ELDER FORCE INDEX(13) BREAKOUT",
+                        "invalidation_conditions": str(ef.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${ef_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${ef_tp2:.2f} / TP3 ${ef_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
+        # 4zj. v211.0 CHAMPION #22: H1 MFI(14) MONEY FLOW INDEX BREAKOUT (2yr +5,803p | WR 55.6% | PF 1.33 | OOS PF 1.27)
+        try:
+            self.mfi14_flow_state = gold_champ_eng.evaluate_mfi14_flow_h1(
+                h1_closed=h1_closed,
+                live_price=p,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            mf = self.mfi14_flow_state or {}
+            mf_sig = str(mf.get("signal", "NONE") or "NONE").upper()
+            mf_bk = str(mf.get("bar_key", "") or "")
+            mf_ent = round(float(mf.get("entry", p) or p), 2)
+            mf_sl = round(float(mf.get("sl", 0.0) or 0.0), 2)
+            mf_tp1 = round(float(mf.get("tp1", 0.0) or 0.0), 2)
+            mf_tp2 = round(float(mf.get("tp2", 0.0) or 0.0), 2)
+            mf_tp3 = round(float(mf.get("tp3", 0.0) or 0.0), 2)
+            mf_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("mfi14_") or str(s.get("module_tier", "")).upper() == "MFI14_FLOW_H1"]
+            last_mf_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in mf_hist] + [float(getattr(self, "_last_mfi14_ts", 0.0) or 0.0)])
+            last_mf_bk = str(getattr(self, "_last_mfi14_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("mfi14_flow_h1") and mf_sig in ("BUY", "SELL") and mf_sl > 100.0 and mf_tp2 > 100.0 and mf_bk and (mf_bk != last_mf_bk) and (now - last_mf_ts >= 21600.0):
+                if not any((not s.get("is_closed")) for s in mf_hist):
+                    self._last_mfi14_bk = mf_bk
+                    self._last_mfi14_ts = now
+                    mf_risk = max(3.5, abs(mf_ent - mf_sl))
+                    mf_sl_p = round(float(mf.get("sl_pips", mf_risk * 10.0) or (mf_risk * 10.0)), 1)
+                    mf_s = 1.0 if mf_sig == "BUY" else -1.0
+                    mf_sc = int(mf.get("score", 95) or 95)
+                    mf_v = float(mf.get("mfi14", 50.0) or 50.0)
+                    self.bookmap_signals.append({
+                        "id": f"mfi14_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"💎 [MFI14 MONEY FLOW H1] MFI {mf_v:.0f} {mf_sig} ({mf_sc}/100)",
+                        "trigger": f"MFI(14) MONEY FLOW BO (2YR +5,803p • OOS PF 1.27) • SL {int(mf_sl_p)}p • TP2 2.5R",
+                        "direction": mf_sig,
+                        "price": mf_ent,
+                        "sl": mf_sl,
+                        "initial_sl": mf_sl,
+                        "sl_pips": mf_sl_p,
+                        "tp1": mf_tp1,
+                        "tp2": mf_tp2,
+                        "tp3": mf_tp3,
+                        "tp4": round(mf_ent + mf_s * mf_risk * 4.5, 2),
+                        "tp5": round(mf_ent + mf_s * mf_risk * 5.5, 2),
+                        "zone": f"MFI14 FLOW H1 | MFI {mf_v:.0f}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if mf_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"💎 [MFI14 {mf_sig}]",
+                        "module_tier": "MFI14_FLOW_H1",
+                        "confidence": mf_sc,
+                        "rr_ratio": 2.5,
+                        "active_strategy_name": "H1 MFI(14) MONEY FLOW BREAKOUT",
+                        "invalidation_conditions": str(mf.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${mf_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${mf_tp2:.2f} / TP3 ${mf_tp3:.2f}",
+                        "is_swing": True,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -10051,11 +10245,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -11307,6 +11501,9 @@ class OrderFlowEngine:
             "cmf20_smart_flow_state": getattr(self, "cmf20_smart_flow_state", {}),
             "aroon25_ignition_state": getattr(self, "aroon25_ignition_state", {}),
             "donchian_20_h4_state": getattr(self, "donchian_20_h4_state", {}),
+            "cmf20_h4_state": getattr(self, "cmf20_h4_state", {}),
+            "elder_force13_state": getattr(self, "elder_force13_state", {}),
+            "mfi14_flow_state": getattr(self, "mfi14_flow_state", {}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
