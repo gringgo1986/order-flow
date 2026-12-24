@@ -62,9 +62,11 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "harmonic_prz": False,              # Backtest PF 0.04 — OFF default (Chart overlay stays available)
     "legacy_ai_precision_v89": False,   # v207.2: Legacy Eng 8/9 Backtest PF 0.87 — OFF default (replaced by aisnr_ PF 4.29 & sopmtf_)
     "legacy_lilin_snr": False,          # v216.1: Legacy ln_ LILIN SNR (Live WR 25% PF 0.22, -180p) — OFF default (replaced by aisnr_ + Harami)
+    "legacy_cluster": False,            # v217.1: Legacy cl_ CLUSTER (Live 0W/2L -150p, no LN confirmation) — OFF default (s5m_ uses Cluster at 100% WR)
+    "vp_escape_h1": False,              # v217.1: vpe1_ VP ESCAPE H1 (2-day live 0W/2L -472.3p giant SL 228-244p) — OFF default
 }
 
-_CONFIG_SCHEMA_VERSION = 216
+_CONFIG_SCHEMA_VERSION = 217
 _MIGRATE_OFF_SCANNERS = (
     "institutional_smc_wyckoff",
     "cta_squeeze",
@@ -72,6 +74,8 @@ _MIGRATE_OFF_SCANNERS = (
     "harmonic_prz",
     "legacy_ai_precision_v89",
     "legacy_lilin_snr",
+    "legacy_cluster",
+    "vp_escape_h1",
 )
 
 DEFAULT_CONFIG: Dict[str, Any] = {
