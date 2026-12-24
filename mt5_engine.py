@@ -10904,6 +10904,72 @@ class OrderFlowEngine:
         except Exception:
             pass
 
+        # 4zzb. v218.0 GRINGGO BOOKMAP AI SIGNAL PRO (>= 80/100 ULTRA-CONFLUENCE | BACKTEST WR 83.3% | PF 7.80)
+        try:
+            self.bookmap_ai_pro_state = gold_champ_eng.evaluate_bookmap_ai_signal_pro(
+                h1_closed=h1_closed,
+                m5_closed=m5_closed,
+                live_price=p,
+                bookmap_intel=self.bookmap_intel,
+                footprint_intel=self.footprint_intel,
+                ofi_state=getattr(self, "ofi_state", None),
+                news_protection=getattr(self, "news_protection_state", None),
+                spread=float(self.spread or 0.50),
+                now_ts=now,
+            )
+            bm_ai = self.bookmap_ai_pro_state or {}
+            bm_sig = str(bm_ai.get("signal", "WAIT") or "WAIT").upper()
+            bm_bk = str(bm_ai.get("bar_key", "") or "")
+            bm_ent = round(float(bm_ai.get("entry", p) or p), 2)
+            bm_sl = round(float(bm_ai.get("sl", 0.0) or 0.0), 2)
+            bm_tp1 = round(float(bm_ai.get("tp1", 0.0) or 0.0), 2)
+            bm_tp2 = round(float(bm_ai.get("tp2", 0.0) or 0.0), 2)
+            bm_tp3 = round(float(bm_ai.get("tp3", 0.0) or 0.0), 2)
+            bm_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("bmai_") or str(s.get("module_tier", "")).upper() == "BOOKMAP_AI_PRO"]
+            last_bm_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in bm_hist] + [float(getattr(self, "_last_bmai_ts", 0.0) or 0.0)])
+            last_bm_bk = str(getattr(self, "_last_bmai_bk", "") or "")
+            if inst_ctrl.is_scanner_enabled("bookmap_ai_sniper") and bm_sig in ("BUY", "SELL") and bm_sl > 100.0 and bm_tp2 > 100.0 and bm_bk and (bm_bk != last_bm_bk) and (now - last_bm_ts >= 3600.0):
+                if not any((not s.get("is_closed")) for s in bm_hist):
+                    self._last_bmai_bk = bm_bk
+                    self._last_bmai_ts = now
+                    bm_risk = max(3.5, abs(bm_ent - bm_sl))
+                    bm_sl_p = round(float(bm_ai.get("sl_pips", bm_risk * 10.0) or (bm_risk * 10.0)), 1)
+                    bm_s = 1.0 if bm_sig == "BUY" else -1.0
+                    bm_sc = int(bm_ai.get("score", 85) or 85)
+                    self.bookmap_signals.append({
+                        "id": f"bmai_{now_ms}",
+                        "timestamp": int(now),
+                        "type": f"🔥 [BOOKMAP AI PRO] {bm_ai.get('classification', 'HIGH CONFIDENCE')} {bm_sig} ({bm_sc}/100)",
+                        "trigger": f"BOOKMAP AI ≥80 (ABS:{bm_ai.get('absorption_status')} • SWP:{bm_ai.get('sweep_status')} • CVD:{bm_ai.get('cvd_status')} • {bm_ai.get('m5_confirmation')}) • SL {int(bm_sl_p)}p",
+                        "direction": bm_sig,
+                        "price": bm_ent,
+                        "sl": bm_sl,
+                        "initial_sl": bm_sl,
+                        "sl_pips": bm_sl_p,
+                        "tp1": bm_tp1,
+                        "tp2": bm_tp2,
+                        "tp3": bm_tp3,
+                        "tp4": round(bm_ent + bm_s * bm_risk * 4.2, 2),
+                        "tp5": round(bm_ent + bm_s * bm_risk * 5.0, 2),
+                        "zone": f"BOOKMAP AI PRO | {bm_ai.get('entry_zone', '')} | {bm_ai.get('h1_trend', '')}",
+                        "wall_lots": round(float((self.bookmap_intel or {}).get("dom_bid_oz" if bm_sig == "BUY" else "dom_ask_oz", 0.0) or 0.0), 1),
+                        "badge": f"🔥 [BM-AI {bm_sig} {bm_sc}]",
+                        "module_tier": "BOOKMAP_AI_PRO",
+                        "confidence": bm_sc,
+                        "rr_ratio": 2.4,
+                        "active_strategy_name": "GRINGGO BOOKMAP AI SIGNAL PRO",
+                        "invalidation_conditions": str(bm_ai.get("invalidation_rule", "") or ""),
+                        "cashflow_mode": True,
+                        "cashflow_plan": f"Tutup 60% @ TP1 (${bm_tp1:.2f} / +1.0R) → BE +8p → 40% Runner ke TP2 ${bm_tp2:.2f} / TP3 ${bm_tp3:.2f}",
+                        "is_swing": False,
+                        "status": "ACTIVE",
+                        "_lbl_clean": True,
+                    })
+                    if len(self.bookmap_signals) > 500:
+                        self.bookmap_signals.pop(0)
+        except Exception:
+            pass
+
         self.precision_panel = sp_engine.evaluate_precision_setup(
             h1_closed=h1_closed,
             m15_closed=m15_closed,
@@ -11354,6 +11420,10 @@ class OrderFlowEngine:
             best_gain_pips = round((eff_hi - entry) * 10, 1) if is_buy else round((entry - eff_lo) * 10, 1)
             worst_gain_pips = round((eff_lo - entry) * 10, 1) if is_buy else round((entry - eff_hi) * 10, 1)
 
+            # v218.0 Module 13: Real-time MFE (Max Favorable) & MAE (Max Adverse) Excursion tracking in pips
+            sig["mfe_pips"] = round(max(float(sig.get("mfe_pips", 0.0) or 0.0), max(0.0, best_gain_pips)), 1)
+            sig["mae_pips"] = round(max(float(sig.get("mae_pips", 0.0) or 0.0), max(0.0, -worst_gain_pips)), 1)
+
             # v202.0: Always keep live floating pips updated on backend!
             if not sig.get("partial_tp1_locked"):
                 sig["result_pips"] = gain_pips
@@ -11384,11 +11454,11 @@ class OrderFlowEngine:
             sig_tier_u = str(sig.get("module_tier", "") or "").upper()
             is_cashflow_sig = bool(
                 sig.get("cashflow_mode")
-                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "linregh4_", "fisher1h_", "clv1h_", "skewh4_", "spearmanh4_", "omegah4_", "aip_"))
+                or sig_id_str.startswith(("swg_", "dj_", "cta_", "nysb_", "wkb_", "pdh_", "asb_", "snd_", "mob_", "maf1_", "maf4_", "vpe1_", "vpe4_", "orb9_", "ste1_", "sopmtf_", "aisnr_", "inst_", "crtfvg_", "mlsmc_", "harm_", "don55_", "swptr_", "cmf20_", "aroon25_", "don20h4_", "cmf20h4_", "elder13_", "mfi14_", "adlineh4_", "emv14_", "sharpe1h_", "chaikinh4_", "kvo1h_", "tmf21h4_", "kaufman1h_", "keltnerh4_", "pvih4_", "nvih4_", "zscoreh4_", "linregh4_", "fisher1h_", "clv1h_", "skewh4_", "spearmanh4_", "omegah4_", "bmai_", "aip_"))
                 or sig_tier_u in (
                     "SWING_H4_H1", "DOJI_ORIGIN_A+", "CTA_SQUEEZE_H1", "NY_SILVER_BULLET",
                     "WEEKLY_BREAKOUT_H1", "PDH_PDL_BREAKOUT_H1", "ASIAN_BOX_M30", "SND_RBR_DBD_H1", "MARUBOZU_OB_H1",
-                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "LINREG_CH_TMF_H4", "EHLERS_FISHER_H1", "CLV_PRESSURE_H1", "SKEWNESS_H4", "SPEARMAN_RANK_H4", "OMEGA_RATIO_H4", "AI_PRECISION_A+", "AI_PRECISION_A",
+                    "MA_FRACTAL_H1", "MA_FRACTAL_H4", "VP_ESCAPE_H1", "VP_ESCAPE_H4", "ORB_9AM_MYT", "STOCH_EMA_H1", "SOP_GRINGGO_MTF", "AI_PRECISION_SNR", "INSTITUTIONAL_SMC_WYCKOFF", "SMC_CRT_FVG", "ML_SMC_KNN", "HARMONIC_PRZ_SNIPER", "DONCHIAN_55_TURTLE_H1", "H1_BSL_SSL_SWEEP_TREND", "CMF20_SMART_FLOW_H1", "AROON25_IGNITION_H1", "DONCHIAN_20_SWING_H4", "CMF20_SMART_FLOW_H4", "ELDER_FORCE13_H1", "MFI14_FLOW_H1", "AD_LINE_SWING_H4", "ARMS_EMV14_H1", "SHARPE_MOM_H1", "CHAIKIN_OSC_H4", "KLINGER_KVO_H1", "TWIGGS_MF21_H4", "KAUFMAN_ER14_H1", "KELTNER_TMF_H4", "PVI_MOM_H4", "NVI_SMART_H4", "ZSCORE_MOM20_H4", "LINREG_CH_TMF_H4", "EHLERS_FISHER_H1", "CLV_PRESSURE_H1", "SKEWNESS_H4", "SPEARMAN_RANK_H4", "OMEGA_RATIO_H4", "BOOKMAP_AI_PRO", "AI_PRECISION_A+", "AI_PRECISION_A",
                 )
             )
             if is_cashflow_sig:
@@ -12660,6 +12730,8 @@ class OrderFlowEngine:
             "skewness_h4_state": getattr(self, "skewness_h4_state", {}),
             "spearman_rank_h4_state": getattr(self, "spearman_rank_h4_state", {}),
             "omega_ratio_h4_state": getattr(self, "omega_ratio_h4_state", {}),
+            "bookmap_ai_pro_state": getattr(self, "bookmap_ai_pro_state", {}),
+            "comex_gc_adapter": of_intel.get_comex_gc_adapter_status(),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
