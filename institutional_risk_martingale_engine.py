@@ -55,6 +55,7 @@ DEFAULT_STRATEGY_TOGGLES: Dict[str, bool] = {
     "skewness_h4": True,               # v217.0 RECORD H4 DD 572p (2yr +3,528p | WR 63.3% | PF 2.01 | OOS PF 2.49): H4 Skewness(14)
     "spearman_rank_h4": True,          # v217.0 GOD-TIER DNA (2yr +4,049p | WR 65.6% | PF 1.91 | OOS PF 2.32): H4 Spearman Rank(15)
     "omega_ratio_h4": True,            # v217.0 GOD-TIER DNA (2yr +4,914p | WR 64.0% | PF 1.90 | DD 742p 6.6x): H4 Omega Ratio(14)
+    "bookmap_ai_sniper": True,         # v218.0 BOOKMAP AI PRO >=80/100 (Backtest WR 83.3% | PF 7.80 | DD 43p): Ultra-Confluence M5+H1
     # v207.0 Backtest Audit: OFF by default (PF < 0.85); Admin can re-enable anytime
     "institutional_smc_wyckoff": False, # Backtest PF 0.76 — OFF default
     "cta_squeeze": False,               # Backtest PF 0.84 — OFF default
