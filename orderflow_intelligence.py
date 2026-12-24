@@ -384,3 +384,31 @@ def analyze_footprint_intelligence(
         "delta_divergence": delta_div,
         "data_real": bool(real_trades_count > 0 or bool(cur.get("real_delta", False)) or bool(prev.get("real_delta", False))),
     }
+
+
+def get_comex_gc_adapter_status() -> Dict[str, Any]:
+    """
+    v218.0 Module 10 & 14: Honest COMEX GC / Official Bookmap API Adapter Interface.
+    Never fabricates CME COMEX GC futures depth or institutional order flow.
+    Reports NOT CONNECTED until official CME/Rithmic/CQG/Bookmap API credentials are provided.
+    """
+    import os
+    api_url = str(os.getenv("BOOKMAP_COMEX_API_URL", "") or "").strip()
+    api_key = str(os.getenv("BOOKMAP_COMEX_API_KEY", "") or "").strip()
+    if api_url and api_key:
+        return {
+            "connected": False,
+            "status": "CONFIGURED_PENDING_HANDSHAKE",
+            "instrument": "COMEX GC (Gold Futures)",
+            "active_fallback_feed": "SWISSQUOTE XAUUSD SPOT + BINANCE PAXG EXCHANGE L2",
+            "reason": "Adapter sedia berhubung apabila pelayan rasmi Bookmap/CME aktif",
+            "comex_verified": False,
+        }
+    return {
+        "connected": False,
+        "status": "NOT CONNECTED",
+        "instrument": "COMEX GC (Gold Futures)",
+        "active_fallback_feed": "SWISSQUOTE XAUUSD SPOT + BINANCE PAXG EXCHANGE L2",
+        "reason": "Memerlukan lesen CME Market Data / Rithmic / Bookmap API Key rasmi (tiada data rekaan digunakan)",
+        "comex_verified": False,
+    }
