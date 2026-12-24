@@ -6469,6 +6469,9 @@ class OrderFlowEngine:
         if not self.candles or len(self.candles) < 2:
             return
 
+        # v217.1: Legacy cl_ CLUSTER toggle gate (OFF default — replaced by 5-Modul S+ s5m_)
+        if not inst_ctrl.is_scanner_enabled("legacy_cluster"):
+            return
         # v216.1: Dead Session Guard (01:30 - 07:00 MYT) — blocks thin-liquidity midnight traps swept at 09:00 AM Asia open
         _myt_dt_cl = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
         _myt_min_cl = _myt_dt_cl.hour * 60 + _myt_dt_cl.minute
@@ -7501,7 +7504,9 @@ class OrderFlowEngine:
                 _myt_min_5m = _myt_dt_5m.hour * 60 + _myt_dt_5m.minute
                 if (90 <= _myt_min_5m < 420) and m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+"):
                     continue
-                # v216.1: Legacy ln_ (LILIN SNR) toggle gate — OFF by default (replaced by aisnr_ + Harami + Double-Wick)
+                # v216.1 / v217.1: Legacy ln_ (LILIN SNR) & cl_ (CLUSTER) toggle gates — OFF by default
+                if m_tier == "CLUSTER" and not inst_ctrl.is_scanner_enabled("legacy_cluster"):
+                    continue
                 if m_tier not in ("SNIPER_S++", "5MOD_S+", "KONFLUENS_A+", "BOOKMAP_A+", "FOOTPRINT", "CLUSTER", "DOM"):
                     if not inst_ctrl.is_scanner_enabled("legacy_lilin_snr"):
                         continue
@@ -8345,9 +8350,20 @@ class OrderFlowEngine:
             snd_tp2 = round(float(snd_st.get("tp2", 0.0) or 0.0), 2)
             snd_tp3 = round(float(snd_st.get("tp3", 0.0) or 0.0), 2)
             last_snd_zk = str(getattr(self, "_last_snd_rbr_dbd_zone_key", "") or "")
+            # v217.1: Dead-Session Guard (01:00-07:00 MYT) + H1 EMA20/50 Trend Alignment + 60m Cooldown
+            _myt_snd = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
+            _snd_dead = 60 <= (_myt_snd.hour * 60 + _myt_snd.minute) < 420
+            _snd_h1_ok = True
+            if h1_closed and len(h1_closed) >= 50 and snd_act in ("BUY", "SELL"):
+                _h1_cl_s = [float(b["close"]) for b in h1_closed]
+                _h1_e20_s = gold_champ_eng._ema_series(_h1_cl_s, 20)[-1]
+                _h1_e50_s = gold_champ_eng._ema_series(_h1_cl_s, 50)[-1]
+                _snd_h1_ok = (_h1_e20_s >= _h1_e50_s and _h1_cl_s[-1] >= _h1_e50_s) if snd_act == "BUY" else (_h1_e20_s <= _h1_e50_s and _h1_cl_s[-1] <= _h1_e50_s)
+            _snd_hist = [s for s in self.bookmap_signals if str(s.get("id", "")).startswith("snd_") or str(s.get("module_tier", "")).upper() == "SND_RBR_DBD_H1"]
+            _last_snd_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in _snd_hist] + [float(getattr(self, "_last_snd_ts", 0.0) or 0.0)])
             # Strictly 1 elite signal per unique Fresh RBR/DBR/DBD/RBD zone! (v204.2: Anti-Chasing D1/H4 SNR + SL <= 90p)
             snd_raw_sl_p = round(abs(snd_ent - snd_sl) * 10.0, 1) if (snd_ent > 100.0 and snd_sl > 100.0) else 999.0
-            if inst_ctrl.is_scanner_enabled("snd_4pattern") and snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_raw_sl_p <= 90.0 and (not self._is_chasing_into_htf_snr(snd_ent, snd_act, 6.0)) and snd_zk and (snd_zk != last_snd_zk):
+            if (not _snd_dead) and _snd_h1_ok and (now - _last_snd_ts >= 3600.0) and inst_ctrl.is_scanner_enabled("snd_4pattern") and snd_act in ("BUY", "SELL") and snd_sl > 100.0 and snd_tp2 > 100.0 and snd_raw_sl_p <= 90.0 and (not self._is_chasing_into_htf_snr(snd_ent, snd_act, 6.0)) and snd_zk and (snd_zk != last_snd_zk):
                 has_open_snd_same = any(
                     (not s.get("is_closed"))
                     and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -8356,6 +8372,7 @@ class OrderFlowEngine:
                 )
                 if not has_open_snd_same:
                     self._last_snd_rbr_dbd_zone_key = snd_zk
+                    self._last_snd_ts = now
                     snd_risk = max(1.8, abs(snd_ent - snd_sl))
                     snd_sl_pips = round(float(snd_st.get("sl_pips", snd_risk * 10.0) or (snd_risk * 10.0)), 1)
                     snd_s = 1.0 if snd_act == "BUY" else -1.0
@@ -8574,8 +8591,9 @@ class OrderFlowEngine:
                 _v_tp2 = round(float(_v_st.get("tp2", 0.0) or 0.0), 2)
                 _v_tp3 = round(float(_v_st.get("tp3", 0.0) or 0.0), 2)
                 _last_vbk = str(getattr(self, _vp_last_attr, "") or "")
-                # Strictly 1 signal per unique Volume Profile VAH/VAL Escape candle!
-                if _v_act in ("BUY", "SELL") and _v_sl > 100.0 and _v_tp2 > 100.0 and _v_bk and (_v_bk != _last_vbk):
+                # Strictly 1 signal per unique Volume Profile VAH/VAL Escape candle! (v217.1: vpe1_ gated by vp_escape_h1 toggle)
+                _vp_enabled = inst_ctrl.is_scanner_enabled("vp_escape_h1") if _vp_tier == "VP_ESCAPE_H1" else inst_ctrl.is_scanner_enabled("ma_fractal_vp")
+                if _vp_enabled and _v_act in ("BUY", "SELL") and _v_sl > 100.0 and _v_tp2 > 100.0 and _v_bk and (_v_bk != _last_vbk):
                     has_open_v = any(
                         (not s.get("is_closed"))
                         and str(s.get("status", "ACTIVE")).upper() == "ACTIVE"
@@ -8904,7 +8922,10 @@ class OrderFlowEngine:
             asn_tp1 = round(float(asn.get("tp1", 0.0) or 0.0), 2)
             asn_tp2 = round(float(asn.get("tp2", 0.0) or 0.0), 2)
             asn_tp3 = round(float(asn.get("tp3", 0.0) or 0.0), 2)
-            if inst_ctrl.is_scanner_enabled("ai_snr_sniper") and asn_act in ("BUY", "SELL") and asn_sl > 100.0 and asn_tp2 > 100.0 and asn_zk:
+            # v217.1: Dead-Session Guard (01:00 - 07:00 MYT) on AI Precision SNR
+            _myt_asn = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
+            _asn_dead = 60 <= (_myt_asn.hour * 60 + _myt_asn.minute) < 420
+            if (not _asn_dead) and inst_ctrl.is_scanner_enabled("ai_snr_sniper") and asn_act in ("BUY", "SELL") and asn_sl > 100.0 and asn_tp2 > 100.0 and asn_zk:
                 asn_hist = [
                     s for s in self.bookmap_signals
                     if (str(s.get("id", "")).startswith("aisnr_") or str(s.get("module_tier", "")).upper() == "AI_PRECISION_SNR")
@@ -9068,7 +9089,10 @@ class OrderFlowEngine:
             last_cf_ts = max([float(s.get("timestamp", 0.0) or 0.0) for s in cf_hist] + [float(getattr(self, "_last_crtfvg_ts", 0.0) or 0.0)])
             last_cf_zk = str(getattr(self, "_last_crtfvg_zk", "") or "")
             cf_sl_pips = round(abs(cf_ent - cf_sl) * 10.0, 1) if (cf_ent > 100.0 and cf_sl > 100.0) else 999.0
-            if inst_ctrl.is_scanner_enabled("smc_crt_fvg") and cf_sig in ("BUY", "SELL") and cf_sl > 100.0 and cf_tp2 > 100.0 and cf_sl_pips <= 85.0 and cf_zk and (cf_zk != last_cf_zk) and (now - last_cf_ts >= 3600.0):
+            # v217.1: Dead-Session Guard (01:00 - 07:00 MYT) on SMC CRT+FVG
+            _myt_cf = datetime.fromtimestamp(now, tz=timezone(timedelta(hours=8)))
+            _cf_dead = 60 <= (_myt_cf.hour * 60 + _myt_cf.minute) < 420
+            if (not _cf_dead) and inst_ctrl.is_scanner_enabled("smc_crt_fvg") and cf_sig in ("BUY", "SELL") and cf_sl > 100.0 and cf_tp2 > 100.0 and cf_sl_pips <= 85.0 and cf_zk and (cf_zk != last_cf_zk) and (now - last_cf_ts >= 3600.0):
                 has_open_cf = any((not s.get("is_closed")) for s in cf_hist)
                 if not has_open_cf:
                     self._last_crtfvg_zk = cf_zk
