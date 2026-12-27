@@ -2326,13 +2326,22 @@ class App {
         choppyBadge.style.display = 'none';
       }
     }
-    // v133.1 Pilihan A: Live Proactive Sideways Regime Shield Header Pill
+    // v133.1 + v218.1: Live Proactive Sideways & Market-Closed Header Pill
     const swBadge = document.getElementById('sidewaysShieldHeaderBadge');
     const swTxt = document.getElementById('txtSidewaysShieldHeader');
     if (swBadge && swTxt) {
+      const mc = s.market_closed_state;
       const sw = s.sideways_shield;
-      if (sw && sw.active) {
+      if (mc && mc.closed) {
         swBadge.style.display = 'inline-flex';
+        swBadge.style.borderColor = '#ef4444';
+        swBadge.style.color = '#fca5a5';
+        swTxt.textContent = `⏸️ MARKET CLOSED (${mc.reason || 'PASARAN TUTUP'})`;
+        swBadge.title = `Pasaran spot XAUUSD sedang ditutup/beku (${mc.reason || 'MARKET CLOSED'}). Penjanaan signal baharu dihentikan sementara sehingga pasaran dibuka semula.`;
+      } else if (sw && sw.active) {
+        swBadge.style.display = 'inline-flex';
+        swBadge.style.borderColor = '';
+        swBadge.style.color = '';
         swTxt.textContent = sw.badge || `⏸️ SIDEWAY ($${Number(sw.range || 0).toFixed(1)} • A+ ZON SAHAJA)`;
         swBadge.title = `Pasaran Sideway (${sw.reason || 'JULAT SEMPIT'}) — Julat 1J: $${Number(sw.range || 0).toFixed(2)} | Kecekapan: ${Math.round(Number(sw.eff || 0) * 100)}% | Silangan Tengah: ${sw.crosses || 0}x. Signal Tier 4 tengah julat disekat; hanya A+/S+ di bucu SNR & Bank Wall dibenarkan.`;
       } else {
