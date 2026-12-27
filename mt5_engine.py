@@ -11153,6 +11153,30 @@ class OrderFlowEngine:
         wd = dt.weekday()  # 4=Fri, 5=Sat, 6=Sun
         return (wd == 4 and dt.hour >= 21) or (wd == 5) or (wd == 6 and dt.hour < 22)
 
+    def _is_xauusd_market_closed(self, p: float, now_ts: float):
+        """
+        v218.1 Full Market-Closed Guard:
+          1. Weekend: Fri 21:00 UTC -> Sun 22:00 UTC.
+          2. Global Gold Holidays: Dec 25 (Christmas) & Jan 1 (New Year's Day) UTC.
+          3. Frozen-Price Guard: Spot XAUUSD unchanged (< $0.01) for >= 5 minutes (blocks unexpected bank holidays / broker freezes!).
+        """
+        from datetime import timezone as _tz
+        now_f = float(now_ts or time.time())
+        dt = datetime.fromtimestamp(now_f, tz=_tz.utc)
+        if self._is_xauusd_weekend_closed(now_f):
+            return True, "HUJUNG MINGGU"
+        if (dt.month == 12 and dt.day == 25) or (dt.month == 1 and dt.day == 1):
+            return True, "CUTI UMUM EMAS"
+        last_p = float(getattr(self, "_last_spot_move_price", 0.0) or 0.0)
+        last_t = float(getattr(self, "_last_spot_move_ts", 0.0) or 0.0)
+        if last_p <= 100.0 or abs(p - last_p) >= 0.01:
+            self._last_spot_move_price = p
+            self._last_spot_move_ts = now_f
+            return False, ""
+        if (now_f - last_t) >= 300.0:
+            return True, "HARGA BEKU >5M"
+        return False, ""
+
     @staticmethod
     def _has_engine_signal_today(signals: List[Dict[str, Any]], prefixes: tuple, tiers: tuple, utc_day_key: str) -> bool:
         """v171.0 Restart-Safe 1-Signal/Day Guard: Checks historical bookmap_signals on the same UTC date."""
@@ -11183,8 +11207,20 @@ class OrderFlowEngine:
         if p <= 100.0:
             return self.bookmap_signals
 
-        # v171.0 Weekend Market-Closed Guard: Never generate dead signals when XAUUSD spot market is closed!
-        if self._is_xauusd_weekend_closed(now):
+        # v218.1 Full Market-Closed Guard (Weekend + Global Holidays + Frozen-Price > 5m):
+        # Never generate new signals when XAUUSD spot is closed/frozen, BUT ALWAYS run _update_signals_status(p)
+        # so existing signals cleanly expire to EXPIRED_TIMEOUT instead of hanging as SEDANG JALAN all weekend!
+        is_mkt_closed, mkt_closed_reason = self._is_xauusd_market_closed(p, now)
+        self.market_closed_state = {"closed": is_mkt_closed, "reason": mkt_closed_reason}
+        if is_mkt_closed:
+            self._update_signals_status(p)
+            sig_fp = (
+                len(self.bookmap_signals),
+                tuple((s.get("id"), s.get("status"), s.get("highest_tp_tier", 0), bool(s.get("is_closed"))) for s in self.bookmap_signals[-25:]),
+            )
+            if sig_fp != getattr(self, "_last_saved_sig_fp", None):
+                self._save_signals_to_disk()
+                self._last_saved_sig_fp = sig_fp
             return self.bookmap_signals
 
         # v140.0: Evaluate Real Bookmap/Footprint Intelligence & Multi-TF 100-Pt Precision Setup
@@ -12732,6 +12768,7 @@ class OrderFlowEngine:
             "omega_ratio_h4_state": getattr(self, "omega_ratio_h4_state", {}),
             "bookmap_ai_pro_state": getattr(self, "bookmap_ai_pro_state", {}),
             "comex_gc_adapter": of_intel.get_comex_gc_adapter_status(),
+            "market_closed_state": getattr(self, "market_closed_state", {"closed": False, "reason": ""}),
             "institutional_control_status": inst_ctrl.get_public_status(),
             "macro_yields": getattr(self, "macro_yields_state", {}),
             "session_dst": gold_champ_eng.get_session_dst_info(time.time()),
